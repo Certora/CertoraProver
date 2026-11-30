@@ -35,6 +35,9 @@ import wasm.host.soroban.types.IntType
 import vc.data.TACExprFactUntyped as txf
 import wasm.host.soroban.types.SymbolType
 import wasm.impCfg.*
+import wasm.ir.BinaryComparisonOp
+import wasm.ir.BinaryNumericOp
+import wasm.ir.StoreMemoryOp
 import wasm.ir.WasmName
 import wasm.ir.WasmPrimitiveType
 import wasm.ir.WasmProgram.*
@@ -45,6 +48,7 @@ import wasm.summarization.WasmCallSummarizer
  */
 class SorobanSDKSummarizer(
     private val typeContext: Map<WasmName, WasmFuncDesc>,
+    private val bodies: Map<WasmName, WasmImpCfgProgram>,
 ): WasmCallSummarizer {
 
     /**
@@ -115,9 +119,94 @@ class SorobanSDKSummarizer(
                     demangledName == it.demangledName &&
                         tyDesc.fnType.params == it.params &&
                         tyDesc.fnType.result == it.ret
+                }?.takeIf {
+                    when (it) {
+                        SorobanSDKBuiltin.TRY_FROM_VAL_TO_I128 -> i128ValueOffset(f) != null
+                        SorobanSDKBuiltin.SDK_SYMBOL_TRY_FROM_BYTES_RUSTC_1_91_0 -> strByValue(f) != null
+                        else -> true
+                    }
                 }
             }
             else -> null
+        }
+    }
+
+    /**
+     * Where [f], an `<i128 as TryFromVal<E, Val>>::try_from_val`, puts the decoded value in its
+     * `Result<i128, ConversionError>` out parameter. rustc aligns i128 to 8 bytes up to 1.84, so the
+     * value is at 8, and to 16 bytes from 1.85, so it is at 16. Both compile to the same signature,
+     * so this reads the layout off the addresses [f] stores to, as offsets from `out`: `{0, 8, 16}` or
+     * `{0, 8, 16, 24}`. An offset counts any constant [f] adds to `out` as well as the store's own
+     * offset: rustc 1.79 and 1.81 store the high half at offset 0 of `out + 16`.
+     * Null for any other shape, for a store whose address is not `out` plus a constant, and if [f]
+     * assigns `out`; then [f] is not summarized.
+     */
+    private fun i128ValueOffset(f: WasmName): Int? {
+        val body = body(f)?.takeIf { !it.assigns(0) } ?: return null
+        val stores = body.cmds.filterIsInstance<StraightLine.Store>()
+        if (stores.any { it.op != StoreMemoryOp.I64STORE }) {
+            return null
+        }
+        // A store's address already includes its own offset.
+        return when (stores.monadicMap { body.offsetFrom(0, it.at) }?.toSet()) {
+            setOf(0, 8, 16) -> 8
+            setOf(0, 8, 16, 24) -> 16
+            else -> null
+        }
+    }
+
+    /**
+     * Whether [f], a `<Symbol as TryFromVal<E, &str>>::try_from_val` compiled to `(out, second, third)`,
+     * takes the `&str` by value (see [SymbolType.NewSymbolFromStrRefSummary]). False if [f] loads
+     * through `third`, which then points at the `{ptr, len}` pair. True if it compares `third` with a
+     * constant instead, as `SymbolSmall::try_from_bytes` compares the length with 9 before it reads a
+     * byte. Null for a body that does neither, and if [f] assigns `third`; then [f] is not summarized.
+     */
+    private fun strByValue(f: WasmName): Boolean? {
+        val body = body(f)?.takeIf { !it.assigns(2) } ?: return null
+        fun isThird(arg: Arg) = body.offsetFrom(2, arg) == 0
+        return when {
+            body.cmds.any { it is StraightLine.Load && body.offsetFrom(2, it.from) != null } -> false
+            body.cmds.any { cmd ->
+                val cmp = ((cmd as? StraightLine.SetTmp)?.expr as? WasmIcfgBinaryExpr)?.takeIf { it.op is BinaryComparisonOp }
+                cmp != null && (
+                    cmp.regArg1 is ArgConst32 && isThird(cmp.regArg2) || cmp.regArg2 is ArgConst32 && isThird(cmp.regArg1)
+                )
+            } -> true
+            else -> null
+        }
+    }
+
+    private fun body(f: WasmName) = bodies[f]?.getNodes()?.values?.flatMap { it.straights }?.let(::Body)
+
+    /** A function's straight-line [cmds], read for what its parameters flow into. */
+    private class Body(val cmds: List<StraightLine>) {
+        private val defs = cmds.mapNotNull {
+            when (it) {
+                is StraightLine.SetTmp -> it.lhs to it
+                is StraightLine.GetLocal -> it.lhs to it
+                else -> null
+            }
+        }.groupBy({ it.first }, { it.second })
+
+        fun assigns(param: Int) = cmds.any { it is StraightLine.SetLocal && it.local.n.value == param }
+
+        /** [arg] minus parameter [param], if that is a constant. */
+        fun offsetFrom(param: Int, arg: Arg, seen: Set<Tmp> = setOf()): Int? {
+            val tmp = (arg as? ArgRegister)?.register?.takeIf { it !in seen } ?: return null
+            fun Arg.const() = (this as? ArgConst32)?.value?.v?.toIntOrNull()
+            return when (val def = defs[tmp]?.singleOrNull()) {
+                is StraightLine.GetLocal -> 0.takeIf { def.local.n.value == param }
+                is StraightLine.SetTmp -> when (val e = def.expr) {
+                    is WasmIcfgExpArgument -> offsetFrom(param, e.regArg, seen + tmp)
+                    is WasmIcfgBinaryExpr -> e.takeIf { it.op == BinaryNumericOp.I32ADD }?.let { add ->
+                        add.regArg2.const()?.let { c -> offsetFrom(param, add.regArg1, seen + tmp)?.plus(c) }
+                            ?: add.regArg1.const()?.let { c -> offsetFrom(param, add.regArg2, seen + tmp)?.plus(c) }
+                    }
+                    else -> null
+                }
+                else -> null
+            }
         }
     }
 
@@ -135,16 +224,18 @@ class SorobanSDKSummarizer(
             }
 
             SorobanSDKBuiltin.SDK_SYMBOL_TRY_FROM_BYTES_RUSTC_1_91_0 -> {
-                summarizeSymbolNew(call.args[0], call.args[2])
+                val byValue = checkNotNull(strByValue(call.id)) { "unexpected layout for ${f.demangledName}" }
+                summarizeSymbolNew(call.args[0], call.args[1], call.args[2], byValue)
             }
 
             SorobanSDKBuiltin.TRY_FROM_VAL_TO_I128 -> {
                 check (call.args.size == 2) { "expected ${f.demangledName} to have two arguments "}
-                summarizeTryFromValToIntType(f.demangledName, IntType.I128, call.args[0], call.args[1])
+                val valueOffset = checkNotNull(i128ValueOffset(call.id)) { "unexpected layout for ${f.demangledName}" }
+                summarizeTryFromValToIntType(f.demangledName, IntType.I128, call.args[0], call.args[1], valueOffset)
             }
             SorobanSDKBuiltin.TRY_FROM_VAL_TO_U64 -> {
                 check (call.args.size == 2) { "expected ${f.demangledName} to have two arguments "}
-                summarizeTryFromValToIntType(f.demangledName, IntType.U64, call.args[0], call.args[1])
+                summarizeTryFromValToIntType(f.demangledName, IntType.U64, call.args[0], call.args[1], valueOffset = 8)
             }
 
             SorobanSDKBuiltin.TRY_FROM_I128_TO_VAL -> {
@@ -274,10 +365,10 @@ class SorobanSDKSummarizer(
      *
      * Assigns
      *   outPtrArg[0] = Success
-     *   outPtrArg[8] = least significant 64 bits
-     *   outPtrArg[16] = most significant 64 bits
+     *   outPtrArg[valueOffset] = least significant 64 bits
+     *   outPtrArg[valueOffset + 8] = the next 64 bits, and so on
      */
-    private fun summarizeTryFromValToIntType(name: String, type: IntType, outPtrArg: Arg, handleArg: Arg): CommandWithRequiredDecls<TACCmd.Simple> {
+    private fun summarizeTryFromValToIntType(name: String, type: IntType, outPtrArg: Arg, handleArg: Arg, valueOffset: Int): CommandWithRequiredDecls<TACCmd.Simple> {
         val ptr = outPtrArg.toTacSymbol()
         val handle = handleArg.toTacSymbol()
         val succeed = TACKeyword.TMP(Tag.Bool, "succeed")
@@ -308,7 +399,7 @@ class SorobanSDKSummarizer(
                 pieces.withIndex().map { (i, piece) ->
                     // little endian in memory while objPiece is big endian:
                     // piece 0 is the most significant so it goes at the greatest offset
-                    val offset = ((type.numPieces - i)*8).asTACExpr
+                    val offset = (valueOffset + (type.numPieces - 1 - i)*8).asTACExpr
                     memStore(
                         txf { ptr.asSym().add(offset) },
                         piece.asSym()
@@ -326,11 +417,12 @@ class SorobanSDKSummarizer(
             len.toTacSymbol()
         )
 
-    private fun summarizeSymbolNew(out: Arg, slicePtr: Arg): CommandWithRequiredDecls<TACCmd.Simple> {
+    /** See [SymbolType.NewSymbolFromStrRefSummary] for what [second] and [third] are. */
+    private fun summarizeSymbolNew(out: Arg, second: Arg, third: Arg, byValue: Boolean): CommandWithRequiredDecls<TACCmd.Simple> {
         val newHandle = TACKeyword.TMP(Tag.Bit256, "!newSymbol!handle")
         val outPtr = out.toTacSymbol()
         return mergeMany(
-            SymbolType.NewSymbolFromSliceSummary(newHandle, slicePtr.toTacSymbol()).toCmd(),
+            SymbolType.NewSymbolFromStrRefSummary(newHandle, second.toTacSymbol(), third.toTacSymbol(), byValue).toCmd(),
 
             memStore(outPtr.asSym(), 0.asTACExpr, MetaMap(WASM_MEMORY_OP_WIDTH to 8)),
 
