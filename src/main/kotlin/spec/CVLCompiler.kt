@@ -264,8 +264,23 @@ class CVLCompiler(
         ghosts: Collection<CVLGhostDeclaration>,
         structs: Collection<CVLType.PureCVLType.Struct>,
         allocatedTACSymbols: TACSymbolAllocation
-    ): TACSymbolTable =
-        TACSymbolTable(
+    ): TACSymbolTable {
+        // CERT-5663 we pass in here "allGhosts" even when they're not needed for the program.
+        // So don't try to get a UF for them, and worst case, we'll get the failure later
+        // citating from ghostToTACUF: "we assume ghost variables are allocated while ghost functions are not"
+        val ufs = ghosts
+            .filter {
+                (it !is CVLGhostDeclaration.Variable && it !is CVLGhostDeclaration.Sum) ||
+                    allocatedTACSymbols.isAllocated(it.id)
+            }
+            .map { ghost -> ghostToTACUF(ghost, allocatedTACSymbols) }
+            .toSet()
+        val allocated = allocatedTACSymbols.getGlobalScope().values.toTreapSet()
+        // every ghost needs a var of its name, through which TAC code reads and writes it; ghost variables and sums
+        // were allocated one already
+        val allocatedNames = allocated.mapToSet { it.namePrefix }
+        val ufVars = ufs.filter { it.name !in allocatedNames }.map { TACSymbol.Var(it.name, it.asTag) }
+        return TACSymbolTable(
             (sorts.map { sort -> Tag.UserDefined.UninterpretedSort(sort.name) } +
                 structs.filter { struct ->
                     // Filter out any struct types that we don't actually
@@ -273,14 +288,11 @@ class CVLCompiler(
                     CVLTypeTypeChecker(symbolTable).typeCheck(struct, Range.Empty(), AstScope).resultOrNull() != null
                 }.map { structType -> structType.toTag() }
                 ).toSet(),
-            // CERT-5663 we pass in here "allGhosts" even when they're not needed for the program.
-            // So don't try to get a UF for them, and worst case, we'll get the failure later
-            // citating from ghostToTACUF: "we assume ghost variables are allocated while ghost functions are not"
-            ghosts.filter { (it !is CVLGhostDeclaration.Variable && it !is CVLGhostDeclaration.Sum) || allocatedTACSymbols.isAllocated(it.id) }
-                .map { ghost -> ghostToTACUF(ghost, allocatedTACSymbols) }.toSet(),
-            allocatedTACSymbols.getGlobalScope().values.toTreapSet(),
+            ufs,
+            allocated + ufVars,
             allocatedTACSymbols.getGlobalScope()
         )
+    }
 
     var tacSymbolTable = buildTACSymbolTable(
         this.cvl.sorts.map { sortDecl -> sortDecl.sort },

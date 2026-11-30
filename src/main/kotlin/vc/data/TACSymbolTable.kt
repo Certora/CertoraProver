@@ -19,10 +19,14 @@ package vc.data
 
 import analysis.CommandWithRequiredDecls
 import com.certora.collect.*
+import datastructures.get
+import datastructures.getOrPut
+import datastructures.mutableNestedMapOf
 import datastructures.stdcollections.*
 import log.*
 import smt.solverscript.functionsymbols.IFixedFunctionSignatures.FixedFunctionSignatures
 import smt.solverscript.functionsymbols.UserDefinedFunctionSymbol
+import tac.CallId
 import tac.Tag
 import utils.*
 import vc.data.tacexprutil.subs
@@ -49,11 +53,20 @@ class TACSymbolTableException(msg: String) : Exception("Invalid TACSymbolTable: 
  * and the same number of parameters. It is an @invariant that a TACSymbolTable never contains ambiguous Uninterpreted
  * Functions. It is also an invariant that all tags found within Uninterpreted Functions are in scope.
  *
+ * It is also an invariant that no two [vars] have the same name and call index (equivalently, the same
+ * [TACSymbol.Var.smtRep]).
+ *
+ * Tables are built through [Companion.invoke] (or the `Set<TACSymbol>` constructor), which checks this for the vars
+ * given as `uncheckedVars`: all vars by default. A table derived from an already checked one passes only the vars it
+ * adds, as patching does on every [PatchingTACProgram.toCode], where checking all vars each time is costly; [merge]
+ * and [mergeDecls] do the same. [copy] DOES NOT CHECK: use it only to change the UFs, remove vars, or rename vars
+ * one-to-one (as [CoreTACProgram.createCopyWithRemapper] does).
+ *
  * We consider TAC programs where the symbol object that is being tagged is [TACSymbol.Var].
  *
  * */
 @Treapable
-data class TACSymbolTable(
+data class TACSymbolTable private constructor(
         internal val userDefinedTypes: Set<Tag.UserDefined>,
         private val uninterpretedFunctions: UninterpretedFunctions,
         val vars: TreapSet<TACSymbol.Var>,
@@ -66,14 +79,7 @@ data class TACSymbolTable(
             mapOf(),
             symbols.filterIsInstance<TACSymbol.Var>()
                 .toTreapSet()
-                .also { vars ->
-                    vars.groupBy { it.callIndex to it.namePrefix }
-                        .forEachEntry { (_, equivalentVars) ->
-                            check(equivalentVars.allSame { it.tag }) {
-                                "Equivalent variables $equivalentVars should have the same tag in TACSymbolTable"
-                            }
-                        }
-                },
+                .also(::checkNoNameClashes),
             mapOf()
         )
 
@@ -85,7 +91,7 @@ data class TACSymbolTable(
     fun isEmpty() =
         userDefinedTypes.isEmpty() && uninterpretedFunctions.isEmpty() && vars.isEmpty()
 
-    constructor(
+    private constructor(
         userDefinedTypes: Set<Tag.UserDefined>,
         uninterpretedFunctions: Set<FunctionInScope.UF>,
         vars: TreapSet<TACSymbol.Var>,
@@ -119,16 +125,6 @@ data class TACSymbolTable(
             )
 
     init {
-        /*
-            Every time we construct a new symbol table, check that we don't have any variables with the same name, but
-            different tags.
-         */
-        vars.groupBy { it.smtRep }.forEachEntry { (_, equivalentVars) ->
-            check(equivalentVars.size == 1) {
-                "Multiple variables with same name: ${equivalentVars.joinToString(", ")}"
-            }
-        }
-
         /*
             Check for undefined tags in Uninterpreted Function declarations
          */
@@ -168,10 +164,58 @@ data class TACSymbolTable(
     }
 
     companion object {
+        /**
+         * The table, after checking [uncheckedVars] for name clashes against the rest of [vars] (see
+         * [checkNoNameClashes]). [uncheckedVars] are the vars not already checked: all of them by default; for a table
+         * derived from an already checked one, the vars it adds.
+         */
+        operator fun invoke(
+            userDefinedTypes: Set<Tag.UserDefined>,
+            uninterpretedFunctions: Set<FunctionInScope.UF>,
+            vars: TreapSet<TACSymbol.Var>,
+            globalScope: Map<String, TACSymbol.Var>,
+            uncheckedVars: Collection<TACSymbol.Var> = vars,
+        ): TACSymbolTable {
+            checkNoNameClashes(vars, uncheckedVars)
+            return TACSymbolTable(userDefinedTypes, uninterpretedFunctions, vars, globalScope)
+        }
+
         fun empty() = TACSymbolTable()
-        fun withVars(vars: Set<TACSymbol.Var>) = TACSymbolTable(setOf(), setOf(), vars.toTreapSet(), mapOf())
+        // inside the class the private constructors are visible, so these name `invoke` to get the check
+        fun withVars(vars: Set<TACSymbol.Var>) = invoke(setOf(), setOf(), vars.toTreapSet(), mapOf())
         fun <T: TACCmd> withRequiredDecls(cmdsWithReqDecls: CommandWithRequiredDecls<T>) =
-            TACSymbolTable(setOf(), setOf(), cmdsWithReqDecls.varDecls.toTreapSet(), mapOf())
+            invoke(setOf(), setOf(), cmdsWithReqDecls.varDecls.toTreapSet(), mapOf())
+
+        /**
+         * Checks that no two of [vars] have the same name and call index, assuming the vars outside [added] already
+         * satisfy this. A name prefix can't contain the `@` that separates the call index in
+         * [TACSymbol.Var.smtRep], so this is the same as checking that all smtReps are distinct, without building them.
+         *
+         * Costs O(|[added]|) plus, when [added] isn't [vars] itself, one allocation-free pass over [vars].
+         */
+        private fun checkNoNameClashes(vars: TreapSet<TACSymbol.Var>, added: Collection<TACSymbol.Var> = vars) {
+            fun clash(v1: TACSymbol.Var, v2: TACSymbol.Var): Nothing =
+                error("Multiple variables with same name: $v1, $v2")
+            // name prefix => call index => var
+            val addedByName = mutableNestedMapOf<String, CallId, TACSymbol.Var>()
+            added.forEach { a ->
+                val old = addedByName.getOrPut(a.namePrefix, a.callIndex) { a }
+                if (old != a) {
+                    clash(old, a)
+                }
+            }
+            if (added === vars || addedByName.isEmpty()) {
+                return
+            }
+            // keyed by name first, so the pass over [vars] allocates nothing for names no added var has
+            vars.forEachElement { v ->
+                addedByName[v.namePrefix, v.callIndex]?.let { a ->
+                    if (a != v) {
+                        clash(a, v)
+                    }
+                }
+            }
+        }
 
         private fun <K, V> Map<K, V>.merge(other: Map<K, V>, error: (K, V, V) -> Unit): Map<K, V> {
             val newMap = mutableMapOf<K, V>()
@@ -234,6 +278,7 @@ data class TACSymbolTable(
         val newSorts = this.userDefinedTypes.union(other.userDefinedTypes)
         val newUninterpretedFunctions = this.uninterpretedFunctions + other.uninterpretedFunctions
         val newVars = this.vars + other.vars
+        checkNoNameClashes(newVars, added = minOf(this.vars, other.vars, compareBy { it.size }))
         val newGlobalScope = this.globalScope + other.globalScope
 
         // Either the global scope of one of the symbol table is contained in the other one, or they are completely separate.
@@ -255,7 +300,9 @@ data class TACSymbolTable(
     }
 
     fun mergeDecls(decls: Set<TACSymbol.Var>): TACSymbolTable {
-        return this.copy(vars = this.vars + decls)
+        val newVars = this.vars + decls
+        checkNoNameClashes(newVars, added = decls.filter { it !in this.vars })
+        return this.copy(vars = newVars)
     }
 
     private val uninterpretedFunctionSymbols: MutableMap<FunctionInScope, UserDefinedFunctionSymbol> = mutableMapOf()

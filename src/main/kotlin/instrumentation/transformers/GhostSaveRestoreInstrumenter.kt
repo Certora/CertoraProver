@@ -73,10 +73,9 @@ object GhostSaveRestoreInstrumenter {
                         val trg = TACSymbol.Var(ghostCheckpointed(saveTo, ghostFunc.name), tag)
                         if (tag is Tag.GhostMap) {
                             p.addUf(ghostFunc.copy(name = trg.namePrefix, declarationName = trg.namePrefix))
-                        } else {
-                            p.addVarDecl(src)
-                            p.addVarDecl(trg)
                         }
+                        p.addVarDecl(src)
+                        p.addVarDecl(trg)
                         TACCmd.Simple.AssigningCmd.AssignExpCmd(
                             trg,
                             src
@@ -91,10 +90,9 @@ object GhostSaveRestoreInstrumenter {
                         val src = TACSymbol.Var(ghostCheckpointed(restoreFrom, ghostFunc.name), tag)
                         if (tag is Tag.GhostMap) {
                             p.addUf(ghostFunc.copy(name = src.namePrefix))
-                        } else {
-                            p.addVarDecl(src)
-                            p.addVarDecl(trg)
                         }
+                        p.addVarDecl(src)
+                        p.addVarDecl(trg)
                         TACCmd.Simple.AssigningCmd.AssignExpCmd(
                             trg,
                             src

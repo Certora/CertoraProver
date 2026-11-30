@@ -26,8 +26,20 @@ import utils.*
 class VarResolver(private val symbolTable: TACSymbolTable, callId: CallId) {
     constructor(c: CoreTACProgram, callId: Int) : this(c.symbolTable, callId)
 
+    /** The keyword vars at [callId] in [symbolTable] by name, whatever their tags, found in one pass over the vars. */
+    private val keywordVarsAnyTag by lazy {
+        symbolTable.vars
+            .filter { it.callIndex == callId && it.namePrefix in keywordNames }
+            .associateBy { it.namePrefix }
+    }
+
+    /**
+     * The var of [keyword] at [callId] as stored in [symbolTable] (with its meta), if there. [TACSymbol.Var] equality
+     * ignores meta, and keyword vars have their keyword's tag, so this is usually a lookup. Only when that misses, e.g.
+     * because the keyword has no var here, is there one pass over the vars, shared by all keywords.
+     */
     private fun findCallSpecificByKeyword(keyword: TACKeyword, callId: CallId) =
-        symbolTable.vars.singleOrNull { it.namePrefix == keyword.getName() && it.callIndex == callId }
+        symbolTable.vars.findEqual(keyword.toVar(callId)) ?: keywordVarsAnyTag[keyword.getName()]
 
     val address by lazy { findCallSpecificByKeyword(TACKeyword.ADDRESS, callId) ?: TACKeyword.ADDRESS.toVar(callId) }
     // msg
@@ -46,4 +58,8 @@ class VarResolver(private val symbolTable: TACSymbolTable, callId: CallId) {
     val timestamp by lazy {  findCallSpecificByKeyword(TACKeyword.TIMESTAMP, callId) ?: TACKeyword.TIMESTAMP.toVar(callId) }
     val sighash by lazy {  findCallSpecificByKeyword(TACKeyword.SIGHASH, callId) ?: TACKeyword.SIGHASH.toVar(callId) }
     val calldata by lazy {  findCallSpecificByKeyword(TACKeyword.CALLDATA, callId) ?: TACKeyword.CALLDATA.toVar(callId) }
+
+    companion object {
+        private val keywordNames = TACKeyword.entries.mapToSet { it.getName() }
+    }
 }

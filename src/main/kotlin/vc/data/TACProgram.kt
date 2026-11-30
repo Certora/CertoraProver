@@ -622,8 +622,9 @@ data class CanonicalTACProgram<T : TACCmd.Spec, E : ShouldErase>(
                     .toTreapSet() + canonAxioms.values.asSequence().flatten()
                     .flatMap { it.exp.getFreeVars() }
                     .toTreapSet()
+            // the table gives distinct names and call indices distinct canonical ones, so no name clash can appear
             val newTACSymbolTable =
-                TACSymbolTable(userDefinedTypes, uninterpretedFunctions, vars, mapOf())
+                TACSymbolTable(userDefinedTypes, uninterpretedFunctions, vars, mapOf(), uncheckedVars = emptyList())
 
             return CanonicalTACProgram(
                 code = newBlocks,
@@ -1295,7 +1296,7 @@ class CoreTACProgram private constructor(
         val (code, block) = copy.toCode(TACCmd.Simple.NopCmd)
         return copy(
             code = code, blockgraph = block,
-            symbolTable = symbolTable.copy(vars = symbolTable.vars + vars),
+            symbolTable = symbolTable.mergeDecls(vars),
             check = true
         )
     }

@@ -437,9 +437,11 @@ open class PatchingTACProgram<T : TACCmd> protected constructor(
         replacedVarDecls[old] = new
     }
 
+    /** Adds [uf] together with the var of its name, through which TAC code reads and writes it. */
     fun addUf(uf: FunctionInScope.UF) {
         check(uf !in replacedScalarUfs.keys) { "collision between addUf($uf) and replacedUfs" }
         newUfs.add(uf)
+        addVarDecl(TACSymbol.Var(uf.name, uf.asTag))
     }
 
     /**
@@ -816,21 +818,20 @@ open class PatchingTACProgram<T : TACCmd> protected constructor(
 
     }
 
-    protected fun buildNewVars(symbolTable: TACSymbolTable, ufs: Set<FunctionInScope.UF>): TreapSet<TACSymbol.Var> {
+    /**
+     * The vars of [symbolTable] after this patch, and those of them that the patch adds, which are the ones the new
+     * table checks for name clashes (see [TACSymbolTable.Companion.invoke]).
+     */
+    protected fun buildNewVars(symbolTable: TACSymbolTable): Pair<TreapSet<TACSymbol.Var>, List<TACSymbol.Var>> {
         var newVars = symbolTable.vars
         newVars -= replacedVarDecls.keys
         newVars += replacedVarDecls.values
         newVars += newVarDecls
 
-        // add tags for the uninterpreted functions to the type scope; but only if they're not explicitly replaced -- then they already have a tag
-        val newTagsSmtReps = newVars.mapToSet { it.smtRep }
-        ufs.forEach { uf ->
-            if (uf.name !in newTagsSmtReps) {
-                newVars += TACSymbol.Var(uf.name, uf.asTag)
-            }
-        }
-
-        return newVars
+        val added = (replacedVarDecls.values.asSequence() + newVarDecls)
+            .filter { it !in symbolTable.vars }
+            .toList()
+        return newVars to added
     }
 
     fun <R : TACProgram<T>> toCode(base: R, empty: T? = null): R {
@@ -848,13 +849,14 @@ open class PatchingTACProgram<T : TACCmd> protected constructor(
 
         val newUfs = base.symbolTable.uninterpretedFunctions().mapToSet { replacedScalarUfs[it] ?: it } + newUfs - ufsToDrop
 
-        val newVars = buildNewVars(base.symbolTable, newUfs)
+        val (newVars, addedVars) = buildNewVars(base.symbolTable)
 
         val newTACSymbolTable = TACSymbolTable(
             userDefinedTypes = base.symbolTable.userDefinedTypes + newUninterpretedSorts,
             vars = newVars,
             uninterpretedFunctions = newUfs,
-            globalScope = base.symbolTable.globalScope
+            globalScope = base.symbolTable.globalScope,
+            uncheckedVars = addedVars
         )
         return when (base) {
             is CoreTACProgram -> {
