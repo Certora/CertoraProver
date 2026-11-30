@@ -46,8 +46,6 @@ import java.math.BigInteger
 
 val FREE_POINTER_SCALARIZED = MetaKey<Boolean>("fps.free-pointer-is-scalarized")
 
-val NO_MONOTONICITY_ASSUMPTIONS = MetaKey.Nothing("no.monotonicity.assumptions")
-
 private val CONDITIONAL_SCALARIZATION = MetaKey.Nothing("conditional.scalarization")
 
 
@@ -332,7 +330,7 @@ object FreePointerScalarizer {
 
                     scalarResults.add(updateScalar(TACKeyword.MEM0.toVar()))
                     scalarResults.add(updateScalar(TACKeyword.MEM32.toVar()))
-                    scalarResults.add(updateScalar(TACKeyword.MEM64.toVar().withMeta(NO_MONOTONICITY_ASSUMPTIONS)))
+                    scalarResults.add(updateScalar(TACKeyword.MEM64.toVar()))
 
                     this += CommandWithRequiredDecls(TACCmd.Simple.LabelCmd("←"))
                 }

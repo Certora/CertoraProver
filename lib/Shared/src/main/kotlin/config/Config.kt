@@ -1436,7 +1436,7 @@ object Config {
         Option(
             "assumeFPStrictlyMonotonic",
             true,
-            "If set to true, assumes the FP in memory is strictly monotonic increasing, and in particular, has no overflows [default: true]"
+            "If set to true, assumes allocations (writes of the free-memory pointer plus a size to it) do not overflow, so the pointer grows [default: true]"
         )
     ) {}
 
