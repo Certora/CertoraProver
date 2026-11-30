@@ -35,28 +35,9 @@ object RevertPathGenerator : CodeTransformer() {
         val graph = lazy { ast.analysisCache.graph }
         val methodCallStack = lazy { InlinedMethodCallStack(graph.value, includeCVLFunctions = true) }
         val labelStack = lazy { CVLLabelStack(graph.value) }
-        val startEndPairsContractFuns =
-            MetaKeyPairDetector(
-                graph.value,
-                MetaKeyPairDetector.isMetaKey(Inliner.CallStack.STACK_PUSH),
-                MetaKeyPairDetector.isMetaKey(Inliner.CallStack.STACK_POP)
-            ) { start, end ->
-                start.maybeAnnotation(Inliner.CallStack.STACK_PUSH)?.calleeId == end.maybeAnnotation(Inliner.CallStack.STACK_POP)?.calleeId
-            }.getResultsAtSinkBlock()
-
-        val startEndPairsCvlFuns =
-            MetaKeyPairDetector(
-                graph.value,
-                { cmd -> cmd.asSnippetCmd() is SnippetCmd.CVLSnippetCmd.CVLFunctionStart },
-                { cmd -> cmd.asSnippetCmd() is SnippetCmd.CVLSnippetCmd.CVLFunctionEnd }
-            ) { start, end ->
-                start.asSnippetCmd() is SnippetCmd.CVLSnippetCmd.CVLFunctionStart
-                        && end.asSnippetCmd() is SnippetCmd.CVLSnippetCmd.CVLFunctionEnd
-                        && (start.asSnippetCmd() as SnippetCmd.CVLSnippetCmd.CVLFunctionStart).callIndex == (end.asSnippetCmd() as SnippetCmd.CVLSnippetCmd.CVLFunctionEnd).callIndex
-            }.getResultsAtSinkBlock()
-
+        // Only a revert confluence nested in a `@withrevert` call needs the pairs, and most programs have none.
         val startEndPairs = lazy {
-            startEndPairsContractFuns + startEndPairsCvlFuns
+            MetaKeyPairDetector.stackPushPop(ast).pairs + MetaKeyPairDetector.cvlFunctions(ast).pairs
         }
         return ast.patching { patching ->
             val removeBlocks = mutableSetOf<NBId>()
@@ -77,17 +58,16 @@ object RevertPathGenerator : CodeTransformer() {
                         // the call site. For that reason we cannot consider them as the current caller but need to
                         // jump one level higher on the callstack.
                         val currCaller = callStack.lastOrNull { it.ref !is MethodRef || it.evmExternalMethodInfo?.isLibrary == false } ?: error("Could not find the last caller that should catch the revert handling.")
-                        val currCallerCmd = graph.value.elab(currCaller.ptr)
-                        val ends = startEndPairs.value[currCallerCmd]
-                            ?: error("expected ${currCaller.ptr} to be a STACK_PUSH or CVL_FUNCTION_START annotation, got ${currCallerCmd.cmd}")
+                        val ends = startEndPairs.value[currCaller.ptr]
+                            ?: error("expected ${currCaller.ptr} to be a STACK_PUSH or CVL_FUNCTION_START annotation, got ${graph.value.elab(currCaller.ptr).cmd}")
                         val currSuccessor = patching.getSuccessors(current).single()
                         // we need to put the end labels corresponding to all the things that we "interrupted" execution of with our revert
                         val endLabels = endLabelsToAdd(labelStack.value, currCaller, lc.ptr, graph.value.elab(current))
                         val endsConfluence =
-                            ends.monadicMap { patching.getSuccessors(it.ptr.block).singleOrNull() }
+                            ends.monadicMap { patching.getSuccessors(it.block).singleOrNull() }
                                 ?.uniqueOrNull()
                                 ?: error("all exits from a call are expected to converge to a single block")
-                        val endAnnot = ends.first()
+                        val endAnnot = graph.value.elab(ends.first())
                         patching.reroutePredecessorsTo(
                             currSuccessor,
                             endLabels +

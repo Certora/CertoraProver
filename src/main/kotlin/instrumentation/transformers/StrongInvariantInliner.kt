@@ -76,12 +76,12 @@ class StrongInvariantInliner(val scene: IScene, val cvlCompiler: CVLCompiler, va
 
     override fun transform(ast: CoreTACProgram): CoreTACProgram {
         val patchingProgram = ast.toPatchingProgram()
-        val summaryStartEndPairs = MetaKeyPairDetector(
-            ast.analysisCache.graph,
-            MetaKeyPairDetector.isMetaKey(SummaryStack.START_EXTERNAL_SUMMARY),
-            MetaKeyPairDetector.isMetaKey(SummaryStack.END_EXTERNAL_SUMMARY),
-            MetaKeyPairDetector.externalSummaryStartEndMatcher
-        ).getResultsAtSinkBlock()
+        val g = ast.analysisCache.graph
+        val summaryStartEndPairs = MetaKeyPairDetector.externalSummary(ast).pairs
+            .map { (start, ends) -> g.elab(start) to ends }
+        // Both scan the whole program, so they are computed once and not per summary.
+        val usedStrongInvariants by lazy { assumedStrongInvariantsInCode(ast) }
+        val originalParams by lazy { originalCodeParams(ast) }
 
         logger.info { "Found a total of ${summaryStartEndPairs.size} summaries in the program." }
 
@@ -90,23 +90,25 @@ class StrongInvariantInliner(val scene: IScene, val cvlCompiler: CVLCompiler, va
              * Apply the logic for call resolution only if the call is unresolved or if there is a summarization failure. I.e. we don't apply the logic in the case there is a CVL function summary for the call
              * and neither in the case that the call could be linked and inlined.
              */
-            .filter {
+            .filter { (summaryStart, _) ->
                 /**
                  * The Strong Invariant Logic _only_ applies in cases there is an unresolved call,
                  * and the call resolution table shows a red warning note [CallResolutionTableRow.Status.NotOk]
                  * or the user/prover inlined a [spec.cvlast.SpecCallSummary.HavocSummary.HavocAll]
                  * or a [spec.cvlast.SpecCallSummary.HavocSummary.HavocECF].
                  */
-                asSummaryStart(it.key).callResolutionTableInfo.callResolutionTableRowStatus is CallResolutionTableRow.Status.NotOk ||
-                    asSummaryStart(it.key).summary is SpecCallSummary.HavocSummary.HavocAll ||
-                    asSummaryStart(it.key).summary is SpecCallSummary.HavocSummary.HavocECF
+                asSummaryStart(summaryStart).callResolutionTableInfo.callResolutionTableRowStatus is CallResolutionTableRow.Status.NotOk ||
+                    asSummaryStart(summaryStart).summary is SpecCallSummary.HavocSummary.HavocAll ||
+                    asSummaryStart(summaryStart).summary is SpecCallSummary.HavocSummary.HavocECF
             }
             .also { filteredPairs ->
                 logger.info { "Applying strong invariant logic to a total of ${filteredPairs.size} summaries (after filtering)" }
             }
-            .forEachEntry { (summaryStart, summaryEnds) ->
-                val summaryEnd = summaryEnds.singleOrNull() ?: error("expected a single exit point from this summary")
-                check(summaryStart.ptr.block.getCallId() == summaryEnd.ptr.block.getCallId()) { "The summary start and summary end call ids are different. ${summaryStart.ptr.block.getCallId()} and ${summaryEnd.ptr.block.getCallId()}" }
+            .forEach { (summaryStart, summaryEnds) ->
+                // A summary may have several exits, e.g., the accept and reject paths of the optimistic fallback.
+                for (summaryEnd in summaryEnds) {
+                    check(summaryStart.ptr.block.getCallId() == summaryEnd.block.getCallId()) { "The summary start and summary end call ids are different. ${summaryStart.ptr.block.getCallId()} and ${summaryEnd.block.getCallId()}" }
+                }
 
                 currentlyProvingStrongInvariant()?.let { invariant ->
                     /**
@@ -114,7 +116,7 @@ class StrongInvariantInliner(val scene: IScene, val cvlCompiler: CVLCompiler, va
                      */
                     val summaryCallStartProg = listOf(summaryStart.cmd).withDecls()
                     logger.info { "Adding assertion of strong invariant ${invariant.id} before start of summary at command pointer ${summaryStart.ptr}" }
-                    patchingProgram.replaceCommand(summaryStart.ptr, generateAssertInvariantProg(invariant, summaryStart, ast).appendToSinks(summaryCallStartProg))
+                    patchingProgram.replaceCommand(summaryStart.ptr, generateAssertInvariantProg(invariant, summaryStart, originalParams).appendToSinks(summaryCallStartProg))
                 }
 
 
@@ -123,12 +125,14 @@ class StrongInvariantInliner(val scene: IScene, val cvlCompiler: CVLCompiler, va
                  * such that any havoc'ing logic of the summary will not interfere and will be "overwritten" by the logic below.
                  */
                 if (isCallType(summaryStart) { type -> type == TACCallType.DELEGATE || type == TACCallType.REGULAR_CALL || type == TACCallType.CALLCODE }) {
-                    val summaryCallEndProg = listOf(summaryEnd.cmd).withDecls()
-                    logger.info { "Adding post commands for at command pointer ${summaryEnd.ptr}" }
-                    generatePostCallCommands(summaryStart, ast)?.let { inlinedProg ->
-                        patchingProgram.replaceCommand(summaryEnd.ptr, inlinedProg.prependToBlock0(summaryCallEndProg))
+                    // Each end gets its own compiled copy, as a program is inserted with its own block ids.
+                    for (summaryEnd in summaryEnds) {
+                        val summaryCallEndProg = listOf(g.elab(summaryEnd).cmd).withDecls()
+                        logger.info { "Adding post commands for at command pointer $summaryEnd" }
+                        generatePostCallCommands(summaryStart, usedStrongInvariants, originalParams, ast)?.let { inlinedProg ->
+                            patchingProgram.replaceCommand(summaryEnd, inlinedProg.prependToBlock0(summaryCallEndProg))
+                        }
                     }
-
                 }
             }
         return patchingProgram.toCode(ast)
@@ -142,11 +146,11 @@ class StrongInvariantInliner(val scene: IScene, val cvlCompiler: CVLCompiler, va
         return cvlCompiler.cvl.invariants.filter { it.invariantType == StrongInvariantType }.firstOrNull { it.id == inductionStep.originalInv.id };
     }
 
-    private fun generateAssertInvariantProg(invariant: CVLInvariant, summaryStart: LTACCmd, code: CoreTACProgram): CoreTACProgram {
+    private fun generateAssertInvariantProg(invariant: CVLInvariant, summaryStart: LTACCmd, originalParams: Map<CVLAccessPath, VarDeclAt>): CoreTACProgram {
         val assertInvariantCmds = GenerateRulesForInvariantsAndEnvFree.assertInvariant(invariant, rule.scope, "assert strong invariant before external call", getExternalCallRange(summaryStart)
             ?: invariant.range)
         val inlinedCode = cvlCompiler.compileInvariantCmds(listOf(), invariant.params, assertInvariantCmds, summaryStart.ptr.block.getCallId()).getAsSimple().transformToCore(scene);
-        return createParameterAssignment(code, inlinedCode)
+        return createParameterAssignment(originalParams, inlinedCode)
     }
 
     /**
@@ -175,9 +179,13 @@ class StrongInvariantInliner(val scene: IScene, val cvlCompiler: CVLCompiler, va
      * Explanation: A delegatecall (or call code) can also modify the current contracts storage which is simulated by step 2.
      * Step 3 will be applied to check if the invariant is now broken in the case the currenct contract was havoc'ed.
      */
-    private fun generatePostCallCommands(summaryStart: LTACCmd, code: CoreTACProgram): CoreTACProgram? {
+    private fun generatePostCallCommands(
+        summaryStart: LTACCmd,
+        allUsedStrongInvariants: List<CVLInvariant>,
+        originalParams: Map<CVLAccessPath, VarDeclAt>,
+        code: CoreTACProgram,
+    ): CoreTACProgram? {
         val callId = summaryStart.ptr.block.getCallId()
-        val allUsedStrongInvariants = assumedStrongInvariantsInCode(code)
         if (allUsedStrongInvariants.isEmpty()) {
             return null
         }
@@ -215,7 +223,7 @@ class StrongInvariantInliner(val scene: IScene, val cvlCompiler: CVLCompiler, va
             compiledAssumedStrongInvariants
         }
         val codeToBeInlined = ParametricMethodInstantiatedCode.merge(progsToMerge, "post external summary commands for strong invariants").getAsSimple().transformToCore(scene)
-        return createParameterAssignment(code, codeToBeInlined)
+        return createParameterAssignment(originalParams, codeToBeInlined)
     }
 
     private fun generateHavocProgram(havoc: Havocer.HavocType, summaryEndCallId: CallId): ParametricInstantiation<CVLTACProgram> {
@@ -245,8 +253,13 @@ class StrongInvariantInliner(val scene: IScene, val cvlCompiler: CVLCompiler, va
         }.groupBy({ it.first },{ it.second } )
 
     private data class VarDeclAt(val variable: TACSymbol.Var, val ptr: CmdPointer)
+
+    /** The TAC variable of each CVL parameter in [codeBeforeInlining], see [createParameterAssignment]. */
+    private fun originalCodeParams(codeBeforeInlining: CoreTACProgram) =
+        codeBeforeInlining.cvlAccessPathToTACVariable().mapValues { (_, v) -> (v.uniqueOrNull() ?: error("Found multiple declaration in the original program"))}
+
     /**
-     * @param codeBeforeInlining The CoreTACprogram before inlining (think of it as the TACProgram of the weak invariant)
+     * @param originalCodeParams The [originalCodeParams] of `codeBeforeInlining`, the CoreTACprogram before inlining (think of it as the TACProgram of the weak invariant)
      * @param codeToBeInlined The CoreTACProgram that should be inlined at external unresolved call (i.e. the sequence of
      * assert invariant, havoc assume invariant explained above)
      *
@@ -269,8 +282,7 @@ class StrongInvariantInliner(val scene: IScene, val cvlCompiler: CVLCompiler, va
      *
      * Note that this is a workaround as we re-compile the invariant from scratch which yields to new variables being allocated.
      */
-    private fun createParameterAssignment(codeBeforeInlining: CoreTACProgram, codeToBeInlined: CoreTACProgram): CoreTACProgram {
-        val originalCodeParams = codeBeforeInlining.cvlAccessPathToTACVariable().mapValues { (_, v) -> (v.uniqueOrNull() ?: error("Found multiple declaration in the original program"))}
+    private fun createParameterAssignment(originalCodeParams: Map<CVLAccessPath, VarDeclAt>, codeToBeInlined: CoreTACProgram): CoreTACProgram {
         val inlinedCodeParams = codeToBeInlined.cvlAccessPathToTACVariable()
 
         // intersect CVL display names of both TAC programs

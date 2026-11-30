@@ -20,79 +20,96 @@ package analysis.icfg
 import analysis.*
 import analysis.icfg.Inliner.CallStack.STACK_POP
 import analysis.icfg.Inliner.CallStack.STACK_PUSH
+import com.certora.collect.*
+import datastructures.MultiMap
+import datastructures.TreapMultiMap
+import datastructures.add
+import datastructures.mutableMultiMapOf
 import datastructures.stdcollections.*
+import datastructures.treapMultiMapUnion
 import log.*
-import tac.MetaKey
-import vc.data.TACCmd
-import java.io.Serializable
+import utils.*
+import vc.data.CoreTACProgram
+import vc.data.SnippetCmd
 
 private val logger = Logger(LoggerTypes.SUMMARIZATION)
 
-class MetaKeyPairDetectorFact(val match: (LTACCmd, LTACCmd) -> Boolean, val startMetas: Set<LTACCmd> = setOf(), val matchedPairs: Map<LTACCmd, List<LTACCmd>> = mapOf()) {
-
-    fun matchStart(newFact: LTACCmd): MetaKeyPairDetectorFact{
-        return MetaKeyPairDetectorFact(match, setOf(newFact) + startMetas, matchedPairs )
-    }
-    fun matchEnd(closingFact: LTACCmd): MetaKeyPairDetectorFact{
-        val (matched,unmatched) = startMetas.partition{ match(it, closingFact) }
-        val matches = matchedPairs.toMutableMap()
-        matched.forEach { matches[it] = matches.getOrDefault(it, listOf()) + closingFact }
-        return MetaKeyPairDetectorFact(match, unmatched.toSet() , matches )
-    }
-}
-
-class MetaKeyPairDetectorLattice(val match: (LTACCmd, LTACCmd) -> Boolean) : JoinLattice<MetaKeyPairDetectorFact> {
-    override fun join(x: MetaKeyPairDetectorFact, y: MetaKeyPairDetectorFact): MetaKeyPairDetectorFact {
-        return MetaKeyPairDetectorFact(match, x.startMetas + y.startMetas, x.matchedPairs + y.matchedPairs)
-    }
-
-    override fun equiv(x: MetaKeyPairDetectorFact, y: MetaKeyPairDetectorFact): Boolean {
-        return x.startMetas == y.startMetas && x.matchedPairs == y.matchedPairs
-    }
-
-}
-class MetaKeyPairDetector(
-    val graph: TACCommandGraph,
-    val isStart: (cmd: LTACCmd) -> Boolean,
-    val isEnd: (cmd: LTACCmd) -> Boolean,
-    val match: (start: LTACCmd, end: LTACCmd) -> Boolean
+/**
+ * Pairs start commands with their end commands, e.g., a `STACK_PUSH` with the `STACK_POP`s of the same call.
+ * A start and an end match if [startVal] and [endVal] give them the same non-null value, and an end closes every
+ * start with its value that is still open. [code] must be a DAG, and no path may pass two ends of the same start.
+ */
+class MetaKeyPairDetector<@Treapable V : Any>(
+    private val code: CoreTACProgram,
+    private val startVal: (LTACCmd) -> V?,
+    private val endVal: (LTACCmd) -> V?,
 ) {
+    /** The starts still open at a point, by their value, and the starts closed on some path into it. */
+    private data class Fact<@Treapable V : Any>(val open: TreapMultiMap<V, CmdPointer>, val closed: TreapSet<CmdPointer>)
 
-    private val callStack = (object : TACCommandDataflowAnalysis<MetaKeyPairDetectorFact>(graph, lattice = MetaKeyPairDetectorLattice(match), bottom= MetaKeyPairDetectorFact(match, setOf(), mapOf()), dir = Direction.FORWARD) {
-        override fun transformCmd(inState: MetaKeyPairDetectorFact, cmd: LTACCmd): MetaKeyPairDetectorFact {
+    /** For each start that some end closes, all of its ends. */
+    val pairs: MultiMap<CmdPointer, CmdPointer> by lazy {
+        val g = code.analysisCache.graph
+        // Every block of a DAG reaches a sink, so collecting closures globally loses none.
+        val closures = mutableMultiMapOf<CmdPointer, CmdPointer>()
+        val unmatched = mutableSetOf<CmdPointer>()
 
-            if (cmd.cmd is TACCmd.Simple.AnnotationCmd) {
-                when {
-                    isStart(cmd) -> return inState.matchStart(cmd)
-                    isEnd(cmd) -> return inState.matchEnd(cmd)
+        forwardVolatileDagDataFlow<Fact<V>>(code) { b, preds ->
+            var open = preds.map { it.open }.reduceOrNull { m1, m2 -> m1 treapMultiMapUnion m2 } ?: treapMapOf()
+            var closed = preds.map { it.closed }.reduceOrNull { s1, s2 -> s1 + s2 } ?: treapSetOf()
+            for (lcmd in g.lcmdSequence(b)) {
+                startVal(lcmd)?.let {
+                    open = open.add(it, lcmd.ptr)
+                }
+                endVal(lcmd)?.let { v ->
+                    open[v]?.forEach { start ->
+                        // Callers act on every end, so on that path they would handle this exit twice.
+                        check(start !in closed) {
+                            "${lcmd.ptr} ends $start, which an earlier end already closed on some path into it"
+                        }
+                        closures.add(start, lcmd.ptr)
+                        closed += start
+                    }
+                    open -= v
                 }
             }
-            return inState
-        }
-        init {
-            runAnalysis()
-        }
-    })
-    fun getResultsAtSinkBlock(): Map<LTACCmd, List<LTACCmd>> {
-        return graph.sinkBlocks.fold(mapOf()){ lastRes, block ->
-            callStack.blockOut[block.id]?.startMetas?.let {
-                if(it.isNotEmpty()){
-                    logger.warn { "There are remaining unmatched start block after propagation to the sink blocks: ${callStack.blockOut[block.id]?.startMetas}. " +
-                        "There are commands missing that have the matching annotation." }
-                }
+            if (g.succ(b).isEmpty()) {
+                open.values.forEach { unmatched += it }
             }
-            lastRes.plus(callStack.blockOut[block.id]?.matchedPairs ?: mapOf())}
+            Fact(open, closed)
+        }
+        if (unmatched.isNotEmpty()) {
+            logger.warn {
+                "There are remaining unmatched starts at the sink blocks: $unmatched. " +
+                    "There are commands missing that have the matching annotation."
+            }
+        }
+        closures
     }
 
     companion object {
-        fun <T : Serializable> isMetaKey(key: MetaKey<T>): (LTACCmd) -> Boolean { return { cmd: LTACCmd -> cmd.cmd is TACCmd.Simple.AnnotationCmd && cmd.cmd.annot.k == key }}
+        /** Calls, by `STACK_PUSH` and `STACK_POP`. */
+        fun stackPushPop(code: CoreTACProgram) =
+            MetaKeyPairDetector(
+                code,
+                { it.maybeAnnotation(STACK_PUSH)?.calleeId },
+                { it.maybeAnnotation(STACK_POP)?.calleeId },
+            )
 
-        val externalSummaryStartEndMatcher = { start: LTACCmd, end: LTACCmd ->
-            start.cmd.maybeAnnotation(SummaryStack.START_EXTERNAL_SUMMARY)?.appliedSummary == end.cmd.maybeAnnotation(SummaryStack.END_EXTERNAL_SUMMARY)?.appliedSummary
-        }
+        /** External summaries, by the call's `summaryId` in `START_EXTERNAL_SUMMARY` and `END_EXTERNAL_SUMMARY`. */
+        fun externalSummary(code: CoreTACProgram) =
+            MetaKeyPairDetector(
+                code,
+                { it.maybeAnnotation(SummaryStack.START_EXTERNAL_SUMMARY)?.callNode?.summaryId },
+                { it.maybeAnnotation(SummaryStack.END_EXTERNAL_SUMMARY)?.summaryId },
+            )
 
-        val stackPushPopMatcher = { start: LTACCmd, end: LTACCmd ->
-            start.cmd.maybeAnnotation(STACK_PUSH)?.calleeId == end.cmd.maybeAnnotation(STACK_POP)?.calleeId
-        }
+        /** CVL function calls, by `CVLFunctionStart` and `CVLFunctionEnd` snippets. */
+        fun cvlFunctions(code: CoreTACProgram) =
+            MetaKeyPairDetector(
+                code,
+                { (it.asSnippetCmd() as? SnippetCmd.CVLSnippetCmd.CVLFunctionStart)?.callIndex },
+                { (it.asSnippetCmd() as? SnippetCmd.CVLSnippetCmd.CVLFunctionEnd)?.callIndex },
+            )
     }
 }

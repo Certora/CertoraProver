@@ -21,10 +21,8 @@ import algorithms.topologicalOrder
 import analysis.*
 import analysis.icfg.InlinedMethodCallOrder
 import analysis.icfg.InlinedMethodCallStack
-import analysis.icfg.Inliner.CallStack.STACK_POP
 import analysis.icfg.Inliner.CallStack.STACK_PUSH
 import analysis.icfg.MetaKeyPairDetector
-import analysis.icfg.SummaryStack.END_EXTERNAL_SUMMARY
 import analysis.icfg.SummaryStack.START_EXTERNAL_SUMMARY
 import com.certora.collect.*
 import datastructures.stdcollections.*
@@ -48,8 +46,7 @@ object FoundryInstrumenter {
         val topoSorted = topologicalOrder(g.blockGraph).reversed()
         val methodCallStack = lazy { InlinedMethodCallStack(g) }
         val startEndPairs = lazy {
-            MetaKeyPairDetector(g, MetaKeyPairDetector.isMetaKey(STACK_PUSH), MetaKeyPairDetector.isMetaKey(STACK_POP), MetaKeyPairDetector.stackPushPopMatcher).getResultsAtSinkBlock() +
-                MetaKeyPairDetector(g, MetaKeyPairDetector.isMetaKey(START_EXTERNAL_SUMMARY), MetaKeyPairDetector.isMetaKey(END_EXTERNAL_SUMMARY), MetaKeyPairDetector.externalSummaryStartEndMatcher).getResultsAtSinkBlock()
+            MetaKeyPairDetector.stackPushPop(code).pairs + MetaKeyPairDetector.externalSummary(code).pairs
         }
 
         fun updateEnvElement(
@@ -166,7 +163,7 @@ object FoundryInstrumenter {
                         topoSorted.lastIndex
                     }
                     val records = startEndPairs.value.filterKeys { k ->
-                        topoSorted.subList(start, end+1).contains(k.ptr.block)
+                        topoSorted.subList(start, end+1).contains(k.block)
                     }
 
                     // For the case where the `mockCall` is within an `if`, we need to only apply it if the condition
@@ -182,14 +179,15 @@ object FoundryInstrumenter {
                     ))
                     p.replaceCommand(cheatLcmd.ptr, listOf(cheatLcmd.cmd, TACCmd.Simple.AssigningCmd.AssignExpCmd(useThisMock, true.asTACSymbol())))
 
-                    records.forEachEntry forEachRecord@{ (pushLcmd, popLcmds) ->
+                    records.forEachEntry forEachRecord@{ (pushPtr, popPtrs) ->
+                        val pushLcmd = g.elab(pushPtr)
                         val summary = pushLcmd.annotation(STACK_PUSH)?.let { it.summary ?: return@forEachRecord }
                             ?: pushLcmd.annotation(START_EXTERNAL_SUMMARY)?.callNode
                             ?: error("expected $pushLcmd to be a stack push or summary start")
 
                         // All the 'pops/ends' are expected to jump to the same exit block
-                        val exitConfluenceBlock = popLcmds.flatMap {
-                            g.blockSucc[it.ptr.block] ?: error("${it.ptr.block} isn't in the graph")
+                        val exitConfluenceBlock = popPtrs.flatMap {
+                            g.blockSucc[it.block] ?: error("${it.block} isn't in the graph")
                         }.toSet().singleOrNull() ?: error("expected a single confluence point after the function end")
 
                         val pushBlock = p.splitBlockAfter(pushLcmd.ptr)
@@ -227,7 +225,7 @@ object FoundryInstrumenter {
                                     rhs = false.asTACSymbol()
                                 ),
                                 TACCmd.Simple.LabelCmd("←"),
-                                popLcmds.first().cmd, // Add the pop/exit marker here too
+                                g.elab(popPtrs.first()).cmd, // Add the pop/exit marker here too
                                 TACCmd.Simple.JumpCmd(dst = exitConfluenceBlock)
                             )
                         )
