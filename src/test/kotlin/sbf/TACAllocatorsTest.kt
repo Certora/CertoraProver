@@ -22,6 +22,8 @@ import sbf.cfg.*
 import sbf.disassembler.SbfRegister
 import sbf.disassembler.Label
 import sbf.tac.TACTranslationError
+import sbf.tac.heapAllocator
+import sbf.support.HeapExhausted
 import sbf.testing.SbfTestDSL
 import org.junit.jupiter.api.*
 import sbf.callgraph.CVTCore
@@ -245,5 +247,47 @@ class TACAllocatorsTest {
             Assertions.assertEquals(true, verify(tacProg))
         }
 
+    }
+
+    @Test
+    fun `heap allocations may fill the bound exactly`() {
+        val heap = heapAllocator()
+        Assertions.assertEquals(SBF_HEAP_START.toULong(), heap.next(32000UL))
+        Assertions.assertEquals(SBF_HEAP_START.toULong() + 32000UL, heap.next(768UL))
+    }
+
+    @Test
+    fun `one byte past the bound reports the bound and the total reached`() {
+        val heap = heapAllocator()
+        heap.next(32768UL)
+        val error = assertThrows<HeapExhausted> { heap.next(1UL) }
+        Assertions.assertTrue(error.userInfo.msg.contains("reached 32769 bytes, exceeding the bound of 32768 bytes"))
+        Assertions.assertTrue(error.userInfo.note.contains("so 32769 bytes is a lower bound on what the rule needs"))
+        Assertions.assertTrue(error.userInfo.help.endsWith("\"-solanaHeapSize N\", where N is at least 65536."))
+    }
+
+    @Test
+    fun `a total that is a power of two suggests the next one`() {
+        val heap = heapAllocator()
+        heap.next(32768UL)
+        val error = assertThrows<HeapExhausted> { heap.next(32768UL) }
+        Assertions.assertTrue(error.userInfo.help.endsWith("where N is at least 131072."))
+    }
+
+    @Test
+    fun `a total past the largest power of two the option accepts suggests its largest value`() {
+        val error = assertThrows<HeapExhausted> { heapAllocator().next(0x5000_0000UL) }
+        Assertions.assertTrue(error.userInfo.help.endsWith("where N is at least 2147483647."))
+    }
+
+    @Test
+    fun `an allocation too large for any bound does not wrap around`() {
+        val heap = heapAllocator()
+        heap.next(16UL)
+        val error = assertThrows<HeapExhausted> { heap.next(ULong.MAX_VALUE) }
+        Assertions.assertTrue(error.userInfo.msg.contains("reached 18446744073709551631 bytes"))
+        Assertions.assertTrue(error.userInfo.help.startsWith(
+            "The rule needs more heap than the largest bound \"-solanaHeapSize\" accepts (2147483647)."
+        ))
     }
 }

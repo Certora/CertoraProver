@@ -23,6 +23,9 @@ import datastructures.stdcollections.*
 import sbf.domains.INumValue
 import sbf.domains.IOffset
 import sbf.domains.IPTANodeFlags
+import utils.*
+import sbf.support.HeapExhausted
+import java.math.BigInteger
 
 sealed class TACAllocator {
     /**
@@ -44,8 +47,18 @@ sealed class TACAllocator {
     }
 }
 
-/** Symbolic bump allocator **/
-class TACBumpAllocator(val name:String, val start: ULong, val end: ULong): TACAllocator() {
+/**
+ * Symbolic bump allocator
+ *
+ * [exhausted] builds the error thrown when an allocation would end past [end], given the capacity and the
+ * total size allocated including the failing allocation.
+ **/
+class TACBumpAllocator(
+    val name: String,
+    val start: ULong,
+    val end: ULong,
+    private val exhausted: (capacity: ULong, reached: BigInteger) -> Exception,
+): TACAllocator() {
     private var freePtr: ULong = start
 
     init {
@@ -53,12 +66,13 @@ class TACBumpAllocator(val name:String, val start: ULong, val end: ULong): TACAl
             throw TACTranslationError("Start address $start must be smaller than end address $end in $name")
         }
     }
-    private fun next(size: ULong): ULong {
+    /** Returns the address of a fresh block of [size] bytes. */
+    internal fun next(size: ULong): ULong {
+        if (size > end - freePtr) {
+            throw exhausted(end - start, (freePtr - start).toBigInteger() + size.toBigInteger())
+        }
         val curFreePtr = freePtr
         freePtr += size
-        if (freePtr >= end) {
-            throw TACTranslationError("$name ran out of memory of ${end - start} bytes!")
-        }
         return curFreePtr
     }
 
@@ -74,6 +88,9 @@ class TACBumpAllocator(val name:String, val start: ULong, val end: ULong): TACAl
     }
 }
 
+fun heapAllocator() = TACBumpAllocator("TACHeapAllocator", SBF_HEAP_START.toULong(), SBF_HEAP_END.toULong()) {
+    capacity, reached -> HeapExhausted(capacity, reached)
+}
 
 /** Symbolic fixed-size block allocator **/
 class TACFixedSizeBlockAllocator(val name:String, val start:ULong, private val maxBlocks:UShort, val blockSize: ULong): TACAllocator() {

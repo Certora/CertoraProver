@@ -19,7 +19,9 @@ package sbf.support
 
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import report.TreeViewLocation
+import sbf.tac.heapAllocator
 import utils.Range
 import utils.SourcePosition
 
@@ -369,6 +371,31 @@ class EncodingFailureAlertsTest {
         code = 3001,
         sourceBlock = "source: emitted-$index.rs:1\n",
     )
+
+    @Test
+    fun `heap exhaustion is reported as an alert with the option in its help`() {
+        val error = assertThrows<HeapExhausted> {
+            heapAllocator().next(33280UL)
+        }
+
+        val alerts = encodingFailureAlerts(listOfNotNull(encodingFailureOrNull("rule_logs", error)))
+
+        Assertions.assertEquals(1, alerts.size)
+        Assertions.assertEquals(
+            "[6001] Heap allocations in this rule reached 33280 bytes, " +
+                "exceeding the bound of 32768 bytes set by \"-solanaHeapSize\" (rule_logs)",
+            alerts[0].message,
+        )
+        Assertions.assertTrue(alerts[0].hint.startsWith(
+            "The Solana front end could not encode the listed rules because their heap allocations exceeded " +
+                "the heap bound. "
+        ))
+        Assertions.assertTrue(alerts[0].hint.endsWith(
+            "Prover help, not a confirmed fix:\n" +
+                "Please increase the heap bound with option \"-solanaHeapSize N\", where N is at least 65536."
+        ))
+        Assertions.assertNull(alerts[0].jumpToDefinition)
+    }
 
     private fun failure(
         ruleName: String,

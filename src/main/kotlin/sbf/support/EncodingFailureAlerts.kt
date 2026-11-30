@@ -25,8 +25,8 @@ import sbf.cfg.SbfMeta
 /**
  * One Solana encoding failure that escaped the per-rule catch.
  *
- * A site is [kind], [code], [sourceBlock], and [devMessage]. A smashed stack or an unsupported
- * call also includes [userMessage]. A no-assertion message embeds one rule name, so it is not
+ * A site is [kind], [code], [sourceBlock], and [devMessage]. A smashed stack, an exhausted heap,
+ * or an unsupported call also includes [userMessage]. A no-assertion message embeds one rule name, so it is not
  * part of the key and the alert uses a fixed line. [devAddress] is printed on the dev line and
  * is not part of the key; the hint uses the first failure's address.
  */
@@ -46,6 +46,7 @@ internal enum class EncodingFailureKind {
     POINTER_ANALYSIS,
     NO_ASSERTION,
     SMASHED_STACK,
+    HEAP_EXHAUSTED,
     UNSUPPORTED_CALL,
 }
 
@@ -76,6 +77,11 @@ private const val SMASHED_STACK_PREAMBLE =
     "The Solana front end could not encode the listed rules because the stack frame was too small. " +
         "This is not an internal prover crash. " +
         "Resubmitting this draft fails the same way until the stack size or the program changes."
+
+private const val HEAP_EXHAUSTED_PREAMBLE =
+    "The Solana front end could not encode the listed rules because their heap allocations exceeded the heap bound. " +
+        "This is not an internal prover crash. " +
+        "Resubmitting this draft fails the same way until the heap bound or the program changes."
 
 private const val UNSUPPORTED_CALL_PREAMBLE =
     "The Solana front end could not encode the listed rules because of an unsupported call. " +
@@ -146,6 +152,14 @@ internal fun encodingFailureOrNull(ruleName: String, error: SolanaError): Encodi
             error.devMsg,
             error.locInst?.getSourceLocationInSourcesDir(),
         )
+        is HeapExhausted -> retained(
+            ruleName,
+            EncodingFailureKind.HEAP_EXHAUSTED,
+            error.userInfo,
+            locInst = null,
+            devMsg = "",
+            jumpToDefinition = null,
+        )
         is UnsupportedCall -> retained(
             ruleName,
             EncodingFailureKind.UNSUPPORTED_CALL,
@@ -190,7 +204,9 @@ private fun groupBySite(failures: List<EncodingFailure>): List<List<EncodingFail
 
 private fun EncodingFailure.siteKey(): SiteKey {
     val messageInKey = when (kind) {
-        EncodingFailureKind.SMASHED_STACK, EncodingFailureKind.UNSUPPORTED_CALL -> userMessage
+        EncodingFailureKind.SMASHED_STACK,
+        EncodingFailureKind.HEAP_EXHAUSTED,
+        EncodingFailureKind.UNSUPPORTED_CALL -> userMessage
         EncodingFailureKind.POINTER_ANALYSIS, EncodingFailureKind.NO_ASSERTION -> null
     }
     return SiteKey(kind, code, sourceBlock, devMessage, messageInKey)
@@ -266,6 +282,7 @@ private fun EncodingFailureKind.preamble(): String {
         EncodingFailureKind.POINTER_ANALYSIS -> POINTER_ANALYSIS_PREAMBLE
         EncodingFailureKind.NO_ASSERTION -> NO_ASSERTION_PREAMBLE
         EncodingFailureKind.SMASHED_STACK -> SMASHED_STACK_PREAMBLE
+        EncodingFailureKind.HEAP_EXHAUSTED -> HEAP_EXHAUSTED_PREAMBLE
         EncodingFailureKind.UNSUPPORTED_CALL -> UNSUPPORTED_CALL_PREAMBLE
     }
 }

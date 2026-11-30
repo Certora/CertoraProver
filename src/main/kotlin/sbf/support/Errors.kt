@@ -23,6 +23,7 @@ import sbf.domains.PTAField
 import datastructures.stdcollections.*
 import dwarf.DebugInfoReader
 import utils.*
+import java.math.BigInteger
 
 /**
  * For cases that users should be able to solve themselves
@@ -297,6 +298,41 @@ private fun smashedStackUserInfo(extraSpace: Int) = UserErrorInfo(
         nearestPowerOfTwo(SolanaConfig.StackFrameSize.get() + extraSpace)
     }\".",
     code = 6000,
+)
+
+class HeapExhausted private constructor(
+    val userInfo: UserErrorInfo,
+) : SolanaError(FormattedErrorMessage(locInst = null, devMsg = "", userInfo).toString()) {
+    constructor(capacity: ULong, reached: BigInteger) : this(heapExhaustedUserInfo(capacity, reached))
+}
+
+/** The largest value "-solanaHeapSize" accepts. */
+private val maxHeapSizeOption: BigInteger = BigInteger.valueOf(minOf(Int.MAX_VALUE.toLong(), MAX_HEAP_SIZE - 1))
+
+private fun heapExhaustedHelp(reached: BigInteger): String {
+    val option = "-${SolanaConfig.HeapSize.name}"
+    return if (reached > maxHeapSizeOption) {
+        "The rule needs more heap than the largest bound \"$option\" accepts ($maxHeapSizeOption). " +
+            "Reduce the allocations in the rule, or give the unknown-size ones a smaller default with " +
+            "\"-${SolanaConfig.TACHeapAllocSize.name}\"."
+    } else {
+        val nextPowerOfTwo = BigInteger.ONE.shiftLeft(reached.bitLength())
+        "Please increase the heap bound with option \"$option N\", " +
+            "where N is at least ${nextPowerOfTwo.min(maxHeapSizeOption)}."
+    }
+}
+
+private fun heapExhaustedUserInfo(capacity: ULong, reached: BigInteger) = UserErrorInfo(
+    msg = "Heap allocations in this rule reached $reached bytes, " +
+        "exceeding the bound of $capacity bytes set by \"-${SolanaConfig.HeapSize.name}\"",
+    note = "The bound counts the heap allocation sites in the translated rule: each site gets its own addresses " +
+        "and nothing is freed. It is not the program's runtime heap usage, which can be well within its limits.\n" +
+        "An allocation whose size is not known statically (e.g., in every msg! with arguments) counts as " +
+        "${SolanaConfig.TACHeapAllocSize.get()} bytes (\"-${SolanaConfig.TACHeapAllocSize.name}\").\n" +
+        "Translation stopped at the allocation that exceeded the bound, so $reached bytes is a lower bound " +
+        "on what the rule needs.",
+    help = heapExhaustedHelp(reached),
+    code = 6001,
 )
 
 class UnsupportedCall private constructor(

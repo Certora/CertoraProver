@@ -554,9 +554,10 @@ object SolanaConfig {
         32768,
         Option(
             "solanaHeapSize", true,
-            "Total size in bytes of the SBF heap region. " +
-            "The TAC symbolic allocator uses this to bound heap pointer ranges during verification. " +
-            "The default 32_768 bytes (32 KB) matches the actual SBF runtime constraint. [default: 32_768]"
+            "Bound in bytes on the heap allocation sites in a translated rule. " +
+            "Each allocation site in the rule's inlined program gets its own heap addresses and nothing is freed, " +
+            "so this bounds the sum of the sizes of all allocation sites, not the program's runtime heap usage. " +
+            "A program well within the 32 KB SBF runtime heap can exceed it. [default: 32_768]"
         )
     ) {}
 

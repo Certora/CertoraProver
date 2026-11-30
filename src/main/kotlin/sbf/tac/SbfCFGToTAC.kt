@@ -118,10 +118,12 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
     // Factory for creating TACSymbol.Var
     val vFac = TACVariableFactory<TFlags>(globals.elf.useDynamicFrames())
     // Symbolic memory allocators
-    val heapMemAlloc = TACBumpAllocator("TACHeapAllocator", SBF_HEAP_START.toULong(), SBF_HEAP_END.toULong())
+    val heapMemAlloc = heapAllocator()
     val accountsAlloc = TACFixedSizeBlockAllocator("TACSolanaAccountAllocator", SBF_INPUT_START.toULong(), MAX_SOLANA_ACCOUNTS.toUShort(), SOLANA_ACCOUNT_SIZE.toULong())
     // Since the input region is large enough we use it also to allocate memory that other external functions might allocate
-    val extMemAlloc = TACBumpAllocator("TACExternalAllocator", SBF_EXTERNAL_START.toULong() , SBF_INPUT_END.toULong())
+    val extMemAlloc = TACBumpAllocator("TACExternalAllocator", SBF_EXTERNAL_START.toULong() , SBF_INPUT_END.toULong()) {
+        capacity, _ -> TACTranslationError("TACExternalAllocator ran out of memory of $capacity bytes!")
+    }
     // Map a de-referenced pointer to a symbolic variable.
     // The memory analysis guarantees that all pointers that might alias will be mapped to same
     // symbolic variable.
