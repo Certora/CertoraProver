@@ -2302,6 +2302,18 @@ object Config {
         )
     ) {}
 
+    val DumpOrReload = object : ConfigType.CmdLine<DumpOrReloadEnum>(
+        default = null,
+        converter = DumpOrReloadConverter,
+        option = Option(
+            "dumpOrReload",
+            true,
+            "Debugging aid for a `dumpPoint` call added to the code: `dump` runs up to it, writes the program there " +
+                "and exits; `reload` loads such a dump, given as the input .tac file, and runs `debugReloaded` on it. " +
+                "[default: unset]"
+        )
+    ) {}
+
     // declaring the names here, so we can mutually use them in the descriptions
     const val optimisticUnboundedHashingName = "optimisticUnboundedHashing"
     const val hashingLengthBoundName = "hashingLengthBound"

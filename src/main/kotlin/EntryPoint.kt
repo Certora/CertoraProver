@@ -512,6 +512,9 @@ suspend fun handleBytecodeFlow(bytecodeFiles: Set<String>, specFilename: String)
 }
 
 suspend fun handleTACFlow(fileName: String) {
+    if (Config.DumpOrReload.getOrNull() == DumpOrReloadEnum.RELOAD) {
+        reloadDumpPoint(fileName)
+    }
     // Create a fake rule for the whole program although the program can have more than one assertion.
     // since `satisfy` is not a TAC statement, we handle it as an assert rule
     val rule = EcosystemAgnosticRule(ruleIdentifier = RuleIdentifier.freshIdentifier(fileName), ruleType = SpecType.Single.FromUser.SpecFile)

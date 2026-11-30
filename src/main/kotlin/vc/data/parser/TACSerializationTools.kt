@@ -171,12 +171,20 @@ fun serializeTAC(tacProgram: TACProgram<*>, filename: String) {
     }
 }
 
+/**
+ * The Metas table: one JSON object, written one meta map per line (`  "id": [...]`) -- a third of the pretty-printed
+ * size it was, and still a line per map for line-oriented readers.
+ */
 private fun writeMetas(w: FileWriter, metas: Map<MetaMap, Int>) {
-    w.append("Metas ")
     val mapOfMetaMap = metas.entries.associate { it.value to it.key }
     BufferedWriter(w).use { bufferedWriter ->
-        val jsonMap = ReadableTACJson.encodeToString(mapOfMetaMapSerializer, mapOfMetaMap)
-        bufferedWriter.write(jsonMap)
+        bufferedWriter.write("Metas {")
+        mapOfMetaMap.entries.forEachIndexed { i, (id, metaMap) ->
+            bufferedWriter.write(if (i == 0) { "\n" } else { ",\n" })
+            bufferedWriter.write("  \"$id\": ")
+            bufferedWriter.write(inlinedTACJson.encodeToString(MetaMap.Serializer, metaMap))
+        }
+        bufferedWriter.write("\n}")
     }
     if (Config.VerifyTACDumps.get()) {
         testMetaMapSerialization(mapOfMetaMap)
@@ -276,6 +284,46 @@ private fun fullStructure(cmd: Any?): String =
     } ?: cmd.toString()
 
 /**
+ * Every [TACSymbol.Var] a command mentions, in traversal order, including the binders of a quantifier and of a
+ * [TACExpr.MapDefinition] ([DefaultTACCmdMapper] routes all of them through `mapVar`).
+ */
+private fun varOccurrences(cmd: TACCmd.Simple): List<TACSymbol.Var> {
+    val occurrences = mutableListOf<TACSymbol.Var>()
+    object : DefaultTACCmdMapper() {
+        override fun mapVar(t: TACSymbol.Var) = t.also { occurrences += it }
+    }.map(cmd)
+    return occurrences
+}
+
+/**
+ * Checks that the round trip kept every variable's meta: an entry an occurrence had is there after it, with the same
+ * value.
+ *
+ * [compareCoreTACPrograms] compares commands by hash, and [TACSymbol.Var.hashCode] excludes the meta, so on its own it
+ * cannot see a printer that drops one. The occurrences are compared positionally rather than as a set, because the same
+ * variable typically appears elsewhere in the command with its meta, so a set comparison would find nothing missing.
+ *
+ * An entry an occurrence gains is no loss: a reload gives every occurrence its variable's meta from the symbol table,
+ * and a program can carry the same variable with a meta in one command and without it in another.
+ */
+private fun compareVarMetas(p1: CoreTACProgram, p2: CoreTACProgram) {
+    fun lost(v1: TACSymbol.Var, v2: TACSymbol.Var) = v1.meta.map.any { (k, value) -> v2.meta.map[k] != value }
+    for ((b, cmds1) in p1.code) {
+        val cmds2 = p2.code[b] ?: throw SerializationException("block $b did not survive deserialization")
+        for ((c1, c2) in cmds1.zip(cmds2)) {
+            val occurrences = varOccurrences(c1).zip(varOccurrences(c2))
+            occurrences.find { (v1, v2) -> lost(v1, v2) }?.let { (v1, v2) ->
+                throw SerializationException(
+                    "meta of `$v1` did not survive the round trip: ${v1.meta} became ${v2.meta}\n" +
+                        "before: ${fullStructure(c1)}\n" +
+                        "after: ${fullStructure(c2)}"
+                )
+            }
+        }
+    }
+}
+
+/**
  * utility function to Compares 2 programs. (not checking meta maps
  * serialization, it is checked after serializing [testMetaMapSerialization]
  * It is tested there because metas in vars was excluded for Var.hashCode and it is not available after parsing...
@@ -309,6 +357,7 @@ fun compareCoreTACPrograms(p1: CoreTACProgram, p2: CoreTACProgram) : Boolean {
         }
     }
     compareCodeBlock(p1.code, p2.code)
+    compareVarMetas(p1, p2)
     compareSymbolTables(p1.symbolTable,p2.symbolTable)
     check(p1.ufAxioms.hashCode() == p2.ufAxioms.hashCode()) { "axioms are different" }
     return true
