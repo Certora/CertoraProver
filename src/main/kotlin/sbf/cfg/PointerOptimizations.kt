@@ -96,6 +96,8 @@ fun runPostSlicingOptimizations(prog: SbfCallGraph, memSummaries: MemorySummarie
             )
             optEntryCFG.verify(false, "[after promoteMathIntrinsics]")
         }
+        expandMemset(optEntryCFG, prog.getGlobals(), memSummaries)
+        optEntryCFG.verify(false, "[after expandMemset]")
         markLoadedAsNumForPTA(optEntryCFG)
         optEntryCFG.verify(false, "[after markAddWithOverflow]")
         optEntryCFG.normalize()

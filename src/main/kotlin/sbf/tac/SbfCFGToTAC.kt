@@ -1056,6 +1056,20 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
         }
     }
 
+    /**
+     * A non-stack byte map holds a whole cell at each index and ignores the access width, so a load narrower than a
+     * word also reads the bytes above the ones it asked for. A `BPF_MEM` load zero-extends (`BPF_MEMSX` is rejected
+     * by the disassembler as memory mode LEN) and a word is little-endian, so dropping those bytes leaves exactly
+     * what the machine returns. Only under [SolanaConfig.optimisticMemset], whose word stores are what make a narrow
+     * load of a wider cell common: elsewhere an unmasked load over-approximates an unwritten cell.
+     */
+    private fun maskToLoadWidth(lhs: TACSymbol.Var, width: Short) =
+        if (SolanaConfig.optimisticMemset() && width < WIDEST_ACCESS_BYTES) {
+            listOf(assign(lhs, sbfTacB.mask(lhs.asSym(), width * 8L)))
+        } else {
+            listOf()
+        }
+
     private fun translateMem(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
         val inst = locInst.inst
         check(inst is SbfInstruction.Mem)
@@ -1122,7 +1136,8 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                                     // the value of the lhs then we don't read from the map
                                     listOf(assign(lhsV, sbfTacB.mkConst(lhsVal).asSym()))
                                 } else {
-                                    sbfTacB.load(lhsV, loc, inst.access.width, memVar.tacVar)
+                                    sbfTacB.load(lhsV, loc, inst.access.width, memVar.tacVar) +
+                                        maskToLoadWidth(lhsV, inst.access.width)
                                 }
                             } else {
                                 if (SolanaConfig.memorySplitter() == MemorySplitter.PTA) {
@@ -1150,7 +1165,8 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                                 newCmds += if (lhsVal != null) {
                                     listOf(assign(lhsV, sbfTacB.mkConst(lhsVal).asSym()))
                                 } else {
-                                    load(lhsV, target, loc, inst.access.width)
+                                    load(lhsV, target, loc, inst.access.width) +
+                                        maskToLoadWidth(lhsV, inst.access.width)
                                 }
                             } else {
                                 val valueE = when (value) {

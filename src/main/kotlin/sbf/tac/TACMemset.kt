@@ -17,6 +17,7 @@
 
 package sbf.tac
 
+import sbf.SolanaConfig
 import sbf.disassembler.SbfRegister
 import sbf.domains.INumValue
 import sbf.domains.IOffset
@@ -25,6 +26,26 @@ import sbf.domains.PTAOffset
 import vc.data.TACCmd
 import vc.data.TACSymbol
 import datastructures.stdcollections.*
+
+/**
+ * A cell of a non-stack byte map holds the whole word stored at its index, so a word stored at one of the indexes
+ * just below [offset] covers bytes the memset overwrites: it is no longer the word it was stored as. Unlike a
+ * regular store, a memset has no overlapping cells from the pointer analysis to havoc, so it invalidates every
+ * index an access could still reach [offset] from. Only under [SolanaConfig.optimisticMemset], whose word stores
+ * are the words a later memset most often straddles.
+ */
+context(SbfCFGToTAC<TNum, TOffset, TFlags>)
+private fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> invalidateWordsBelow(
+    mapV: TACByteMapVariable,
+    offset: Long
+): List<TACCmd.Simple> =
+    if (SolanaConfig.optimisticMemset()) {
+        (1 until WIDEST_ACCESS_BYTES).flatMap { i ->
+            mapStores(mapV, sbfTacB.mkVar(SbfRegister.R1), PTAOffset(offset - i), vFac.mkFreshIntVar())
+        }
+    } else {
+        listOf()
+    }
 
 /**
  * Emit TAC code for a memset of non-stack memory.
@@ -44,6 +65,7 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
 ): List<TACCmd.Simple> {
     val initMap = vFac.getByteMapVar("memset")
     val cmds = mutableListOf<TACCmd.Simple>()
+    cmds += invalidateWordsBelow(mapV, offset)
     cmds += assign(initMap.tacVar, sbfTacB.defineMap(value))
     val dstOffset = if (offset == 0L) {
         sbfTacB.mkVar(SbfRegister.R1)
@@ -77,6 +99,7 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
         vFac.mkFreshIntVar()
     }
     val cmds = mutableListOf<TACCmd.Simple>()
+    cmds += invalidateWordsBelow(mapV, offset)
     val r1 = sbfTacB.mkVar(SbfRegister.R1)
     for (i in 0 until len) {
         cmds += mapStores(mapV, r1, PTAOffset(offset + i), valueS)

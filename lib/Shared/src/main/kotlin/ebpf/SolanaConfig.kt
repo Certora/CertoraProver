@@ -246,6 +246,18 @@ object SolanaConfig {
         )
     ) {}
 
+    val OptimisticMemset = object : ConfigType.BooleanCmdLine(
+        false,
+        Option(
+            "solanaOptimisticMemset",
+            true,
+            "Optimistically assume that the bytes of a non-zero memset on non-stack memory are read as words " +
+                "of -solanaWordSize bytes, and store the repeated byte at each whole word. Also masks every " +
+                "narrow non-stack load to its width, and havocs the words a non-stack memset straddles. " +
+                "Not enabled by -solanaDefactoSemantics. [default: false]"
+        )
+    ) {}
+
     private val OptimisticNoMemmove = object : ConfigType.BooleanCmdLine(
         false,
         Option(
@@ -425,7 +437,8 @@ object SolanaConfig {
         8,
         Option(
             "solanaWordSize", true,
-            "Fixed word size in bytes (1, 2, 4, or 8) used for TAC encoding of memcmp instructions. [default: 8]"
+            "Fixed word size in bytes (1, 2, 4, or 8) used for TAC encoding of memcmp instructions, " +
+                "and for the word stores of an optimistic non-stack memset. [default: 8]"
         )
     ) {
         override fun check(newValue: Int): Boolean {
@@ -726,6 +739,7 @@ object SolanaConfig {
     fun optimisticOverlaps() = DefactoSemantics.get() || OptimisticPTAOverlaps.get()
     fun optimisticMemcpyPromotion() = DefactoSemantics.get() || OptimisticMemcpyPromotion.get()
     fun optimisticMemcmp() = DefactoSemantics.get() || OptimisticMemcmp.get()
+    fun optimisticMemset() = OptimisticMemset.get()
     fun optimisticNoMemmove() = DefactoSemantics.get() || OptimisticNoMemmove.get()
     fun optimisticScalarAnalysis(): Boolean = DefactoSemantics.get() || OptimisticScalarAnalysis.get()
 

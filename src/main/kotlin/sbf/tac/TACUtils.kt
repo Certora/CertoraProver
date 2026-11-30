@@ -32,6 +32,9 @@ import vc.data.TACCmd
 import vc.data.TACExpr
 import vc.data.TACSymbol
 
+/** The width of an SBF register, and so of the widest memory access. */
+internal const val WIDEST_ACCESS_BYTES = 8L
+
 fun assign(lhs: TACSymbol.Var, rhs: TACExpr) = TACCmd.Simple.AssigningCmd.AssignExpCmd(lhs,rhs)
 
 fun havoc(v: TACSymbol.Var) = TACCmd.Simple.AssigningCmd.AssignHavocCmd(v)
