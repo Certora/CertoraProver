@@ -32,7 +32,8 @@ abstract class ExecutableGenerator(val checker: LExpVcChecker, val raceDescripti
 
     /**
      * Generates the executables using the given [solvers]. [presentTypes] are used to correctly determine the
-     * race-winning conditions and interpretations.
+     * race-winning conditions and interpretations. Pass a [cexVerifier] only when its SAT is a real counterexample,
+     * i.e. it checks on a precise query ([LExpVcChecker.niaIsPrecise]): a verified SAT wins the race.
      */
     abstract suspend fun generateExecutables(
         presentTypes: Set<SetupInfoType>,
@@ -84,13 +85,20 @@ abstract class IntegerExecutableGenerator(checker: LExpVcChecker, raceDescriptio
         solvers: List<SolverConfig>,
         cexVerifier: (suspend () -> CEXVerifier)?,
     ): List<Executable> {
+        val defaultWinsRace = defaultRaceWinningCondition(presentTypes)
+        // With a verifier, SAT means the model was confirmed on the precise query: a real counterexample.
+        val winsRace = if (cexVerifier != null) {
+            { result: SatResult -> result is SatResult.SAT || defaultWinsRace(result) }
+        } else {
+            defaultWinsRace
+        }
         val executables = solvers.map {
             Executable(
                 raceDescription,
                 generatedQuery.await(),
                 LExpVcChecker.script,
                 it,
-                defaultRaceWinningCondition(presentTypes),
+                winsRace,
                 defaultInterpretation(),
                 cexVerifier = cexVerifier?.invoke()
             )

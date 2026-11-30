@@ -416,21 +416,24 @@ class LExpVcChecker(
                 LIAExecutableGenerator(this, raceDescription).generateExecutables(
                     presentTheories,
                     solvers,
-                    cexVerifier = {
-                        CEXVerifier(
-                            listOf(
-                                ConstraintChooser.TakeAll,
-                                ConstraintChooser.BoolsAndManyMore
-                            ),
-                            SolverConfig.z3.default.copy(
-                                name = "LIA-verify-${SolverConfig.z3.default.name}",
-                                timelimit = timeout,
-                                incremental = config.incrementalMode
-                            ),
-                            niaGenerator().generatedQuery.await(),
-                            vc,
-                            script
-                        )
+                    // with an imprecise NIA a verified model proves nothing: no verifier
+                    cexVerifier = runIf(niaIsPrecise()) {
+                        suspend {
+                            CEXVerifier(
+                                listOf(
+                                    ConstraintChooser.TakeAll,
+                                    ConstraintChooser.BoolsAndManyMore
+                                ),
+                                SolverConfig.z3.default.copy(
+                                    name = "LIA-verify-${SolverConfig.z3.default.name}",
+                                    timelimit = timeout,
+                                    incremental = config.incrementalMode
+                                ),
+                                niaGenerator().generatedQuery.await(),
+                                vc,
+                                script
+                            )
+                        }
                     }
                 )
             },
@@ -660,7 +663,12 @@ class LExpVcChecker(
                 val verifierTimeout = minOf(timeout, config.constrainedSolversTimeLimitSec.seconds)
                 val verifierConfig = Z3SolverInfo.plainConfig(verifierTimeout).configure(false)
                 LIAExecutableGenerator(this, raceDescription).generateExecutables(presentTheories, config.liaSolvers,
-                    cexVerifier = { CEXVerifier(config.verifyWith, verifierConfig, NIAExec!!.generatedQuery.await(), vc, script) }
+                    // with an imprecise NIA a verified model proves nothing: no verifier
+                    cexVerifier = runIf(niaIsPrecise()) {
+                        suspend {
+                            CEXVerifier(config.verifyWith, verifierConfig, NIAExec!!.generatedQuery.await(), vc, script)
+                        }
+                    }
                 )
             },
             runIf(config.useNIA) {
