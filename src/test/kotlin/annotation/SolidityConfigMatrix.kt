@@ -18,7 +18,9 @@
 package annotation
 
 import org.junit.jupiter.params.provider.ArgumentsSource
+import java.lang.annotation.Inherited
 
+@Inherited
 @Target(AnnotationTarget.FUNCTION, AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)
 @ArgumentsSource(SolidityConfigMatrixConsumer::class)
@@ -29,4 +31,9 @@ annotation class SolidityConfigMatrix(
     val withOptimizeFlag: Boolean = true,
     val withHeaders: Boolean = false,
     val headers: Array<String> = ["pragma experimental ABIEncoderV2;", ""],
+    // Versions compiled in a single config (optimize on, no header) instead of the full matrix.
+    val baseVersions: Array<SolidityVersion> = [],
+    // For 0.8.x versions, replace the whole header list with a single empty (no-op) header, even when
+    // withHeaders is on. Note: this drops ALL configured headers for 0.8.x, not only ABIEncoderV2.
+    val dropHeadersForV8: Boolean = false,
 )

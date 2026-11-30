@@ -18,8 +18,8 @@
 package analysis.integeroverflows
 
 import analysis.integeroverflows.OverflowTestAux.TestConfig
+import analysis.integeroverflows.OverflowTestAux.binaryOverflowCollapsed
 import analysis.integeroverflows.OverflowTestAux.checkSub
-import analysis.integeroverflows.OverflowTestAux.configSequence
 import analysis.integeroverflows.OverflowTestAux.simpleBinarySpecAndContract
 import annotations.TestTags
 import infra.CertoraBuild.Companion.EVMCompiler
@@ -38,9 +38,14 @@ class SubtractionOverflowTest {
 
 
     @Test
-    fun subtractionTest() {
-        configSequence(8, 240, 256).forEach { it.testSubtraction() }
-    }
+    fun subtractionTest() =
+        // build-once-verify-many (collapse): one solc/vyper build per (compiler, optimize, viaIR) with
+        // every (signed, width, withRevert) as a rule -- ~Nx fewer builds than rebuilding per config.
+        // Subtraction overflow is LINEAR, so the default solver proves every rule: no split=false/NIA-only
+        // (that is only for nonlinear multiply) and no SolverTimeout cap (nothing intractable to bound).
+        binaryOverflowCollapsed("-", listOf(8, 240, 256)) { cfg, progAndMsg ->
+            checkSub(progAndMsg, cfg.subtractionMeta)
+        }
 
 
     @Test

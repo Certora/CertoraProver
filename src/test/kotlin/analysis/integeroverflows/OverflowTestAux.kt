@@ -21,6 +21,8 @@ import analysis.opt.overflow.OverflowPatternRewriter.Companion.OverflowMetaData
 import analysis.opt.overflow.OverflowPatternRewriter.Companion.overflowMeta
 import analysis.opt.overflow.RecipeType
 import annotation.SolidityVersion
+import config.Config
+import config.ConfigScope
 import datastructures.stdcollections.*
 import infra.CVLFlow
 import infra.CertoraBuild.Companion.EVMCompiler
@@ -108,6 +110,124 @@ object OverflowTestAux {
         }
     }
 
+    /**
+     * Like [runContractAndSpec] but verifies EVERY rule in [spec] against a SINGLE build of [contract],
+     * returning rule-name -> result. Lets callers avoid recompiling an identical contract once per rule
+     * (e.g. the `@withrevert` variant is a spec-only change, so both rules share one build).
+     */
+    fun runSceneMultiRule(
+        contract: String,
+        spec: String,
+        compiler: EVMCompiler,
+        withOptimize: Boolean,
+        withViaIR: Boolean,
+        /** optional per-rule SMT solver timeout (seconds), keyed by rule name; lets intractable
+         *  (expected-timeout) rules use a short cap while tractable rules keep a safe one. null (the
+         *  default) leaves SolverTimeout at the ambient/default value -- for tractable tests that must
+         *  prove every rule and never want a cap. */
+        solverTimeoutFor: ((String) -> Int)? = null,
+    ): Map<String, Verifier.JoinedResult> {
+        val flow = CVLFlow()
+        val pqAndS = flow.getProverQueryWithScene(
+            contract = contract,
+            cvlText = spec,
+            compiler = compiler,
+            buildConf = {
+                solcOptimize(withOptimize)
+                viaIR(withViaIR)
+            }
+        )
+        pqAndS.errorOrNull()?.let {
+            error(it.toString())
+        }
+        val (scene, tacs) = flow.transformResultsToTACs(pqAndS)
+        return tacs.associate { t ->
+            val optimizedTac = CompiledRule.optimize(scene.toIdentifiers(), t.tac)
+            val verify = {
+                runBlocking {
+                    Verifier.JoinedResult(TACVerifier.verify(scene.toIdentifiers(), optimizedTac, DummyLiveStatsReporter))
+                }
+            }
+            val cap = solverTimeoutFor?.invoke(t.tac.name)
+            t.tac.name to if (cap != null) {
+                ConfigScope(Config.SolverTimeout, cap).use { verify() }
+            } else {
+                verify()
+            }
+        }
+    }
+
+    private fun binRuleName(signed: Boolean, width: Int, withRevert: Boolean) =
+        "r_${if (signed) "int" else "uint"}${width}_${if (withRevert) "wr" else "nr"}"
+
+    /** One multi-function contract per (compiler, optimize, viaIR) carrying every (signed, width)
+     *  variant of `x <op> y`, plus a no-revert and a @withrevert rule per variant. */
+    private fun binaryMultiFn(
+        compiler: EVMCompiler, op: String, sigWidths: List<Pair<Boolean, Int>>,
+    ): Pair<String, String> {
+        fun ty(s: Boolean, w: Int) = (if (s) "int" else "uint") + w
+        fun fn(s: Boolean, w: Int) = "testFunc_" + ty(s, w)
+        val funcs = sigWidths.map { (s, w) ->
+            val t = ty(s, w); val f = fn(s, w)
+            if (compiler.isVyper) {
+                "@external\ndef $f(x: $t, y: $t) -> $t:\n    return x $op y"
+            } else {
+                "    function $f($t x, $t y) external returns ($t) {\n        return x $op y;\n    }"
+            }
+        }
+        val contract = if (compiler.isVyper) {
+            funcs.joinToString("\n\n")
+        } else {
+            "contract test {\n" + funcs.joinToString("\n") + "\n}"
+        }
+        val spec = sigWidths.joinToString("\n\n") { (s, w) ->
+            val t = ty(s, w); val f = fn(s, w)
+            val nr = "rule ${binRuleName(s, w, false)}(env e, $t x, $t y) {\n" +
+                "    assert $f(e, x, y) == assert_$t(x $op y);\n}"
+            val wr = "rule ${binRuleName(s, w, true)}(env e, $t x, $t y) {\n" +
+                "    require e.msg.value == 0;\n" +
+                "    mathint mathintRes = x $op y;\n" +
+                "    $t contractRes = $f@withrevert(e, x, y);\n" +
+                "    if (lastReverted) {\n" +
+                "        assert ${isMathintOutOfRangeCVLText("mathintRes", s, w)};\n" +
+                "    } else {\n" +
+                "        assert contractRes == assert_$t(mathintRes);\n" +
+                "    }\n}"
+            "$nr\n\n$wr"
+        }
+        return contract to spec
+    }
+
+    /**
+     * Build-once-verify-many for a tractable binary overflow op (`x <op> y`, e.g. add/sub which are
+     * LINEAR): one solc/vyper build per (compiler, optimize, viaIR) instead of one per config (~Nx fewer
+     * builds). Every (signed, width, withRevert) is a rule that must prove UNSAT under the DEFAULT solver
+     * (no split=false/NIA-only, which is only for nonlinear multiply; no SolverTimeout cap, since there is
+     * nothing intractable to bound). [structuralCheck] asserts the op's overflow rewrite on each rule.
+     */
+    fun binaryOverflowCollapsed(
+        op: String,
+        widths: List<Int>,
+        structuralCheck: (TestConfig, Pair<CoreTACProgram, String>) -> Unit,
+    ) {
+        val sigWidths = listOf(false, true).flatMap { s -> widths.map { w -> s to w } }
+        val keys = configSequence(*widths.toIntArray())
+            .map { Triple(it.compiler, it.optimize, it.viaIR) }.distinct().toList()
+        keys.forEach { (compiler, optimize, viaIR) ->
+            val (contract, spec) = binaryMultiFn(compiler, op, sigWidths)
+            val results = runSceneMultiRule(contract, spec, compiler, optimize, viaIR)
+            sigWidths.forEach { (s, w) ->
+                listOf(false, true).forEach { wr ->
+                    val cfg = TestConfig(compiler, s, optimize, viaIR, wr, w)
+                    val res = results.getValue(binRuleName(s, w, wr))
+                    val tag = "$op $compiler s=$s w=$w opt=$optimize viaIR=$viaIR wr=$wr"
+                    structuralCheck(cfg, res.simpleSimpleSSATAC to tag)
+                    assertEquals(SolverResult.UNSAT, res.finalResult, tag)
+                }
+            }
+        }
+    }
+
 
     data class TestConfig(
         val compiler: EVMCompiler,
@@ -192,13 +312,21 @@ object OverflowTestAux {
     }
 
 
-    fun checkMul(progAndMsg: Pair<CoreTACProgram, String>, vararg expectedRewrites: OverflowMetaData) {
+    fun checkMul(
+        progAndMsg: Pair<CoreTACProgram, String>,
+        vararg expectedRewrites: OverflowMetaData,
+        expectedDivs: Int? = 0,
+    ) {
         val (c, msg) = progAndMsg
-        assertEquals(
-            0,
-            c.countE { it is TACExpr.BinOp.Div || it is TACExpr.BinOp.SDiv },
-            "remaining divs : $msg"
-        )
+        // #8636 drops an overflow rewrite overlapping an earlier one, which can leave its division
+        // behind; pass expectedDivs=null to skip the count where the leftover is config-dependent.
+        if (expectedDivs != null) {
+            assertEquals(
+                expectedDivs,
+                c.countE { it is TACExpr.BinOp.Div || it is TACExpr.BinOp.SDiv },
+                "remaining divs : $msg"
+            )
+        }
         assertEquals(
             0,
             c.countE { it is TACExpr.BinOp.ShiftRightLogical || it is TACExpr.BinOp.ShiftRightArithmetical },
