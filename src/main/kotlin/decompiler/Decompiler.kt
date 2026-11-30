@@ -282,9 +282,11 @@ class Decompiler private constructor(
             pc += inst.bytecodeSize
         }
 
-        // Start with an INVALID instruction, in case the user code falls through to the synthetic code
+        // Start with a STOP instruction, in case the user code falls through to the synthetic code. The disassembly
+        // covers every byte of the bytecode, so falling through here means running past the end of the code, which
+        // the EVM treats as STOP.
         syntheticCodeStartPC = pc
-        emit(INVALID)
+        emit(STOP)
 
         // Generate the jump thunk, which is a "switch" across all possible jump targets
         if (Config.JumpThunkDepthLimit.get() > 0) {

@@ -1,0 +1,11 @@
+{
+    "address": "0xce4604a",
+    "ABI": "[{\"type\": \"function\", \"name\": \"set\", \"inputs\": [{\"name\": \"x\", \"type\": \"uint256\", \"internalType\": \"uint256\"}], \"outputs\": [], \"stateMutability\": \"nonpayable\"}]",
+    "SourceCode": "",
+    "ContractName": "FallOff",
+    "CompilerVersion": "",
+    "OptimizationUsed": "",
+    "ConstructorArguments": "",
+    "DeployedCode": "0x600435600055",
+    "ContractCreationCode": "0x61000680600c6000396000f3600435600055"
+}

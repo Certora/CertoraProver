@@ -457,7 +457,10 @@ class DispatchAnalysis(val bytecode: DisassembledEVMBytecode, methods: Iterable<
                 logger.trace { "$pc: $inst" }
 
                 if (inst == null) {
-                    logger.error("No instruction at PC $pc")
+                    // Running past the end of the code is a STOP, which ends this path
+                    if (pc < bytecode.bytes.size) {
+                        logger.error("No instruction at PC $pc")
+                    }
                     break
                 }
                 if (stack.size < inst.popCount) {
