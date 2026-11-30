@@ -358,7 +358,7 @@ abstract class VerificationFlow<R : SingleRule> : Closeable {
     ): CompiledRule.CompileRuleCheckResult {
         return coRunCatching {
             val startTime = System.currentTimeMillis()
-            val optCoreTac = finalizeForRound(rule, code, twoStageRound)
+            val optCoreTac = TACMultiAssert.decideAssertsOfTheSplit(finalizeForRound(rule, code, twoStageRound), rule)
             val joinedResult = Verifier.JoinedResult(
                 TACVerifier.verify(scene, optCoreTac, treeViewReporter.liveStatsReporter, rule)
             )
