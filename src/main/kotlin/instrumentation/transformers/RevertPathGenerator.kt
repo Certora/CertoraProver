@@ -39,10 +39,13 @@ object RevertPathGenerator : CodeTransformer() {
         val startEndPairs = lazy {
             MetaKeyPairDetector.stackPushPop(ast).pairs + MetaKeyPairDetector.cvlFunctions(ast).pairs
         }
+        val revertConfluences = ast.ltacStream()
+            .filter { it.maybeAnnotation(CVLInvocationCompiler.REVERT_CONFLUENCE) }
+            .toList()
+        val revertConfluenceBlocks = revertConfluences.mapToSet { it.ptr.block }
         return ast.patching { patching ->
             val removeBlocks = mutableSetOf<NBId>()
-            ast.ltacStream()
-                .filter { it.maybeAnnotation(CVLInvocationCompiler.REVERT_CONFLUENCE) }
+            revertConfluences
                 .forEach { lc ->
                     val callStack = methodCallStack.value.activationRecordsAt(lc.ptr)
                     val withRevert = callStack.find { !it.isNoRevert }
@@ -63,11 +66,18 @@ object RevertPathGenerator : CodeTransformer() {
                         val currSuccessor = patching.getSuccessors(current).single()
                         // we need to put the end labels corresponding to all the things that we "interrupted" execution of with our revert
                         val endLabels = endLabelsToAdd(labelStack.value, currCaller, lc.ptr, graph.value.elab(current))
-                        val endsConfluence =
-                            ends.monadicMap { patching.getSuccessors(it.block).singleOrNull() }
-                                ?.uniqueOrNull()
-                                ?: error("all exits from a call are expected to converge to a single block")
-                        val endAnnot = graph.value.elab(ends.first())
+                        // A call from CVL without `@withrevert` exits to a revert confluence on its revert paths
+                        // and to its call site on the others (see `CVLInvocationCompiler.RevertCollector`), and a
+                        // revert nested in it leaves through the revert confluence.
+                        val exits = ends.groupBy {
+                            patching.getSuccessors(it.block).singleOrNull()
+                                ?: error("expected the end $it of ${currCaller.ptr} to have a single successor")
+                        }
+                        val (endsConfluence, revertEnds) =
+                            (exits.entries.singleOrNull() ?: exits.entries.singleOrNull { it.key in revertConfluenceBlocks })
+                                ?.toPair()
+                                ?: error("all exits from ${currCaller.ptr} are expected to converge to a single block or a single revert confluence, got ${exits.keys}")
+                        val endAnnot = graph.value.elab(revertEnds.first())
                         patching.reroutePredecessorsTo(
                             currSuccessor,
                             endLabels +
