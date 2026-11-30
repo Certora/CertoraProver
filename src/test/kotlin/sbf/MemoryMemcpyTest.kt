@@ -24,7 +24,12 @@ import sbf.domains.*
 import sbf.support.UnknownStackContentError
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.*
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
+import sbf.SolanaConfig.DefactoSemantics
 import sbf.SolanaConfig.ForgetOnUntrackedStackLoad
+import sbf.SolanaConfig.OptimisticPTAOverlaps
 import sbf.SolanaConfig.PTAGraphVerbosity
 import sbf.SolanaConfig.SanityChecks
 import sbf.analysis.MemoryAnalysis
@@ -1446,6 +1451,215 @@ class MemoryMemcpyTest {
             Assertions.assertNotEquals(n1.id, gap1.getNode().id)
             Assertions.assertNotEquals(n3.id, gap1.getNode().id)
             Assertions.assertNotEquals(srcNode.id, gap1.getNode().id)
+        }
+    }
+
+    /**
+     * A stack with `unmaterializedStack[3000, 3000 + unmatLen)` holding the successor of a summarized node
+     * ([unmatSucc]) and an 8-byte link at 3100 to [linked].
+     */
+    private inner class UnmaterializedAndLinkedStack(unmatLen: ULong) {
+        val r1 = Value.Reg(SbfRegister.R1)
+        val r2 = Value.Reg(SbfRegister.R2)
+        private val r3 = Value.Reg(SbfRegister.R3)
+        private val absVal = createMemoryDomain()
+        val g = absVal.getPTAGraph()
+        val stack = checkNotNull(absVal.getRegCell(Value.Reg(SbfRegister.R10))).getNode()
+        val scalars = createScalarDomain()
+        val unmatSucc = g.mkNode()
+        val linked = g.mkNode()
+
+        init {
+            stack.setWrite()
+            val summ = g.mkSummarizedNode()
+            summ.setWrite()
+            unmatSucc.setWrite()
+            summ.mkLink(0, 8, unmatSucc.createCell(0))
+            memcpy(summ.createSymCell(0), stack.createSymCell(3000), unmatLen)
+
+            linked.setWrite()
+            stack.mkLink(3100, 8, linked.createCell(0))
+        }
+
+        fun memcpy(src: PTASymCell<BasicPTANodeFlags>, dst: PTASymCell<BasicPTANodeFlags>, len: ULong) {
+            g.setRegCell(r2, src)
+            g.setRegCell(r1, dst)
+            scalars.setScalarValue(r3, ScalarValue(sbfTypesFac.toNum(len)))
+            g.doMemcpy(createMemcpy(), scalars)
+            g.checkStackInvariants("after memcpy")
+        }
+
+        /** Set r1 to the stack at [offset]. */
+        fun pointAt(offset: Long) {
+            g.setRegCell(r1, stack.createSymCell(offset))
+        }
+
+        /** A summarized node whose content is [succ]. */
+        fun summarizedPointingTo(succ: PTANode<BasicPTANodeFlags>): PTANode<BasicPTANodeFlags> {
+            val summ = g.mkSummarizedNode()
+            summ.setWrite()
+            succ.setWrite()
+            summ.mkLink(0, 8, succ.createCell(0))
+            return summ
+        }
+
+        fun memcpyTrunc(src: PTASymCell<BasicPTANodeFlags>, dst: PTASymCell<BasicPTANodeFlags>, len: ULong) {
+            g.setRegCell(r2, src)
+            g.setRegCell(r1, dst)
+            scalars.setScalarValue(r3, ScalarValue(sbfTypesFac.toNum(len)))
+            g.doCall(
+                LocatedSbfInstruction(freshTestLabel(), 0, SbfInstruction.Call(SolanaFunction.SOL_MEMCPY_TRUNC.syscall.name)),
+                scalars
+            )
+            g.checkStackInvariants("after memcpy_trunc")
+        }
+    }
+
+    /**
+     *  A stack-to-stack memcpy whose source may be at two offsets is a strong copy from the first one followed
+     *  by a weak copy from the second. With one source unmaterialized and the other a link, the destination may
+     *  hold either, in both orders.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `memcpy from an unmaterialized or a linked stack slot aliases both`(unmaterializedFirst: Boolean) {
+        ConfigScope(SanityChecks, true).use {
+            val s = UnmaterializedAndLinkedStack(8UL)
+            val srcOffsets = if (unmaterializedFirst) { listOf(3000L, 3100L) } else { listOf(3100L, 3000L) }
+            s.memcpy(s.stack.createSymCell(PTASymOffset(srcOffsets)), s.stack.createSymCell(3200), 8UL)
+
+            s.pointAt(3200)
+            checkPointsToNode(s.g, s.r1, 0, 8, s.linked, s.scalars)
+            checkPointsToNode(s.g, s.r1, 0, 8, s.unmatSucc, s.scalars)
+        }
+    }
+
+    /** With two possible destinations every copy is weak; each destination must still receive the source. */
+    @Test
+    fun `weak memcpy from an unmaterialized stack slot reaches every destination`() {
+        ConfigScope(SanityChecks, true).use {
+            val s = UnmaterializedAndLinkedStack(8UL)
+            s.memcpy(s.stack.createSymCell(3000), s.stack.createSymCell(PTASymOffset(listOf(3200L, 3300L))), 8UL)
+
+            for (dst in listOf(3200L, 3300L)) {
+                s.pointAt(dst)
+                checkPointsToNode(s.g, s.r1, 0, 8, s.unmatSucc, s.scalars)
+            }
+        }
+    }
+
+    /** The source slice lies inside an unmaterialized region that starts before it. */
+    @Test
+    fun `memcpy of the middle of an unmaterialized stack region transfers it`() {
+        ConfigScope(SanityChecks, true).use {
+            val s = UnmaterializedAndLinkedStack(24UL)
+            s.memcpy(s.stack.createSymCell(3008), s.stack.createSymCell(3200), 8UL)
+
+            s.pointAt(3200)
+            checkPointsToNode(s.g, s.r1, 0, 8, s.unmatSucc, s.scalars)
+        }
+    }
+
+    /** A weak write inside an unmaterialized region keeps the region, and the written bytes may hold either. */
+    @Test
+    fun `weak memcpy from summarized memory into an unmaterialized stack region keeps the region`() {
+        ConfigScope(SanityChecks, true).use {
+            val s = UnmaterializedAndLinkedStack(24UL)
+            val other = s.g.mkNode()
+            val summ = s.summarizedPointingTo(other)
+            s.memcpy(summ.createSymCell(0), s.stack.createSymCell(PTASymOffset(listOf(3008L, 3400L))), 8UL)
+
+            for (offset in listOf(3000L, 3016L)) {
+                s.pointAt(offset)
+                checkPointsToNode(s.g, s.r1, 0, 8, s.unmatSucc, s.scalars)
+            }
+            s.pointAt(3008)
+            checkPointsToNode(s.g, s.r1, 0, 8, s.unmatSucc, s.scalars)
+            checkPointsToNode(s.g, s.r1, 0, 8, other, s.scalars)
+        }
+    }
+
+    /** A weak write from summarized memory over a stack link: the link may hold either content. */
+    @Test
+    fun `weak memcpy from summarized memory over a stack link aliases both`() {
+        ConfigScope(SanityChecks, true).use {
+            val s = UnmaterializedAndLinkedStack(8UL)
+            val other = s.g.mkNode()
+            val summ = s.summarizedPointingTo(other)
+            s.memcpy(summ.createSymCell(0), s.stack.createSymCell(PTASymOffset(listOf(3100L, 3400L))), 8UL)
+
+            s.pointAt(3100)
+            checkPointsToNode(s.g, s.r1, 0, 8, s.linked, s.scalars)
+            checkPointsToNode(s.g, s.r1, 0, 8, other, s.scalars)
+        }
+    }
+
+    /** A weak write from exact non-stack memory over unmaterialized stack bytes: they may hold either content. */
+    @Test
+    fun `weak memcpy from exact memory over unmaterialized stack bytes aliases both`() {
+        ConfigScope(SanityChecks, true).use {
+            val s = UnmaterializedAndLinkedStack(8UL)
+            val exact = s.g.mkNode()
+            val exactSucc = s.g.mkNode()
+            exact.setWrite()
+            exactSucc.setWrite()
+            exact.mkLink(0, 8, exactSucc.createCell(0))
+            s.memcpy(exact.createSymCell(0), s.stack.createSymCell(PTASymOffset(listOf(3000L, 3400L))), 8UL)
+
+            s.pointAt(3000)
+            checkPointsToNode(s.g, s.r1, 0, 8, s.unmatSucc, s.scalars)
+            checkPointsToNode(s.g, s.r1, 0, 8, exactSucc, s.scalars)
+        }
+    }
+
+    /** `memcpy_trunc` reads 8 bytes; when they span two unmaterialized regions, the destination may hold either. */
+    @Test
+    fun `memcpy_trunc from two unmaterialized stack regions transfers both`() {
+        ConfigScope(SanityChecks, true).use {
+            val s = UnmaterializedAndLinkedStack(4UL)
+            val other = s.g.mkNode()
+            s.memcpy(s.summarizedPointingTo(other).createSymCell(0), s.stack.createSymCell(3004), 4UL)
+            s.memcpyTrunc(s.stack.createSymCell(3000), s.stack.createSymCell(3400), 2UL)
+
+            s.pointAt(3400)
+            checkPointsToNode(s.g, s.r1, 0, 1, s.unmatSucc, s.scalars)
+            checkPointsToNode(s.g, s.r1, 0, 1, other, s.scalars)
+        }
+    }
+
+    /**
+     *  The source may be a link (3100) or an inaccessible field (3300). The result must not depend on the order of
+     *  the strong and the weak copy: without optimistic overlaps the destination is inaccessible, and with them a
+     *  weak write makes its destination accessible, so it holds the link.
+     */
+    @ParameterizedTest
+    @CsvSource("true,true", "false,true", "true,false", "false,false")
+    fun `memcpy from a linked or an inaccessible stack slot does not depend on their order`(
+        linkedFirst: Boolean,
+        optimistic: Boolean,
+    ) {
+        ConfigScope(SanityChecks, true)
+            .extend(DefactoSemantics, optimistic)
+            .extend(OptimisticPTAOverlaps, false)
+            .extend(ForgetOnUntrackedStackLoad, false).use {
+            val s = UnmaterializedAndLinkedStack(8UL)
+            val other = s.g.mkNode()
+            other.setWrite()
+            s.stack.mkLink(3300, 8, other.createCell(0))
+            // A 4-byte store into the middle of the link at 3300 makes that 8-byte field inaccessible.
+            s.g.setRegCell(Value.Reg(SbfRegister.R7), other.createSymCell(0))
+            s.pointAt(3304)
+            store(s.g, s.r1, 0, 4)
+
+            val srcOffsets = if (linkedFirst) { listOf(3100L, 3300L) } else { listOf(3300L, 3100L) }
+            s.memcpy(s.stack.createSymCell(PTASymOffset(srcOffsets)), s.stack.createSymCell(3400), 8UL)
+
+            s.pointAt(3400)
+            if (optimistic) {
+                checkPointsToNode(s.g, s.r1, 0, 8, s.linked, s.scalars)
+            } else {
+                assertThrows<UnknownStackContentError> { load(s.g, s.r1, 0, 8, s.scalars) }
+            }
         }
     }
 

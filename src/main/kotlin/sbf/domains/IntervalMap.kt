@@ -294,10 +294,11 @@ class IntervalMap<V, M : JoinMode> internal constructor(
         }
 
     /**
-     * Invoke [action] for each interval whose start is in `[rangeStart, rangeEnd]`
+     * Invoke [action], in order, for each interval that overlaps `[rangeStart, rangeEnd]`
      */
-    fun forEachInRange(rangeStart: Long, rangeEnd: Long, action: (FiniteInterval, V) -> Unit) {
-        var entry = map.ceilingEntry(rangeStart)
+    fun forEachOverlapping(rangeStart: Long, rangeEnd: Long, action: (FiniteInterval, V) -> Unit) {
+        var entry = map.floorEntry(rangeStart)?.takeIf { (_, endAndV) -> endAndV.first >= rangeStart }
+            ?: map.ceilingEntry(rangeStart)
         while (entry != null && entry.key <= rangeEnd) {
             val (end, v) = entry.value
             action(FiniteInterval(entry.key, end), v)
