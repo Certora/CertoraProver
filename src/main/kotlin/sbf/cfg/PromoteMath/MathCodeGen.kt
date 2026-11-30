@@ -62,6 +62,9 @@ data class Int128BinaryParams(
 sealed interface Int128OperationResult{
     fun lower(): List<SbfInstruction>
 
+    /** The registers that hold the result **/
+    val registers: Set<Value.Reg>
+
     data class TupleResult(
         val resLow: Value.Reg,
         val resHigh: Value.Reg
@@ -69,6 +72,8 @@ sealed interface Int128OperationResult{
         init {
             check(resLow != resHigh)
         }
+
+        override val registers get() = setOf(resLow, resHigh)
 
         override fun lower(): List<SbfInstruction> {
             val r0 = Value.Reg(SbfRegister.R0)
@@ -100,6 +105,8 @@ sealed interface Int128OperationResult{
     data class SingleResult(
         val res: Value.Reg,
     ) : Int128OperationResult {
+        override val registers get() = setOf(res)
+
         override fun lower(): List<SbfInstruction> {
             val r0 = Value.Reg(SbfRegister.R0)
             return if (res == r0) {

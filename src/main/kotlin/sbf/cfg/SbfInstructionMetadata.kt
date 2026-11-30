@@ -92,6 +92,10 @@ object SbfMeta {
     val UNHOISTED_MEMCPY = MetaKey<Unit>("unhoisted_memcpy")
     val UNHOISTED_MEMCMP = MetaKey<Unit>("unhoisted_memcmp")
     val LOWERED_SELECT = MetaKey<Unit>("lowered_select")
+    // On a select a removed diamond made: the address of the assignment whose value it takes when its condition is
+    // true (a constant definition folded into it) or false (the false arm's assignment)
+    val SELECT_TRUE_ADDRESS = MetaKey<ULong>("select_true_address")
+    val SELECT_FALSE_ADDRESS = MetaKey<ULong>("select_false_address")
     val REMOVED_MEMMOVE = MetaKey<Unit>("sol_memmove_")
     val LOWERED_ASSUME = MetaKey<Unit>("lowered_assume")
     val LOWERED_OR = MetaKey<Unit>("lowered_or")
@@ -155,6 +159,7 @@ fun toString(metaData: MetaData): String {
             }
             SbfMeta.MANGLED_NAME -> {}
             SbfMeta.CVLR_RANGE -> {}
+            SbfMeta.SELECT_TRUE_ADDRESS, SbfMeta.SELECT_FALSE_ADDRESS -> {}
         }
     }
     return strB.toString()

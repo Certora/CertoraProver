@@ -45,6 +45,9 @@ interface MathIntrinsicPattern {
 
     /** Instructions that implement a recognized math intrinsics pattern **/
     val instructions: List<LocatedSbfInstruction>
+
+    /** The registers the pattern computes for the instructions after it **/
+    val results: Set<Value.Reg>
 }
 
 /**
@@ -211,5 +214,20 @@ private fun <P : MathIntrinsicPattern> collectReplacements(
     useDynFrames: Boolean
 ): List<Pair<List<LocatedSbfInstruction>, List<SbfInstruction>>> =
     transformer.matchInBlock(bb, equalAt, isMayLive)
-        .map { pattern -> pattern.instructions to transformer.lower(pattern, useDynFrames) }
+        .map { pattern -> pattern.instructions to transformer.lower(pattern, useDynFrames).withResultAddresses(pattern) }
+
+/**
+ * The lowered code, where the instruction that gives each result register its value has the address of the pattern
+ * instruction that did: the debugger's information at that address says which variable the register holds.
+ */
+private fun List<SbfInstruction>.withResultAddresses(pattern: MathIntrinsicPattern): List<SbfInstruction> {
+    val lowered = toMutableList()
+    for (reg in pattern.results) {
+        val address = pattern.instructions.lastOrNull { reg in it.inst.writeRegister }
+            ?.inst?.metaData?.getVal(SbfMeta.SBF_ADDRESS) ?: continue
+        val i = lowered.indexOfLast { reg in it.writeRegister }.takeIf { it >= 0 } ?: continue
+        lowered[i] = lowered[i].copyInst(lowered[i].metaData + (SbfMeta.SBF_ADDRESS to address))
+    }
+    return lowered
+}
 

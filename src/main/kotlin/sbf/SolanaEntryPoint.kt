@@ -21,6 +21,7 @@ import analysis.maybeAnnotation
 import cli.SanityValues
 import config.Config
 import config.isTwoStageMode
+import config.DebugAdapterProtocolMode
 import vc.data.CoreTACProgram
 import datastructures.stdcollections.*
 import dwarf.DebugInfoReader
@@ -37,6 +38,7 @@ import report.CVTAlertReporter
 import report.CVTAlertSeverity
 import report.CVTAlertType
 import sbf.analysis.cpis.InvokeInstructionListener
+import sbf.dwarf.DebugRegisterProvenance
 import sbf.analysis.cpis.getInvokes
 import sbf.analysis.cpis.cpisSubstitutionMap
 import sbf.cfg.*
@@ -270,6 +272,14 @@ private fun solanaRuleToTAC(
     // 3.5 Consume "attached location" instructions in the program, and inline them as meta
     val progWithLocations = timeIt(target, "inlining attached locations") {
         inlineAttachedLocations(analyzedProg, memSummaries)
+    }.letIf(Config.CallTraceDebugAdapterProtocol.get() == DebugAdapterProtocolMode.VARIABLES) { located ->
+        // the passes may have left the debugger reading registers that no longer hold its variables
+        located.transformSingleEntry { cfg ->
+            cfg.clone(cfg.getName()).also { pruned ->
+                val dropped = DebugRegisterProvenance.prune(pruned)
+                sbfLogger.info { "[$target] dropped $dropped debugger variables whose register lost their value" }
+            }
+        }
     }
 
 

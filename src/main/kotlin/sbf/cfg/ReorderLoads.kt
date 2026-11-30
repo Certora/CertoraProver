@@ -17,10 +17,13 @@
 
 package sbf.cfg
 
+import datastructures.stdcollections.*
 import sbf.analysis.AnalysisRegisterTypes
 import sbf.analysis.IAnalysis
 import sbf.domains.*
+import sbf.dwarf.DWARFCfgEdgeLabel
 import sbf.sbfLogger
+import utils.*
 
 /**
  * Move memory loads closer to its use if its use is a value to be stored within the same block.
@@ -65,10 +68,8 @@ fun <D, TNum: INumValue<TNum>, TOffset: IOffset<TOffset>> reorderLoads(
             change = false
             val types = AnalysisRegisterTypes(scalarAnalysis)
             findReordering(b, types)?.let { (loadLocInst, storeLocInst) ->
-
-                // Do the actual transformation: remove load and add it before the store
-                b.removeAt(loadLocInst.pos)
-                b.add(storeLocInst.pos - 1, loadLocInst.inst)
+                // Do the actual transformation: remove the load and add it before the store
+                b.replaceInstructions(moveLoad(b.getInstructions(), loadLocInst.pos, storeLocInst.pos))
 
                 change = true
                 totalReorderedLoads++
@@ -147,4 +148,56 @@ private fun canLoadBeReordered(
             // forbid if any store occurs
             (inst is SbfInstruction.Mem && !inst.isLoad)
     }
+}
+
+/**
+ * [insts] with the load at [load] moved right before the store at [store].
+ *
+ * The debugger's variables in between that read the loaded register describe the loaded value (DWARF puts the variable
+ * there from the load on): they go after the load, in a `Debug` of their own, and the rest of their edge (frame pushes
+ * and pops, source steps, other variables) stays where it was. A variable with a frame push or pop after it on the way
+ * stays too: moved, it would land in another frame. Left before the load it reads the previous value, which
+ * [sbf.dwarf.DebugRegisterProvenance] then drops.
+ */
+private fun moveLoad(insts: List<SbfInstruction>, load: Int, store: Int): List<SbfInstruction> {
+    val loaded = (insts[load] as SbfInstruction.Mem).value
+    val between = insts.subList(load + 1, store)
+    fun SbfInstruction.labels() =
+        (this as? SbfInstruction.Debug)?.metaData?.getVal(SbfMeta.SBF_DWARF_DEBUG_ANNOTATIONS).orEmpty()
+    fun DWARFCfgEdgeLabel.isScope() = this is DWARFCfgEdgeLabel.ScopeStart || this is DWARFCfgEdgeLabel.ScopeEnd
+
+    // the labels with no frame push or pop after them before the store
+    val free = mutableSetOf<Pair<Int, Int>>()
+    var scopeAfter = false
+    for (i in between.indices.reversed()) {
+        val labels = between[i].labels()
+        for (j in labels.indices.reversed()) {
+            if (labels[j].isScope()) {
+                scopeAfter = true
+            } else if (!scopeAfter) {
+                free += i to j
+            }
+        }
+    }
+
+    val stay = mutableListOf<SbfInstruction>()
+    val after = mutableListOf<SbfInstruction>()
+    fun SbfInstruction.Debug.with(labels: List<DWARFCfgEdgeLabel>) = SbfInstruction.Debug(
+        labels.flatMapToSet { it.usedRegisters() },
+        metaData + (SbfMeta.SBF_DWARF_DEBUG_ANNOTATIONS to labels)
+    )
+    for ((i, inst) in between.withIndex()) {
+        val labels = inst.labels()
+        val moving = labels.indices.filter { j -> (i to j) in free && loaded in labels[j].usedRegisters() }
+        if (inst !is SbfInstruction.Debug || moving.isEmpty()) {
+            stay += inst
+            continue
+        }
+        val left = labels.filterIndexed { j, _ -> j !in moving }
+        if (left.isNotEmpty()) {
+            stay += inst.with(left)
+        }
+        after += inst.with(moving.map { labels[it] })
+    }
+    return insts.subList(0, load) + stay + insts[load] + after + insts.subList(store, insts.size)
 }

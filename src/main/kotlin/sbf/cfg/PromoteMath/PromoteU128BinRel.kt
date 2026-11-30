@@ -36,7 +36,9 @@ data class U128BinRelPattern(
      *  the result. They are removed along with the pattern instructions and re-emitted
      *  verbatim after the gt call so they read the correct result value. */
     val trailingStores: List<SbfInstruction> = emptyList()
-) : MathIntrinsicPattern
+) : MathIntrinsicPattern {
+    override val results get() = result.registers
+}
 
 /** Replaces u128 binary relation comparison patterns (LT, LE, GT, and GE) with calls to intrinsics `CVT_u128_(lt,leq)`.
  *  For GT and GE the parameters are swapped so that we don't need gt and ge as intrinsic.

@@ -259,8 +259,12 @@ sealed interface DWARFCfgEdgeLabel {
                             )
                         }
                     }
-                    when (registerAccess) {
-                        is FrameOffset -> {
+                    // a variable in the frame (`DW_OP_fbreg`, or `DW_OP_breg10` without `DW_OP_stack_value`): its
+                    // field is the stack slot at the frame base plus its offset
+                    val inFrame = registerAccess is FrameOffset ||
+                        (registerAccess is RegisterOffset && registerAccess.register() == SbfRegister.R10.value)
+                    when {
+                        inFrame -> {
                             if (stackLevel.frameBasePointer == null) {
                                 return@toExpression DWARFExpression.StringValue("Cannot compute information relative to frame base without frame base pointer given.")
                             }
@@ -271,8 +275,8 @@ sealed interface DWARFCfgEdgeLabel {
                                 ?: DWARFExpression.StringValue("Cannot find TAC variable at offset $baseOffset from frame base.")
                         }
 
-                        is Register -> DWARFExpression.ModelValue(dwarfView.getRegisterTACVariable(register))
-                        is RegisterOffset -> DWARFExpression.BinaryExpr(
+                        registerAccess is Register -> DWARFExpression.ModelValue(dwarfView.getRegisterTACVariable(register))
+                        else -> DWARFExpression.BinaryExpr(
                             Plus,
                             DWARFExpression.ModelValue(dwarfView.getRegisterTACVariable(register)),
                             DWARFExpression.Constant(registerAccess.offset().toBigInteger())
@@ -350,9 +354,8 @@ sealed interface DWARFCfgEdgeLabel {
             return "Memory load on source variable named `${variableDebugInfo.variableName}` (of method ${stackLevel.scopes.joinToString { it.getMethodName() }}) at offset (${offsetIntoStruct.offset}) via ${variableDebugInfo.operations}"
         }
 
-        override fun usedRegisters(): Set<Value.Reg> {
-            return this.variableDebugInfo.operations.mapNotNull { it.usedRegister() }.toSet()
-        }
+        /** The snippet shows [operand], the value loaded or stored, not the variable's own register. */
+        override fun usedRegisters(): Set<Value.Reg> = setOfNotNull(operand as? Value.Reg)
     }
 
     companion object {

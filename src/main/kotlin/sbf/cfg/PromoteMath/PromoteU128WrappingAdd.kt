@@ -32,7 +32,9 @@ data class U128WrappingAddPattern(
     val params: Int128BinaryParams,
     val result: Int128OperationResult.TupleResult,
     val trailingStores: List<SbfInstruction> = emptyList()
-): MathIntrinsicPattern
+) : MathIntrinsicPattern {
+    override val results get() = result.registers
+}
 
 /** Replace u128-bit wrapping addition patterns with calls to `CVT_u128_wrapping_add` **/
 val U128WrappingAddTransform = object : MathIntrinsicsTransform<U128WrappingAddPattern> {
