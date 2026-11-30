@@ -178,4 +178,12 @@ class TACRentTest {
             Assertions.assertEquals(false, verify(tacProg))
         }
     }
+
+    @Test
+    fun `points-to-bottom sol_get_rent_sysvar encodes as unreachable`() {
+        assertSyscallEncodedAsUnreachable(
+            encodePointsToBottomSyscall("sol_get_rent_sysvar", stackOffset = 200),
+            "sol_get_rent_sysvar"
+        )
+    }
 }

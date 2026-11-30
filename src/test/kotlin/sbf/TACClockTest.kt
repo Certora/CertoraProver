@@ -22,6 +22,7 @@ import sbf.callgraph.MutableSbfCallGraph
 import sbf.cfg.*
 import sbf.disassembler.*
 import sbf.domains.MemorySummaries
+import sbf.support.SolanaError
 import sbf.testing.SbfTestDSL
 import org.junit.jupiter.api.*
 import org.junit.jupiter.params.*
@@ -243,6 +244,82 @@ class TACClockTest {
             println(dumpTAC(tacProg))
             Assertions.assertEquals(false, verify(tacProg))
         }
+    }
+
+    @Test
+    fun `points-to-bottom sol_get_clock_sysvar encodes as unreachable`() {
+        assertSyscallEncodedAsUnreachable(
+            encodePointsToBottomSyscall("sol_get_clock_sysvar", stackOffset = 40),
+            "sol_get_clock_sysvar"
+        )
+    }
+
+    @Test
+    fun `points-to-bottom sol_set_clock_sysvar encodes as unreachable`() {
+        assertSyscallEncodedAsUnreachable(
+            encodePointsToBottomSyscall("sol_set_clock_sysvar", stackOffset = 40),
+            "sol_set_clock_sysvar"
+        )
+    }
+
+    private fun reachableClockGetCfg() = SbfTestDSL.makeCFG("entrypoint") {
+        bb(0) {
+            r1 = r10
+            BinOp.SUB(r1, 200)
+            "sol_get_clock_sysvar"()
+            exit()
+        }
+    }
+
+    private fun assertClockFieldCountFails(encode: () -> Any, found: Int) {
+        val thrown = Assertions.assertThrows(SolanaError::class.java) {
+            encode()
+        }
+        val message = thrown.message
+        Assertions.assertNotNull(message)
+        Assertions.assertTrue(message!!.contains("but found $found"), message)
+    }
+
+    /**
+     * A recorded summary whose memory-field count is not 5 throws [SolanaError].
+     * The message names the actual count. A missing splitter entry is the bottom-block case above.
+     */
+    @Test
+    fun `clock summary with the wrong field count fails the rule`() {
+        val summary = listOf(
+            "#[type(r0:num)]",
+            "#[type((*i64)(r1+0):num)]",
+            "#[type((*i64)(r1+8):num)]",
+            "#[type((*i64)(r1+16):num)]",
+            "#[type((*i64)(r1+24):num)]",
+            "^sol_get_clock_sysvar$"
+        )
+        assertClockFieldCountFails({ toTAC(reachableClockGetCfg(), summaryFileContents = summary) }, found = 4)
+    }
+
+    @Test
+    fun `clock summary with no memory fields fails the rule`() {
+        val summary = listOf(
+            "#[type(r0:num)]",
+            "^sol_get_clock_sysvar$"
+        )
+        assertClockFieldCountFails({ toTAC(reachableClockGetCfg(), summaryFileContents = summary) }, found = 0)
+    }
+
+    /**
+     * [MemorySplitter.Dummy] records an empty field list for every call, so a reachable clock get
+     * is a field-count error.
+     */
+    @Test
+    fun `dummy splitter rejects a reachable sol_get_clock_sysvar`() {
+        assertClockFieldCountFails(
+            {
+                ConfigScope(SolanaConfig.MemorySplitter, MemorySplitter.Dummy).use {
+                    toTAC(reachableClockGetCfg())
+                }
+            },
+            found = 0
+        )
     }
 
 }

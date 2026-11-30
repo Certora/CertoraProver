@@ -136,6 +136,8 @@ where TNum : INumValue<TNum>,
      * Build [TACMemSplitter.SummaryArgInfo] entries for each **modified** field declared by the user-provided
      * summary of [locInst].
      *
+     * Returns null when [locInst] has no summary, or when every memory field's register is [SbfType.Bottom]
+     * (the call is unreachable). An empty list is a summary that records no memory fields.
      * It mirrors [PTAMemSplitter] but using only information from the scalar domain.
      */
     override fun getTACMemoryFromSummary(locInst: LocatedSbfInstruction): List<TACMemSplitter.SummaryArgInfo>? {
@@ -143,18 +145,24 @@ where TNum : INumValue<TNum>,
         check(inst is SbfInstruction.Call) {"precondition of getTACMemoryFromSummary fails"}
         val summary = memSummaries.getSummary(inst.name) ?: return null
 
-        return summary.args.mapNotNull { arg ->
-            // Skip the R0 return-type descriptor (r=R0, width=0, offset=0): describes r0's type, not a memory write.
-            if (arg.r == SbfRegister.R0 && arg.width.toInt() == 0 && arg.offset == 0L) {
-                return@mapNotNull null
-            }
+        // The r0 return-type descriptor (width 0, offset 0) names r0's type, not a memory write.
+        val memoryArgs = summary.args.filterNot { arg ->
+            arg.r == SbfRegister.R0 && arg.width.toInt() == 0 && arg.offset == 0L
+        }
+        val regTypes = memoryArgs.map { arg ->
+            // Modified fields have the form `*(r+offset)`. If `r` is r0 it can be overwritten,
+            // so its type is read after the instruction.
+            scalarTypes.typeAtInstruction(locInst, arg.r, Value.Reg(arg.r) in inst.writeRegister)
+        }
+        // Every summarized register is bottom, so the call is unreachable.
+        // A summary that records no memory fields takes the empty-list path below.
+        if (memoryArgs.isNotEmpty() && regTypes.all { it is SbfType.Bottom }) {
+            return null
+        }
 
-            // Since we care about modified fields, `arg` will be of the form `*(r+offset)`
-            // Thus, we ask the scalar analysis the type of `r` to know the memory region.
-            // If `r` is r0 then it can be overwritten, thus we need to get its type **after** the execution of the instruction
+        return memoryArgs.zip(regTypes).mapNotNull { (arg, regType) ->
             val argReg = Value.Reg(arg.r)
             val argOffset = arg.offset
-            val regType = scalarTypes.typeAtInstruction(locInst, arg.r, Value.Reg(arg.r) in inst.writeRegister)
             val variable: TACMemSplitter.SummaryArgVariable = when (regType) {
                 is SbfType.PointerType.Stack<TNum, TOffset> -> {
                     val regOffset = regType.offset.toLongOrNull()

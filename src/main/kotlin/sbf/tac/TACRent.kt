@@ -73,8 +73,8 @@ class Rent(mkFreshIntVar: (prefix: String)-> TACSymbol.Var) {
         )
 
         val cmds = mutableListOf<TACCmd.Simple>()
-        val tacVars = getTACVariables(locInst, cmds)
-        check(tacVars.size == 3) {"TAC Rent::get expected to extract 3 TAC variables from ${locInst.inst}"}
+        val tacVars = summaryTACVariables(locInst, 3, "TAC Rent::get", cmds)
+            ?: return unreachable(inst)
         val (v1, v2, v3) = tacVars
 
         cmds += Debug.startFunction("sol_get_rent_sysvar")
