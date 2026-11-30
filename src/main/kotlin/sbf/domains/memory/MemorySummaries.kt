@@ -133,8 +133,9 @@ interface SummaryVisitor {
 /**
  * [args] are the summarized values of the call arguments **after** the call returns.
  * If [isAbort] is true then [args] will be ignored.
+ * If [overridesInlining] is true then the summarized function is never inlined, so the summary always applies.
  */
-data class MemorySummary(val args: MemSummaryArguments, val isAbort: Boolean = false)
+data class MemorySummary(val args: MemSummaryArguments, val isAbort: Boolean = false, val overridesInlining: Boolean = false)
 
 /** This class contains the user-provided memory summaries **/
 class MemorySummaries private constructor(
@@ -199,6 +200,8 @@ class MemorySummaries private constructor(
 
     fun isKnownAbortFn(fname: String) = getSummary(fname)?.isAbort == true
 
+    fun overridesInlining(fname: String) = getSummary(fname)?.overridesInlining == true
+
     companion object {
         /**
          * The parser for summary files is more restrictive than the full summary language.
@@ -208,9 +211,10 @@ class MemorySummaries private constructor(
          */
         val grammar =
             """
-    <ARGUMENT_TYPE>+ <FUNCTION_NAME>
+    <ANNOTATION>+ <FUNCTION_NAME>
 
     where
+      <ANNOTATION> ::= <ARGUMENT-TYPE> | "#[force]"
       <FUNCTION_NAME> is a regex
       <TYPE> = num | ptr_stack | ptr_input |  ptr_global | ptr_heap | ptr_external
       <ARGUMENT-TYPE> ::= "#[type(" [r0| (*i<W>)(r<R>+<O>)] ":" <TYPE> "(" <S> ")" ")"
@@ -228,6 +232,8 @@ class MemorySummaries private constructor(
          *  The semantics is as follows:
          *    `#[type(r0: TYPE)]` if the execution of the call succeeds then the type of `r0` is `TYPE`
          *    `#[type((*i<W>)(r<N>+<O>): TYPE)]` if the execution of the call succeeds then the type of `(*i<W>)(r<N>+<O>)` is `TYPE`
+         *    `#[force]` the function is never inlined, so the summary always applies. This overrides the inlining file,
+         *               including `#[inline]`.
          */
         fun readSpecFile(filename: String): MemorySummaries {
             val filenameFromSourcesDir = ArtifactFileUtils.wrapPathWith(filename, Config.getSourcesSubdirInInternal())
@@ -238,7 +244,10 @@ class MemorySummaries private constructor(
         @Suppress("ForbiddenMethodCall")
         private val argumentTypeRegex = """\#\[\s*type\s*\(\s*(\(\*i\d+\))?(\(r(\d+)\+(\d+)\)|r(\d+))\s*:\s*(num|ptr_stack|ptr_input|ptr_global|ptr_heap|ptr_external)\s*(\(\s*\d+\s*\))?\s*\)\s*\]""".trimIndent().toRegex()
 
-        fun isSummaryAnnotation(input: String) = argumentTypeRegex.matches(input)
+        @Suppress("ForbiddenMethodCall")
+        private val forceRegex = """\s*\#\[\s*force\s*\]\s*""".toRegex()
+
+        fun isSummaryAnnotation(input: String) = argumentTypeRegex.matches(input) || forceRegex.matches(input)
 
         @TestOnly
         @Suppress("ForbiddenMethodCall")
@@ -266,10 +275,15 @@ class MemorySummaries private constructor(
 
 
             val summaries = mutableListOf<Pair<Regex, MemorySummary>>()
-            // it needs to be mutable because it will be reset inside the loop
+            // these two are reset inside the loop once the function name is read
             var argumentTypes = mutableListOf<MemSummaryArgument>()
+            var overridesInlining = false
             for (line in lines) {
                 if (line == "" || line.startsWith(";")) { // ; for comments
+                    continue
+                }
+                if (forceRegex.matches(line)) {
+                    overridesInlining = true
                     continue
                 }
                 var matched = false
@@ -329,14 +343,18 @@ class MemorySummaries private constructor(
                     if (line.startsWith("#")) {
                         throw CannotParseSummaryFile(line, filename, grammar)
                     }
+                    if (argumentTypes.isEmpty() && overridesInlining) {
+                        throw CannotParseSummaryFile(line, filename, grammar, "Cannot parse a `#[force]` summary without types")
+                    }
 
                     val regex = line.toRegex()
                     if (summaries.any {(x,_) -> x == regex}) {
                         throw CannotParseSummaryFile(line, filename, grammar,"Found duplicated regex $regex in $filename")
                     }
-                    summaries.add(Pair(regex, MemorySummary(argumentTypes)))
-                    // reset argumentTypes for the next function
+                    summaries.add(Pair(regex, MemorySummary(argumentTypes, overridesInlining = overridesInlining)))
+                    // reset for the next function
                     argumentTypes = mutableListOf()
+                    overridesInlining = false
                 }
             }
             return MemorySummaries(summaries)

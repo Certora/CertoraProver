@@ -651,7 +651,7 @@ private fun readEnvironmentFiles(): Pair<MemorySummaries, InlinerConfig> {
     val summariesFilename = SolanaConfig.SummariesFilePath.get()
     val inliningFilename = SolanaConfig.InlineFilePath.get()
     val memSummaries = MemorySummaries.readSpecFile(summariesFilename)
-    val inliningConfig = InlinerConfigFromFile.readSpecFile(inliningFilename)
+    val inliningConfig = SummaryAwareInlinerConfig(InlinerConfigFromFile.readSpecFile(inliningFilename), memSummaries)
     return Pair(memSummaries, inliningConfig)
 }
 

@@ -1,0 +1,7 @@
+{
+	"rules": {
+		"rule_force_beats_inline": "FAIL",
+		"rule_forced_summary_applies": "FAIL",
+		"rule_unforced_summary_ignored": "SUCCESS"
+	}
+}
