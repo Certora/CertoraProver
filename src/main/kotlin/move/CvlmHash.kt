@@ -21,6 +21,7 @@ import analysis.CommandWithRequiredDecls.Companion.mergeMany
 import datastructures.stdcollections.*
 import config.*
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import tac.*
 import tac.generation.*
 import utils.*
@@ -48,8 +49,11 @@ object CvlmHash {
     }
 
     // Type IDs so hashes can include the type arguments of the function.  The key is the type (for nongeneric types)
-    // or the type name (for generic types).
+    // or the type name (for generic types).  Rules are compiled concurrently, so IDs must come from an atomic counter;
+    // the map's size is not a unique ID when different keys are inserted at the same time.
     private val rawTypeIds = ConcurrentHashMap<Any, Int>()
+    private val nextRawTypeId = AtomicInteger()
+    private fun rawTypeId(key: Any) = rawTypeIds.computeIfAbsent(key) { nextRawTypeId.getAndIncrement() }
 
     private class CachedTypeId(
         private val type: MoveType.Value,
@@ -94,7 +98,7 @@ object CvlmHash {
                 // Generic type: get an id for the type name, and hash it with the type parameter ids
                 // We need this hashing so that if e.g. `Foo` == `Nondet(1)`, then `Bar<Foo>` == `Bar<Nondet(1)>`
                 val argIds = type.typeArguments.map { typeId(it) }
-                val typeNameId = rawTypeIds.computeIfAbsent(type.name) { rawTypeIds.size }.asTACExpr
+                val typeNameId = rawTypeId(type.name).asTACExpr
                 TACExpr.SimpleHash(
                     length = (1 + argIds.size).asTACExpr,
                     args = listOf(typeNameId) + argIds,
@@ -105,7 +109,7 @@ object CvlmHash {
                 // Non-generic type: just get the id for the type, and hash it
                 TACExpr.SimpleHash(
                     length = 1.asTACExpr,
-                    args = listOf(rawTypeIds.computeIfAbsent(type) { rawTypeIds.size }.asTACExpr),
+                    args = listOf(rawTypeId(type).asTACExpr),
                     hashFamily = HashFamily.MoveTypeId
                 )
             }
