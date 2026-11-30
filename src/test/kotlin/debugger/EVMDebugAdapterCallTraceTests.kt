@@ -22,6 +22,7 @@ import cli.SanityValues
 import config.*
 import datastructures.stdcollections.*
 import infra.CallTraceInfra
+import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.params.ParameterizedTest
@@ -425,6 +426,19 @@ class EVMDebugAdapterCallTraceTests {
                             }
                         }
                 }
+        }
+
+        /**
+         * This companion stays loaded in the shared test worker, and each trace keeps its
+         * counterexample model and scene. Drop them once the tests have read them, then
+         * collect, so the tenured set is released before the next class in this worker.
+         */
+        @Suppress("ExplicitGarbageCollectionCall")
+        @JvmStatic
+        @AfterAll
+        fun afterAll() {
+            configToResult.clear()
+            System.gc()
         }
     }
 }
