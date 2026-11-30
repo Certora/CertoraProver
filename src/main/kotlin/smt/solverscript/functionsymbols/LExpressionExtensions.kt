@@ -17,6 +17,7 @@
 
 package smt.solverscript.functionsymbols
 
+import algorithms.preorderSequence
 import datastructures.stdcollections.*
 import smt.FreeIdentifierCollector
 import smt.GenerateEnv
@@ -308,17 +309,15 @@ fun LExpression.substituteQuantified(
 
 /* Traversal */
 
-private fun subs(e: LExpression): Sequence<LExpression> = sequence {
-    yield(e)
-    when (e) {
-        is LExpression.QuantifiedExpr -> yieldAll(subs(e.body))
-        is LExpression.ApplyExpr -> e.args.forEach { yieldAll(subs(it)) }
-        else -> Unit
-    }
-}
-
 /** Sequence of sub expressions in preorder */
-val LExpression.subs get() = subs(this)
+val LExpression.subs: Sequence<LExpression>
+    get() = preorderSequence(this) { e ->
+        when (e) {
+            is LExpression.QuantifiedExpr -> listOf(e.body)
+            is LExpression.ApplyExpr -> e.args
+            else -> listOf()
+        }
+    }
 
 /** Sequence of sub expressions in preorder */
 val Iterable<LExpression>.subs get() = asSequence().flatMap { it.subs }

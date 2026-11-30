@@ -17,6 +17,7 @@
 
 package vc.data.tacexprutil
 
+import algorithms.preorderSequence
 import analysis.CommandWithRequiredDecls
 import analysis.opt.ConstantPropagatorAndSimplifier.Companion.defaultTag
 import com.certora.collect.*
@@ -399,37 +400,31 @@ inline fun <reified T : TACExpr.Vec> T.rebuild(ls: List<TACExpr>) =
 
 
 /** a sequence of all subexpressions of this [TACExpr] in preorder */
-val TACExpr.subs : Sequence<TACExpr> get() =
-    sequenceOf(this) + getOperands().asSequence().flatMap { it.subs }
+val TACExpr.subs: Sequence<TACExpr>
+    get() = preorderSequence(this) { it.getOperands() }
 
-val TACExpr.unquantifiedSubs : Sequence<TACExpr> get() =
-    if (this is TACExpr.QuantifiedFormula) {
+/** like [subs], but skips [TACExpr.QuantifiedFormula]s and everything under them */
+val TACExpr.unquantifiedSubs: Sequence<TACExpr>
+    get() = if (this is TACExpr.QuantifiedFormula) {
         emptySequence()
     } else {
-        sequenceOf(this) + getOperands().flatMap { it.unquantifiedSubs }
+        preorderSequence(this) { e -> e.getOperands().filter { it !is TACExpr.QuantifiedFormula } }
     }
 
 /**
  * a sequence of all subexpressions of this [TACExpr] in preorder,
  * including vars in meta values, and `mentionedVariables` of `AnnotationExp`
  */
-val TACExpr.subsFull : Sequence<TACExpr>
-    get() =
-        sequenceOf(this) + when (this) {
-            is TACExpr.Sym.Var ->
-                s.meta.map.values
-                    .filterIsInstance<WithSupport>()
-                    .flatMap { it.support }
-                    .map { it.asSym() }
-                    .asSequence()
-
-            is TACExpr.AnnotationExp<*> ->
-                o.subsFull + mentionedVariables.asSequence().map { it.asSym() }
-
-            else -> getOperands().asSequence().flatMap {
-                it.subsFull
-            }
+val TACExpr.subsFull: Sequence<TACExpr>
+    get() = preorderSequence<Any>(this) { n ->
+        when (n) {
+            // the vars from metas and annotations are leaves: their own metas are not looked into
+            is TACSymbol.Var -> listOf()
+            is TACExpr.Sym.Var -> n.s.meta.map.values.filterIsInstance<WithSupport>().flatMap { it.support }
+            is TACExpr.AnnotationExp<*> -> listOf(n.o) + n.mentionedVariables
+            else -> (n as TACExpr).getOperands()
         }
+    }.map { (it as? TACSymbol.Var)?.asSym() ?: (it as TACExpr) }
 
 fun tempVar(name : String, tag : Tag, meta : MetaMap = MetaMap()) =
     TACKeyword.TMP(tag, "!$name", meta).toUnique("!")
