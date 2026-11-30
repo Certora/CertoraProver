@@ -26,6 +26,7 @@ import utils.Range
 import utils.*
 import java.io.File
 import java.io.Serializable
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.Path
 
 private val logger = Logger(LoggerTypes.COMMON)
@@ -144,6 +145,14 @@ data class SourceSegment(
 }
 
 /**
+ * Source files [toHeuristicSourceSegment] failed to read. [CertoraFileCache] caches only successful reads, and a
+ * Solana program asks for the file of every instruction, so without this a missing file is looked up again for each
+ * of its instructions. A failed lookup is not always cheap: on macOS, `/home` is an autofs mount and each miss under
+ * it (e.g. the build machine's `/home/runner/...` paths in DWARF) takes tens of milliseconds.
+ */
+private val unreadableHeuristicSources: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+/**
  * Takes a [range] and approximates the [compiler.SourceSegment] for it.
  *
  * Note, that this function is used in Solana where a Range doesn't have a precise end
@@ -152,6 +161,9 @@ data class SourceSegment(
  */
 fun Range.Range?.toHeuristicSourceSegment(): SourceSegment? {
     val sourceFile = this?.file ?: return null
+    if (sourceFile in unreadableHeuristicSources) {
+        return null
+    }
     val (allBytes, lineStarts) = try {
         val sourceFilePath = Path(sourceFile)
         val s = if(sourceFilePath.isAbsolute){
@@ -162,6 +174,7 @@ fun Range.Range?.toHeuristicSourceSegment(): SourceSegment? {
         CertoraFileCache.byteContent(s) to CertoraFileCache.lineStarts(s)
     } catch (e: CertoraFileCacheException) {
         debugSymbolLogger.debug(e.cause) { "Had error when reading from source file $sourceFile" }
+        unreadableHeuristicSources += sourceFile
         return null
     }
     val startIndex =
