@@ -35,11 +35,26 @@ class MemoryPermissionAnalysisTest: WasmTestFixture() {
 
     private val MAX_ADDR: Long = 1L shl 32
 
-    private fun analyzePermissions(entry: String, f: WatModuleBuilder.() -> Unit): MemoryPartitionAnalysis {
-        val wasmFile = watToWasm(watModule {
+    private fun analyzePermissions(entry: String, f: WatModuleBuilder.() -> Unit): MemoryPartitionAnalysis =
+        analyzePermissions(entry, watModule {
             memory("default", 65536)
             f()
         })
+
+    /** As [analyzePermissions], given a `memset`, which the builtin summarizer replaces with a `ByteLongCopy`. */
+    private fun analyzePermissionsWithMemset(f: WatModuleBuilder.(memset: WatFunc<i32>) -> Unit): MemoryPartitionAnalysis {
+        val wat = watModule {
+            memory("default", 65536)
+            val memset = func(WatLocal(i32, "dst"), WatLocal(i32, "value"), WatLocal(i32, "len"), i32, name = "memset")
+                .implement { (dst, _, _) -> returnResult(dst) }
+            f(memset)
+        }
+        // The DSL names an internal function `$f<name>`; the summarizer matches `$memset`.
+        return analyzePermissions("entry", wat.replace("\$fmemset", "\$memset"))
+    }
+
+    private fun analyzePermissions(entry: String, wat: String): MemoryPartitionAnalysis {
+        val wasmFile = watToWasm(wat)
         val tac = wasmToTAC(wasmFile.toFile(), setOf(entry), NullHost, optimize = false)
             .single()
             .let { it.getOrNull() ?: error("wasmToTAC did not produce a rule as expected") }.code
@@ -154,5 +169,98 @@ class MemoryPermissionAnalysisTest: WasmTestFixture() {
         }
     }
 
+    @Test
+    fun storeThroughSpilledPointer() {
+        // A pointer spilled to a stack slot and loaded back, as the soroban-sdk's `Zip` marshalling
+        // loops do: the store through it writes only where the pointer points.
+        val perm = analyzePermissions("entry") {
+            func(exportName = "entry").implement {
+                i32.store(i32(200), i32(300))
+                val p = i32.load(i32(200))
+                i32.store(p, i32(7))
+                certoraAssert(i32(1))
+            }
+        }
+        perm.apply {
+            assertPerm(0, 199, ReadOnly)
+            assertPerm(200, 203, ReadWrite)
+            assertPerm(204, 299, ReadOnly)
+            assertPerm(300, 303, ReadWrite)
+            assertPerm(304, MAX_ADDR, ReadOnly)
+        }
+    }
+
+    @Test
+    fun storeThroughUnwrittenSlot() {
+        // Nothing was stored at 200, so the pointer loaded from it can be anything.
+        val perm = analyzePermissions("entry") {
+            func(exportName = "entry").implement {
+                val p = i32.load(i32(200))
+                i32.store(p, i32(7))
+                certoraAssert(i32(1))
+            }
+        }
+        perm.assertPerm(1000, MAX_ADDR, ReadWrite)
+    }
+
+    @Test
+    fun storeThroughOverwrittenSpilledPointer() {
+        // A store somewhere in [200, 203] may overwrite the spilled pointer, so the pointer loaded
+        // afterwards can be anything.
+        val perm = analyzePermissions("entry") {
+            func(exportName = "entry").implement {
+                i32.store(i32(200), i32(300))
+                val q = i32.load(i32(400))
+                i32.store((q and i32(3)) + i32(200), i32(0))
+                val p = i32.load(i32(200))
+                i32.store(p, i32(7))
+                certoraAssert(i32(1))
+            }
+        }
+        perm.assertPerm(1000, MAX_ADDR, ReadWrite)
+    }
+
+    @Test
+    fun storeThroughSpilledPointerJustPastACopy() {
+        // A one-byte copy at 203 writes only 203, so the pointer spilled at 204 survives it.
+        val perm = analyzePermissionsWithMemset { memset ->
+            func(exportName = "entry").implement {
+                i32.store(i32(204), i32(300))
+                memset(i32(203), i32(0), i32(1))
+                val p = i32.load(i32(204))
+                i32.store(p, i32(7))
+                certoraAssert(i32(1))
+            }
+        }
+        perm.apply {
+            assertPerm(0, 202, ReadOnly)
+            assertPerm(203, 203, ReadWrite)
+            assertPerm(204, 207, ReadWrite)
+            assertPerm(208, 299, ReadOnly)
+            assertPerm(300, 303, ReadWrite)
+            assertPerm(304, MAX_ADDR, ReadOnly)
+        }
+    }
+
+    @Test
+    fun storeThroughSpilledPointerUnderAnEmptyCopy() {
+        // A copy of length 0 writes nothing, so the pointer spilled where it points survives it.
+        val perm = analyzePermissionsWithMemset { memset ->
+            func(exportName = "entry").implement {
+                i32.store(i32(200), i32(300))
+                memset(i32(200), i32(0), i32(0))
+                val p = i32.load(i32(200))
+                i32.store(p, i32(7))
+                certoraAssert(i32(1))
+            }
+        }
+        perm.apply {
+            assertPerm(0, 199, ReadOnly)
+            assertPerm(200, 203, ReadWrite)
+            assertPerm(204, 299, ReadOnly)
+            assertPerm(300, 303, ReadWrite)
+            assertPerm(304, MAX_ADDR, ReadOnly)
+        }
+    }
 
 }
