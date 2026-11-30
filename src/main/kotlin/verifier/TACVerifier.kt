@@ -19,6 +19,7 @@ package verifier
 
 import analysis.TACProgramPrinter
 import analysis.opt.LastAssertsAsAssumes
+import analysis.opt.StorageHashSimplifier
 import analysis.opt.intervals.IntervalsRewriter
 import annotations.PollutesGlobalState
 import config.Config
@@ -333,7 +334,8 @@ class TACVerifier private constructor(
         oneStateInvariant(tacObject, ReportTypes.PRESIMPLIFIED_RULE)
 
         val finalTac = toSimpleSimpleDSAAndFold(
-            tacObject = tacObject,
+            // past every optimization, so that only the array accesses that are still there bound their indices
+            tacObject = StorageHashSimplifier.boundArrayIndices(tacObject),
             enableHeuristicalFolding = Config.CoverageInfoMode.get() != CoverageInfoEnum.ADVANCED
         ).letIf(
             Config.CoverageInfoMode.get() != CoverageInfoEnum.ADVANCED && Config.intervalsRewriter.get() > 0

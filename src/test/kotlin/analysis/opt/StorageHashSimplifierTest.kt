@@ -21,12 +21,15 @@ import analysis.storage.StorageAnalysis
 import analysis.storage.StorageAnalysis.AnalysisPath
 import analysis.storage.StorageAnalysisResult
 import analysis.storage.toNonIndexed
+import config.Config
+import evm.MAX_EVM_UINT256
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import spec.CVLExpressionCompiler.Companion.OBSOLETE_VAR
 import tac.MetaKey
 import tac.Tag
+import utils.minus
 import vc.data.CoreTACProgram
 import vc.data.HashFamily
 import vc.data.TACBuilderAuxiliaries
@@ -262,5 +265,77 @@ class StorageHashSimplifierTest : TACBuilderAuxiliaries() {
         val res = StorageHashSimplifier.go(prog)
         assertEquals(2, res.wordAccesses())
         assertTrue(res.ghostMaps().isEmpty())
+    }
+
+    /**
+     * A dynamic-array element's hashed slot `hash + i` does not wrap, and `hash > max_solidity_slot`. The rewrite drops
+     * that sum, so the late pass bounds `i` with an assume. A mapping key gets none.
+     */
+    @Test
+    fun arrayIndexKeepsItsNoWrapBound() {
+        fun arrayPath(index: TACSymbol) =
+            AnalysisPath.ArrayAccess(AnalysisPath.Root(BigInteger.ONE, StorageAnalysis.Base.STORAGE), index, TACSymbol.Zero)
+        val arr = TACSymbol.Var("arr", Tag.WordMap)
+            .withMeta(StorageAnalysis.Base.STORAGE.storageKey, BigInteger.ONE)
+            .withMeta(TACMeta.STABLE_STORAGE_PATH, arrayPath(a).toNonIndexed())
+        val dataLoc = TACSymbol.Var("data", Tag.Bit256)
+        val elemLoc = TACSymbol.Var("elem", Tag.Bit256)
+            .let { it.withMeta(TACMeta.ACCESS_PATHS, StorageAnalysisResult.AccessPaths(setOf(arrayPath(a)))) }
+        val prog = TACProgramBuilder {
+            hash(dataLoc, a, slot = 1.asTACExpr)
+            elemLoc assign Add(dataLoc.asSym(), aS)
+            addCmd(store(elemLoc, c, base = arr))
+            hash(lb, b)
+            addCmd(load(d, lb))
+            x assign Eq(dS, cS)
+            assert(x)
+        }.code
+        val res = StorageHashSimplifier.go(prog).let(StorageHashSimplifier::boundArrayIndices)
+        assertEquals(2, res.ghostMaps().size)
+        val maxIndex = MAX_EVM_UINT256 - 1 - Config.MaxBaseStorageSlot.get()
+        assertEquals(
+            listOf(TACExpr.BinRel.Le(aS, maxIndex.asTACExpr).toString()),
+            res.cmds.filterIsInstance<TACCmd.Simple.AssumeExpCmd>().map { it.cond.toString() }
+        )
+    }
+
+    /**
+     * In `arr[i].m[k][j]` the keys are `i`, `k` and `j`, and only the array indices `i` and `j` get a bound, both in
+     * the store (a [TACExpr.MultiDimStore]) and in the load (a nest of selects).
+     */
+    @Test
+    fun nestedArrayIndicesKeepTheirNoWrapBound() {
+        fun pathOf(outer: TACSymbol.Var, key: TACSymbol.Var, inner: TACSymbol.Var, loc: TACSymbol.Var): AnalysisPath {
+            val root = AnalysisPath.Root(BigInteger.ONE, StorageAnalysis.Base.STORAGE)
+            val elem = AnalysisPath.StructAccess(AnalysisPath.ArrayAccess(root, outer, TACSymbol.Zero), BigInteger.ZERO)
+            val value = AnalysisPath.StructAccess(AnalysisPath.MapAccess(elem, key, TACSymbol.Zero, loc), BigInteger.ZERO)
+            return AnalysisPath.ArrayAccess(value, inner, TACSymbol.Zero)
+        }
+        fun locOf(name: String, outer: TACSymbol.Var, key: TACSymbol.Var, inner: TACSymbol.Var) =
+            TACSymbol.Var(name, Tag.Bit256).let {
+                it.withMeta(TACMeta.ACCESS_PATHS, StorageAnalysisResult.AccessPaths(setOf(pathOf(outer, key, inner, it))))
+            }
+        val arr = TACSymbol.Var("arr", Tag.WordMap)
+            .withMeta(StorageAnalysis.Base.STORAGE.storageKey, BigInteger.ONE)
+            .withMeta(TACMeta.STABLE_STORAGE_PATH, pathOf(a, b, c, a).toNonIndexed())
+        val storeLoc = locOf("storeLoc", a, b, c)
+        val loadLoc = locOf("loadLoc", d, e, f)
+        val prog = TACProgramBuilder {
+            // stand-ins for the hashing: the locations' computations only need to use all the keys
+            storeLoc assign Add(aS, bS, cS)
+            loadLoc assign Add(dS, eS, fS)
+            addCmd(store(storeLoc, g, base = arr))
+            addCmd(load(h, loadLoc, base = arr))
+            x assign Eq(hS, gS)
+            assert(x)
+        }.code
+        val res = StorageHashSimplifier.go(prog).let(StorageHashSimplifier::boundArrayIndices)
+        assertEquals(0, res.wordAccesses())
+        assertTrue(res.cmds.any { (it as? TACCmd.Simple.AssigningCmd.AssignExpCmd)?.rhs is TACExpr.MultiDimStore })
+        val maxIndex = MAX_EVM_UINT256 - 1 - Config.MaxBaseStorageSlot.get()
+        assertEquals(
+            listOf(aS, cS, dS, fS).map { TACExpr.BinRel.Le(it, maxIndex.asTACExpr).toString() },
+            res.cmds.filterIsInstance<TACCmd.Simple.AssumeExpCmd>().map { it.cond.toString() }
+        )
     }
 }

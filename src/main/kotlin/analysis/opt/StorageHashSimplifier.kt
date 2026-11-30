@@ -28,6 +28,7 @@ import config.Config
 import datastructures.add
 import datastructures.mutableMultiMapOf
 import datastructures.stdcollections.*
+import evm.MAX_EVM_UINT256
 import log.*
 import spec.CVLExpressionCompiler.Companion.OBSOLETE_VAR
 import tac.Tag
@@ -36,6 +37,7 @@ import vc.data.*
 import vc.data.TACCmd.Simple.AssigningCmd.AssignExpCmd
 import vc.data.TACExpr.Select.Companion.buildMultiDimSelect
 import vc.data.TACMeta.ACCESS_PATHS
+import vc.data.tacexprutil.asVarOrNull
 import vc.data.tacexprutil.postTransform
 import vc.data.tacexprutil.subs
 import java.math.BigInteger
@@ -411,6 +413,73 @@ class StorageHashSimplifier private constructor(private val code: CoreTACProgram
 
 
     companion object {
+        /**
+         * `x := Select(base, i)`  ~~>  `assume i <= 2^256 - 2 - max_solidity_slot; x := Select(base, i)`
+         * (when `base` is a map [rewrite] made and `i` is at a dynamic-array position of its path; stores alike)
+         *
+         * In the hashed form, the element's slot is `hash + i`, and the storage axioms give `hash > max_solidity_slot`
+         * and, since the offset does not wrap, `hash + i < 2^256`. The rewritten access no longer computes that sum, so
+         * the bound goes with it once nothing else reads it (in destructive mode, the call-trace snippets that print it
+         * are gone): a havoced array length of `2^256 - 1` would let `push` wrap the length to 0.
+         *
+         * To run after the last optimization: the assume keeps its index alive, and so only the accesses that are still
+         * there get one. The array positions come from the map's [TACMeta.STABLE_STORAGE_PATH], which the passes in
+         * between keep, while the index variables themselves may have been replaced by then.
+         *
+         * Only the accesses as [rewrite] makes them of the program's own loads and stores get a bound: a command whose
+         * right-hand side is the access, to a map variable.
+         */
+        fun boundArrayIndices(code: CoreTACProgram): CoreTACProgram {
+            val maxIndex = (MAX_EVM_UINT256 - 1 - Config.MaxBaseStorageSlot.get()).asTACExpr
+
+            /** For each index of an access with [path], whether it is a dynamic-array index, outermost first */
+            fun arrayPositions(path: StorageAnalysisResult.NonIndexedPath): List<Boolean> =
+                when (path) {
+                    is StorageAnalysisResult.NonIndexedPath.Root -> emptyList()
+                    is StorageAnalysisResult.NonIndexedPath.StructAccess -> arrayPositions(path.base)
+                    is StorageAnalysisResult.NonIndexedPath.ArrayAccess -> arrayPositions(path.base) + true
+                    is StorageAnalysisResult.NonIndexedPath.MapAccess -> arrayPositions(path.base) + false
+                    is StorageAnalysisResult.NonIndexedPath.StaticArrayAccess -> arrayPositions(path.base) + false
+                }
+
+            /** The variable array indices of the access [cmd] is, if it is one to a map [rewrite] made */
+            fun arrayIndices(cmd: TACCmd.Simple): List<TACSymbol.Var> {
+                val (base, keys) = when (val rhs = (cmd as? AssignExpCmd)?.rhs) {
+                    is TACExpr.Select -> {
+                        // a multi-dimensional select is a nest of selects
+                        val keys = mutableListOf<TACExpr>()
+                        var cur: TACExpr = rhs
+                        while (cur is TACExpr.Select) {
+                            keys += cur.loc
+                            cur = cur.base
+                        }
+                        cur to keys.reversed()
+                    }
+                    is TACExpr.Store -> rhs.base to listOf(rhs.loc)
+                    is TACExpr.MultiDimStore -> rhs.base to rhs.locs
+                    else -> return emptyList()
+                }
+                val positions = base.asVarOrNull
+                    ?.takeIf { it.tag is Tag.GhostMap }
+                    ?.meta?.get(TACMeta.STABLE_STORAGE_PATH)
+                    ?.let(::arrayPositions)
+                    ?: return emptyList()
+                return keys.zip(positions).filter { it.second }.mapNotNull { it.first.asVarOrNull }
+            }
+
+            return code.patching { p ->
+                for ((ptr, cmd) in code.analysisCache.graph.commands) {
+                    val indices = arrayIndices(cmd)
+                    if (indices.isNotEmpty()) {
+                        p.addBefore(
+                            ptr,
+                            indices.map { TACCmd.Simple.AssumeExpCmd(TACExpr.BinRel.Le(it.asSym(), maxIndex)) }
+                        )
+                    }
+                }
+            }
+        }
+
         fun go(code: CoreTACProgram) =
             if (Config.StorageHashSimplifier.get()) {
                 StorageHashSimplifier(code).run {
