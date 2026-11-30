@@ -398,10 +398,14 @@ open class CompiledRule<R: SingleRule> protected constructor(val rule: R, val ta
     companion object {
         fun optimize(scene: SceneIdentifiers, tacToCheck: CoreTACProgram, bmcMode: Boolean = false) = inCode(tacToCheck) {
             with(CTPOptimizationPass) {
-                listOf(
+                listOfNotNull(
                     // first, so that the passes before the first full `optimizeAssignments` already see the program
                     // without the code only dead revert-management copies used (erased at REVERT_MANAGEMENT_CLEANUP)
                     removeUnused(bmcAware = bmcMode),
+                    // before anything folds or renames variables, while the storage access paths are fresh: from here
+                    // on their indices are the accesses' own operands, which every later pass keeps up to date. After
+                    // `removeUnused`, so that dead accesses don't keep a base from being rewritten.
+                    runIf(!bmcMode) { storageHashSimplifier },
                     snippetRemoval,
                     initByteMaps,
                     constantPropagatorAndSimplifier(mergeBlocks = true),
@@ -451,6 +455,8 @@ open class CompiledRule<R: SingleRule> protected constructor(val rule: R, val ta
         fun optimizeNonLocal(tacToCheck: CoreTACProgram) = inCode(tacToCheck) {
             with(CTPOptimizationPass) {
                 listOf(
+                    // first, as in [optimize]
+                    storageHashSimplifier,
                     optimizeAssignments(bmcAware = false),
                     infeasiblePaths,
                     intervalsRewriter,

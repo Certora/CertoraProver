@@ -2820,6 +2820,15 @@ object Config {
         )
     ) {}
 
+    val StorageHashSimplifier = object : ConfigType.BooleanCmdLine(
+        true,
+        Option(
+            "storageHashSimplifier",
+            true,
+            "If true (the default) we try to replace EVM complex hash storage accesses with simple multi-dim array accesses"
+        )
+    ) {}
+
     val LiaBeforeBv = Smt.LiaBeforeBv
 
     val GetDifficulties = Smt.GetDifficulties

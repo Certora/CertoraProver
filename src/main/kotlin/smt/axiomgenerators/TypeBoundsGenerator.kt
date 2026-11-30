@@ -92,10 +92,6 @@ class TypeBoundsGenerator(val lxf: LExpressionFactory, val targetTheory: SmtTheo
                                 ret {
                                     (it % twoTo(EVM_BITWIDTH256 - type.bitWidth)) eq ZERO
                                 }
-                                // TODO: This expression should actually be given to `visit` of linear math axiom generator
-                                //  otherwise it would be wrong in LIA.
-                                //  architecturally this is a pain, but the simplest solution is a move to give modulo
-                                //  constant operations directly to the solvers.
                             }
 
                         is CVLType.PureCVLType.Primitive.IntK ->
@@ -317,20 +313,37 @@ class TypeBoundsGenerator(val lxf: LExpressionFactory, val targetTheory: SmtTheo
     private fun quantifiedDirectStorageAxiom(base: LExpression.Identifier): LExpression? {
         val type = base.meta[DIRECT_STORAGE_ACCESS_TYPE]!!
         val resultBound = directStorageBoundAxiom(type) ?: return null
-        val paramTag = Tag.Int
         return lxf {
-            val qVar = freshVariable("d", paramTag)
-            val bound = lExpressionBoundsOf(lxf, qVar, null, paramTag, twosComplement = true)
-            val selectExpr = select(base, qVar, Tag.WordMap, paramTag)
-            forall(qVar) {
-                if (bound == null) {
-                    resultBound.applyDef(selectExpr)
-                } else {
-                    bound implies resultBound.applyDef(selectExpr)
+            if (base.tag is Tag.WordMap) {
+                val paramTag = Tag.Int
+                val qVar = freshVariable("d", paramTag)
+                val bound = lExpressionBoundsOf(lxf, qVar, null, paramTag, twosComplement = true)
+                val selectExpr = select(base, qVar, Tag.WordMap, paramTag)
+                forall(qVar) {
+                    if (bound == null) {
+                        resultBound.applyDef(selectExpr)
+                    } else {
+                        bound implies resultBound.applyDef(selectExpr)
+                    }
+                }
+            } else {
+                check(base.tag is Tag.GhostMap)
+                val qVars = base.tag.paramSorts.map { freshVariable("d", it) }
+                val bound = qVars.mapNotNull { lExpressionBoundsOf(lxf, it, null, it.tag, twosComplement = true) }
+                val selectExpr = when (qVars.size) {
+                    0 -> error("no indices for array $base of sort ${base.tag}; should not happen")
+                    1 -> lxf.select(base, qVars.single(), base.tag, qVars.single().tag)
+                    else -> lxf.multiSelect(base, qVars, base.tag)
+                }
+                forall(qVars) {
+                    when(bound.size) {
+                        0 -> resultBound.applyDef(selectExpr)
+                        1 -> bound.single() implies resultBound.applyDef(selectExpr)
+                        else -> and(bound) implies resultBound.applyDef(selectExpr)
+                    }
                 }
             }
         }
     }
 
 }
-

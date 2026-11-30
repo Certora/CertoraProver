@@ -102,6 +102,7 @@ enum class ReportTypes(val loggerCategory: LoggerTypes) : DumpType, CategoryName
     OPTIMIZE_PROPAGATE_CONSTANTS2(LoggerTypes.OPTIMIZE),
     OPTIMIZE_MERGE_BLOCKS(LoggerTypes.OPTIMIZE),
     QUANTIFIER_POLARITY(LoggerTypes.OPTIMIZE),
+    STORAGE_HASH_SIMPLIFIER(LoggerTypes.STORAGE_HASH_SIMPLIFIER),
     SIMPLE_SIMPLE(LoggerTypes.COMMON),
     LONG_COPY_HAVOC_INSTRUMENTATION(LoggerTypes.COMMON),
     INIT_VARS(LoggerTypes.COMMON),

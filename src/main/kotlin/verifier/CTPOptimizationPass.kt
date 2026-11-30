@@ -157,6 +157,8 @@ interface CTPOptimizationPass {
 
         val blockMerger = make(OPTIMIZE_MERGE_BLOCKS, BlockMerger::mergeBlocks)
 
+        val storageHashSimplifier = make(STORAGE_HASH_SIMPLIFIER, StorageHashSimplifier::go)
+
         val quantifierAnnotator = make(QUANTIFIER_POLARITY) { ctp -> QuantifierAnnotator(ctp).annotate() }
 
         val initByteMaps = make(INIT_VARS, InsertMapDefinitions::transform)

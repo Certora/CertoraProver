@@ -167,7 +167,8 @@ enum class LoggerTypes : LoggerName {
     MOVE,
     DEDUPLICATOR,
     VERIFICATION_FLOW,
-    MOD_MATH
+    MOD_MATH,
+    STORAGE_HASH_SIMPLIFIER
     ;
 }
 

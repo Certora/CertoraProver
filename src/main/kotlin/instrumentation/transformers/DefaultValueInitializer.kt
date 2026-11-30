@@ -20,6 +20,7 @@ package instrumentation.transformers
 import analysis.forwardVolatileDagDataFlow
 import com.certora.collect.*
 import datastructures.stdcollections.*
+import spec.CVLExpressionCompiler.Companion.OBSOLETE_VAR
 import tac.Tag
 import utils.intersectAll
 import vc.data.CoreTACProgram
@@ -60,8 +61,9 @@ object DefaultValueInitializer {
         forwardVolatileDagDataFlow<TreapSet<TACSymbol.Var>>(code) { b, predSets ->
             var newSet = predSets.intersectAll()
             g.lcmdSequence(b).forEach { (_, cmd) ->
-
-                newVars += (cmd.getFreeVarsOfRhsExtended().toTreapSet() - newSet).removeAll { it.tag is Tag.CVLArray }
+                newVars += (cmd.getFreeVarsOfRhsExtended().toTreapSet() - newSet).removeAll {
+                    it.tag is Tag.CVLArray || OBSOLETE_VAR in it.meta
+                }
                 cmd.getLhs()?.let {
                     newSet += it
                 }
