@@ -169,7 +169,8 @@ class ParallelSplitter(
                 )
             }
 
-            val liaCexVerifier = CEXVerifier(
+            // One per executable: a [CEXVerifier] holds the checker of its current verification.
+            fun liaCexVerifier() = CEXVerifier(
                 listOf(ConstraintChooser.TakeAll, ConstraintChooser.BoolsAndManyMore),
                 SolverConfig.z3.default.copy(timelimit = timeout),
                 niaQuery,
@@ -185,7 +186,7 @@ class ParallelSplitter(
                     config = solverConfig.copy(timelimit = timeout),
                     winsRace = { it is SatResult.SAT },
                     interpretation = LExpVcChecker.Interpretation.OverApproximation,
-                    cexVerifier = liaCexVerifier
+                    cexVerifier = liaCexVerifier()
                 )
             }
 

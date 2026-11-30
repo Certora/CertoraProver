@@ -61,6 +61,8 @@ class CEXVerifier(
                 ),
                 script
             )!!
+            // Only the last chooser's checker is handed out with the result; an earlier one's process is done.
+            checkerInstance?.close()
             checkerInstance = solver() as SimpleFormulaChecker
             result = checkerInstance!!.check(queryToVerify, null, startTime)
             if (result!!.satResult is SatResult.SAT) {
@@ -223,6 +225,9 @@ class Executable(
 
                 val result = checkerInstance!!.check(queryToExecute, preExecStats, execStartTime!!).let { res ->
                     if (res.satResult is SatResult.SAT && cexVerifier != null) {
+                        // From here on the result carries the verifier's checker, so nobody else closes this one.
+                        // Its model is already in [res].
+                        checkerInstance!!.close()
                         cexVerifier.verify(res.getValuesResult!!, execStartTime!!).withChecker(cexVerifier.checkerInstance)
                     } else {
                         res.withChecker(checkerInstance)
@@ -302,6 +307,12 @@ class Executable(
             }
         }
     }
+
+    /**
+     * Every checker this executable started. A race can drop the result that carries one of them (e.g., the job
+     * finished just as the race was cancelled), so the race closes these too.
+     */
+    fun startedCheckers() = listOfNotNull(checkerInstance, cexVerifier?.checkerInstance)
 
     fun interrupted(exception: Exception?, reason: InterruptReason, preExecStats: PreExecutionStatistics?, stats: ResultStatistics?) =
         Interrupted(exception, checkerInstance, query, reason, preExecStats, stats).withChecker(checkerInstance)

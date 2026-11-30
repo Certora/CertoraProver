@@ -319,11 +319,10 @@ class LExpVcChecker(
             statsLogger.log(exec, timeout, res.result as SmtFormulaCheckerResult.Single)
         }
 
-        if (keepWinnerAliveIfSat && result.satResult is SatResult.SAT) {
-            results.closeAllExcept(whoWon)
-        } else {
-            results.closeAll()
-        }
+        val keptAlive = checker.takeIf { keepWinnerAliveIfSat && result.satResult is SatResult.SAT }
+        (results.mapNotNull { it.checker } + executables.flatMap { it.startedCheckers() })
+            .filter { it !== keptAlive }
+            .forEach { it.close() }
         registerNewRace(result, raceDescription, solvingTime, timeout, raceStartTime)
 
         return result.withChecker(checker)
