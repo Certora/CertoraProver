@@ -137,7 +137,13 @@ enum class IntegerU128CompilerRtFunction(val function: ExternalFunction) {
         writeRegister = setOf(),
         readRegisters = listOf(
         SbfRegister.R1, SbfRegister.R2,
-        SbfRegister.R3, SbfRegister.R4).map{ Value.Reg(it)}.toSet()));
+        SbfRegister.R3, SbfRegister.R4).map{ Value.Reg(it)}.toSet())),
+    LSHRTI3(ExternalFunction(
+        name = "__lshrti3",
+        writeRegister = setOf(),
+        readRegisters = listOf(
+            SbfRegister.R1, SbfRegister.R2,
+            SbfRegister.R3, SbfRegister.R4).map{ Value.Reg(it)}.toSet()));
 
     companion object: ExternalLibrary<IntegerU128CompilerRtFunction>  {
         private val nameMap = IntegerU128CompilerRtFunction.entries.associateBy { it.function.name }
@@ -146,7 +152,7 @@ enum class IntegerU128CompilerRtFunction(val function: ExternalFunction) {
         override fun addSummaries(memSummaries: MemorySummaries) {
             for (f in nameMap.values) {
                 when (f) {
-                    MULTI3, UDIVTI3, DIVTI3, ASHLTI3, ASHRTI3 -> {
+                    MULTI3, UDIVTI3, DIVTI3, ASHLTI3, ASHRTI3, LSHRTI3 -> {
                         val summaryArgs = listOf(
                             MemSummaryArgument(r = SbfRegister.R1, offset = 0, width = 8, type = MemSummaryArgumentType.NUM),
                             MemSummaryArgument(r = SbfRegister.R1, offset = 8, width = 8, type = MemSummaryArgumentType.NUM)

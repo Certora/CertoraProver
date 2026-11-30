@@ -119,6 +119,15 @@ open class SummarizeIntegerU128CompilerRt<TNum : INumValue<TNum>, TOffset : IOff
     }
 
     context(SbfCFGToTAC<TNum, TOffset, TFlags>)
+    internal open fun summarizeLshrti3(args: U128ShiftOperands): List<TACCmd.Simple> {
+        val cmds = mutableListOf<TACCmd.Simple>()
+        applyU128ShiftOperation(args, cmds) { res, x, shift ->
+            cmds += assign(res, sbfTacB { x.asSym() shiftRLog128 shift })
+        }
+        return cmds
+    }
+
+    context(SbfCFGToTAC<TNum, TOffset, TFlags>)
     internal fun getArgsFromU128BinaryCompilerRt(locInst: LocatedSbfInstruction): U128BinaryOperands? {
         val (resLow, resHigh, overflow) = getResFrom128(locInst) ?: return null
         val xLowE = sbfTacB.mkExprSym(Value.Reg(SbfRegister.R2))
@@ -166,7 +175,7 @@ class SummarizeIntegerU128CompilerRtWithMathInt<TNum : INumValue<TNum>, TOffset 
         return cmds
     }
 
-    // Note that we don't override summarizeAshlti3 and summarizeAshrti3 because they cannot be defined
+    // Note that we don't override summarizeAshlti3, summarizeAshrti3 and summarizeLshrti3 because they cannot be defined
     // over mathematical integers.
 }
 

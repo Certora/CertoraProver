@@ -99,6 +99,10 @@ open class SummarizeCompilerRt<TNum : INumValue<TNum>, TOffset : IOffset<TOffset
                         val args = summarizer.getArgsFromU128ShiftCompilerRt(locInst) ?: return listOf()
                         summarizer.summarizeAshrti3(args)
                     }
+                    IntegerU128CompilerRtFunction.LSHRTI3 -> {
+                        val args = summarizer.getArgsFromU128ShiftCompilerRt(locInst) ?: return listOf()
+                        summarizer.summarizeLshrti3(args)
+                    }
                 } + listOf(Debug.endFunction(inst.name))
             }
             is CompilerRtFunction.FP -> {
