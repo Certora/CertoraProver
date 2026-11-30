@@ -161,28 +161,29 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
     class PTANonStackFields(val v: List<PTAField>): PTAFields()
 
     /**
-     *  @param [v] is the integer value.
-     *  @param [layout] whether the value was reconstructed by splitting or merging cells
+     * @param [v] is the loaded value, if the scalar domain knows it.
+     * @param [bytes] which bytes of which [T] make up the loaded value, if it is known for every path.
      **/
-    data class ReconstructedIntegerValue(
+    data class ReconstructedIntegerValue<out T>(
         val v: Constant,
-        val layout: PTAGraph.CellLayout
-    )
+        val bytes: List<ReconstructedBytes<T>>?
+    ) {
+        fun <R> withSource(f: (T) -> R) = ReconstructedIntegerValue(v, bytes?.map { it.withSource(f) })
+    }
 
     /**
      * Given a Deref `*(r+o)` from a load or store instruction:
      * @param c is the symbolic cell pointed by `r+o`.
      * @param stackPtr is the concrete cell pointed by `r10`.
-     * @param getReconstructedIntegerValue returns non-null only when [c] was reconstructed via split or merge (load/store width mismatch).
-     *   - `null`: no reconstruction — load width matches the last store width
-     *   - non-null with top value: reconstruction happened but the stored value is statically unknown
-     *   - non-null with concrete value: reconstruction happened and the exact stored value is known
+     * @param getReconstructedValue returns non-null only when [c] was reconstructed via split or merge
+     *   (load/store width mismatch), in which case it gives the value if the scalar domain knows it,
+     *   and which stack field holds each loaded byte.
      * @param killedFields overlapping cells killed by the pointer analysis during the transfer function if instruction is a store
      */
     data class PTALoadOrStoreInfo<Flags:IPTANodeFlags<Flags>>(
         val c: PTASymCell<Flags>,
         val stackPtr: PTACell<Flags>,
-        val getReconstructedIntegerValue: (PTACell<Flags>) -> ReconstructedIntegerValue?,
+        val getReconstructedValue: (PTACell<Flags>) -> ReconstructedIntegerValue<PTAField>?,
         val killedFields: PTAFields?
     ): PTAMemoryInfo<Flags>() {
         init {
@@ -465,7 +466,9 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
             val reconstructedValues = derefSymOffset.toLongList()
                 .map { offset ->
                     PTAOffset(offset - stackPtrOffset.v) to
-                        memInfo.getReconstructedIntegerValue(derefN.createCell(offset))
+                        memInfo.getReconstructedValue(derefN.createCell(offset))?.withSource { field ->
+                            vFac.getByteStackVar(field.offset)
+                        }
                 }
                 .filter { it.second != null }
                 .associate { (offset, value) -> offset to value!! }
@@ -1072,11 +1075,8 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                                 pre.getPTAGraph().reconstructFromIntegerCells(
                                     locInst, c,
                                     inst.access.width,
-                                    pre.getScalars())?.let{
-                                    ReconstructedIntegerValue(
-                                        Constant(it.getIntegerValue(pre.getScalars())),
-                                        it.cellLayout()
-                                    )
+                                    pre.getScalars())?.let {
+                                    ReconstructedIntegerValue(Constant(it.getIntegerValue(pre.getScalars())), it.bytes())
                                 }
                             },
                             if (inst.isLoad) { null } else { getKilledFields(inst, pre) })

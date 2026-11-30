@@ -499,6 +499,14 @@ sealed class PTASymCell<Flags: IPTANodeFlags<Flags>>(
 }
 
 /**
+ * Bytes `[sourceByte, sourceByte + size)` of the value held by [source] are bytes
+ * `[loadedByte, loadedByte + size)` of a value loaded from the stack (little-endian).
+ **/
+data class ReconstructedBytes<out T>(val source: T, val sourceByte: Long, val loadedByte: Long, val size: Long) {
+    fun <R> withSource(f: (T) -> R) = ReconstructedBytes(f(source), sourceByte, loadedByte, size)
+}
+
+/**
  * A [PTAField] represents the sequence of bytes [offset,...,offset+size-1]
  **/
 data class PTAField(val offset: PTAOffset, val size: Short): Comparable<PTAField>  {
@@ -3563,11 +3571,6 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
         loadFromSymCell(locInst, derefSc, scalars)
     }
 
-    enum class CellLayout {
-        SPLIT,
-        MERGE
-    }
-
     /**
      * A reconstructed cell is created either by merging multiple existing cells or
      * by splitting a single cell into parts.
@@ -3576,17 +3579,48 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
      *
      * **Important**: The TAC encoding must be aware of reconstructed cells to ensure soundness.
      *
-     * @param [fields] is the **sorted** list of **stack** fields.
+     * @param [slice] the **stack** bytes being read.
+     * @param [fields] is the **sorted** list of **stack** fields that cover [slice].
      *  - If [fields] has a single element, the cell is created by splitting.
      *  - If [fields] has multiple elements, the cell is created by merging.
      * @param [cells] is the list of cells corresponding to each field in [fields]
      */
     inner class ReconstructedIntegerCell(
+            private val slice: FiniteInterval,
             val fields: List<PTAField>,
             val cells: List<PTASymCell<Flags>>) {
 
         init {
             check(fields.size == cells.size) {"Fields and cells must match in size"}
+        }
+
+        /**
+         * Where each byte of [slice] was last written, one entry per field in [fields], or null if another stack field
+         * overlaps one of [fields]. Overlapping fields come from paths that wrote the stack with different layouts,
+         * and TAC stack variables are keyed by offset only, so on some path the variable of a field in [fields] may hold
+         * a value stored through the other field, whose bytes beyond the other field's size were never written there.
+         */
+        fun bytes(): List<ReconstructedBytes<PTAField>>? {
+            val stackFields = getStack().getSuccs().keys
+            fun overlapsAnotherField(field: PTAField) =
+                stackFields.any { other -> other != field && other.toInterval().overlap(field.toInterval()) }
+            return if (fields.any(::overlapsAnotherField)) {
+                null
+            } else {
+                fields.map(::bytesOf)
+            }
+        }
+
+        private fun bytesOf(field: PTAField): ReconstructedBytes<PTAField> {
+            val fieldRange = field.toInterval()
+            val l = maxOf(fieldRange.l, slice.l)
+            val u = minOf(fieldRange.u, slice.u)
+            return ReconstructedBytes(
+                source = field,
+                sourceByte = l - fieldRange.l,
+                loadedByte = l - slice.l,
+                size = u - l + 1
+            )
         }
 
         // For now, we only use flow-sensitive (only stack) information to extract exact integer values.
@@ -3598,8 +3632,6 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
             val scalarType = scalarVal.type()
             return (scalarType as? SbfType.NumType)?.value?.toLongOrNull()
         }
-
-        fun cellLayout() = if (fields.size == 1) { CellLayout.SPLIT } else { CellLayout.MERGE }
 
         /**
          * Return the reconstructed integer cell.
@@ -3698,6 +3730,7 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
                     // We could actually return `succC` but we allocate a new symbolic integer cell to
                     // avoid creating unnecessary aliasing.
                     val res = ReconstructedIntegerCell(
+                        slice,
                         listOf(field),
                         listOf(integerAlloc.alloc(locInst))
                     )
@@ -3710,7 +3743,7 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
 
         /// A bunch of fields together fully covered the requested slice
         return if (cover.getSingleton() == slice) {
-            val res = ReconstructedIntegerCell(mergedFields, mergedSuccs.map { it.createSymCell()})
+            val res = ReconstructedIntegerCell(slice, mergedFields, mergedSuccs.map { it.createSymCell()})
             dbgCellReconstruct {"Reconstructed a cell by merging"}
             res
         } else {

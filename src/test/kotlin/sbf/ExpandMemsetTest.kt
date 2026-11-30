@@ -381,22 +381,10 @@ class ExpandMemsetTest {
             }
         }
 
-    /**
-     * A 2-byte read of `[0xff; 8]`, written as one 8-byte word on the stack, is over-approximated: it is neither
-     * proved to be `0xffff` nor proved to be anything else.
-     */
+    /** A 2-byte read of `[0xff; 8]`, written as one 8-byte word on the stack, reads the low 2 bytes of that word. */
     @Test
-    fun narrowStackReadMayBeTheTrueValue() {
-        checkVerify(narrowStackRead { assert(CondOp.NE(r3, 0xffff)) }, expectedResult = false)
-    }
-
-    @Test
-    fun narrowStackReadMayBeAnotherValue() {
-        checkVerify(narrowStackRead { assert(CondOp.EQ(r3, 0xffff)) }, expectedResult = false)
-    }
-
-    private fun narrowStackRead(check: SbfTestDSL.BlockBuilderScope.() -> Unit) =
-        SbfTestDSL.makeCFG("narrow") {
+    fun narrowStackReadIsTheTrueValue() {
+        val cfg = SbfTestDSL.makeCFG("narrow") {
             bb(0) {
                 r1 = r10
                 BinOp.SUB(r1, 200)
@@ -406,8 +394,10 @@ class ExpandMemsetTest {
                 r1 = r10
                 BinOp.SUB(r1, 200)
                 r3 = r1[0, 2]
-                check()
+                assert(CondOp.EQ(r3, 0xffff))
                 exit()
             }
         }
+        checkVerify(cfg, expectedResult = true)
+    }
 }

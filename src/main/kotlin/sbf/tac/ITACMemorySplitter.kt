@@ -55,14 +55,15 @@ interface TACMemSplitter {
     /**
      *  Represent a memory load or store from/to the stack in TAC.
      *
-     *  @param variables maps stack offsets (relative to `r10`) to TAC variables. These offsets are always negative.
-     *  @param reconstructedValues maps each stack offset to the value last written there (from the scalar domain), populated only
-     *  when the pointer domain reconstructed the cell via split or merge. A top value means the write is unknown and the load result is havoced.
+     *  @param variables maps stack offsets (relative to `r10`) to TAC variables. These offsets are negative, or non-negative with dynamic frames.
+     *  @param reconstructedValues populated only when the pointer domain reconstructed the cell via split or merge.
+     *  Maps each stack offset to the loaded value, if the scalar domain knows it, and to the bytes of the stack
+     *  variables the loaded value is made of.
      *  @param locationsToHavoc is the scalars or byte map indexes that must be havoced by the memory operation.
      **/
     data class StackLoadOrStoreInfo(
         val variables: Map<PTAOffset, TACByteStackVariable>,
-        val reconstructedValues: Map<PTAOffset, PTAMemSplitter.ReconstructedIntegerValue>,
+        val reconstructedValues: Map<PTAOffset, PTAMemSplitter.ReconstructedIntegerValue<TACByteStackVariable>>,
         val locationsToHavoc: HavocMemLocations): LoadOrStoreInfo()
     /**
      *  A non-stack ByteMap operand: either a single concrete ByteMap variable,
