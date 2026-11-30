@@ -377,18 +377,18 @@ open class PatchingTACProgram<T : TACCmd> protected constructor(
         if (blockCode.isEmpty()) {
             throw IllegalStateException("$p ($pp) should be in $currentBlock but it is empty")
         }
-        val position = blockCode.lastIndexOf(pp).takeIf { it >= 0 }
-            ?: throw IllegalStateException("$p ($pp) thinks it is in $currentBlock but is not in the code area")
         val impliedSucc = new.lastOrNull()?.let {
             getSuccessors(it)
         }
-        if (position != blockCode.lastIndex) {
+        // No scan for [pp]'s position: `blocks[b]` holds exactly the patch points whose `block` is `b`, and
+        // scanning made deleting many commands of one long block quadratic.
+        if (blockCode.last() !== pp) {
             val cond = impliedSucc == succ && succ == null
             if (!cond) {
                 throw IllegalArgumentException(
                     "Error while replacing $p: " +
-                            "Cannot specify successor information within a block (last index is ${blockCode.lastIndex}, " +
-                            "current position $position), but got implied successors $impliedSucc and specified " +
+                            "Cannot specify successor information within a block ($p is not the last command " +
+                            "of $currentBlock), but got implied successors $impliedSucc and specified " +
                             "successors $succ. Trying to replace pointer with $new"
                 )
             }
