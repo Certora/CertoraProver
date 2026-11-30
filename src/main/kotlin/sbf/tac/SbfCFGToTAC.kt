@@ -23,7 +23,10 @@ import sbf.callgraph.*
 import sbf.cfg.*
 import sbf.disassembler.*
 import sbf.inliner.SBF_CALL_MAX_DEPTH
+import sbf.support.DevErrorInfo
+import sbf.support.PtrExprErrReg
 import sbf.support.SolanaInternalError
+import sbf.support.UndecidedSolAllocFreeError
 import com.certora.collect.*
 import datastructures.stdcollections.*
 import sbf.cfg.SbfMeta.SBF_DWARF_DEBUG_ANNOTATIONS
@@ -992,6 +995,36 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
         }
     }
 
+    /** Allocates `r1` bytes on the heap and returns the pointer in `r0`. */
+    private fun translateAlloc(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
+        val inst = locInst.inst
+        check(inst is SbfInstruction.Call)
+        val size = (types.typeAtInstruction(locInst, SbfRegister.R1) as? SbfType.NumType)?.value?.toLongOrNull()
+        val sizeOrDefault = if (size != null) {
+            size
+        } else {
+            val defaultSize = SolanaConfig.TACHeapAllocSize.get().toLong()
+            sbfLogger.warn{ "TAC allocation of unknown size: fixing $defaultSize bytes at $locInst"}
+            defaultSize
+        }
+        if (sizeOrDefault <= 0) {
+            throw TACTranslationError("${heapMemAlloc.name}::alloc expects non-zero, positive sizes")
+        }
+        return listOf(Debug.externalCall(inst)) +
+               heapMemAlloc.alloc(sbfTacB.mkVar(SbfRegister.R0), sizeOrDefault.toULong()) +
+               listOf(Calltrace.externalCall(inst, listOf(sbfTacB.mkVar(SbfRegister.R0))))
+    }
+
+    /** A free returns 0 and does not allocate. It is not recorded as an unsupported call. */
+    private fun translateFree(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
+        val inst = locInst.inst
+        check(inst is SbfInstruction.Call)
+        val r0 = sbfTacB.mkVar(SbfRegister.R0)
+        return listOf(Debug.externalCall(inst)) +
+            assign(r0, sbfTacB.mkConst(0).asSym()) +
+            listOf(Calltrace.externalCall(inst, listOf(r0)))
+    }
+
     private fun translateCall(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
         val inst = locInst.inst
         check(inst is SbfInstruction.Call)
@@ -1004,20 +1037,7 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                 unreachable(inst)
             }
         } else if (inst.isAllocFn()) {
-            val size = (types.typeAtInstruction(locInst, SbfRegister.R1) as? SbfType.NumType)?.value?.toLongOrNull()
-            val sizeOrDefault = if (size != null) {
-                size
-            } else {
-                val defaultSize = SolanaConfig.TACHeapAllocSize.get().toLong()
-                sbfLogger.warn{ "TAC allocation of unknown size: fixing $defaultSize bytes at $locInst"}
-                defaultSize
-            }
-            if (sizeOrDefault <= 0) {
-                throw TACTranslationError("${heapMemAlloc.name}::alloc expects non-zero, positive sizes")
-            }
-            return listOf(Debug.externalCall(inst)) +
-                   heapMemAlloc.alloc(sbfTacB.mkVar(SbfRegister.R0), sizeOrDefault.toULong()) +
-                   listOf(Calltrace.externalCall(inst, listOf(sbfTacB.mkVar(SbfRegister.R0))))
+            return translateAlloc(locInst)
         } else {
             val cvtFunction = CVTFunction.from(inst.name)
             if (cvtFunction != null) {
@@ -1050,6 +1070,25 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                     SolanaFunction.SOL_SET_CLOCK_SYSVAR -> clock.set(locInst)
                     SolanaFunction.SOL_GET_RENT_SYSVAR,
                     SolanaFunction.CVT_SOL_GET_RENT_SYSVAR -> rent.get(locInst)
+                    SolanaFunction.SOL_ALLOC_FREE ->
+                        when (solAllocFreeOp(types.typeAtInstruction(locInst, SbfRegister.R2))) {
+                            SolAllocFreeOp.ALLOC -> translateAlloc(locInst)
+                            SolAllocFreeOp.FREE -> translateFree(locInst)
+                            // Pointer analysis already accepted this call, so free_addr is not 0.
+                            // Without pointer analysis, an unknown free_addr must not become a silent no-op free.
+                            null ->
+                                if (memoryAnalysis != null) {
+                                    translateFree(locInst)
+                                } else {
+                                    throw UndecidedSolAllocFreeError(
+                                        DevErrorInfo(
+                                            locInst,
+                                            PtrExprErrReg(Value.Reg(SbfRegister.R2)),
+                                            "free_addr of $locInst"
+                                        )
+                                    )
+                                }
+                        }
                     else -> summarizeCall(locInst)
                 }
             }

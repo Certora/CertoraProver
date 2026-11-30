@@ -27,6 +27,8 @@ import sbf.support.HeapExhausted
 import sbf.testing.SbfTestDSL
 import org.junit.jupiter.api.*
 import sbf.callgraph.CVTCore
+import sbf.callgraph.SolanaFunction
+import sbf.support.UndecidedSolAllocFreeError
 
 class TACAllocatorsTest {
 
@@ -289,5 +291,176 @@ class TACAllocatorsTest {
         Assertions.assertTrue(error.userInfo.help.startsWith(
             "The rule needs more heap than the largest bound \"-solanaHeapSize\" accepts (2147483647)."
         ))
+    }
+
+    private val solAllocFree = SolanaFunction.SOL_ALLOC_FREE.syscall.name
+
+    @Test
+    fun `sol_alloc_free_ with free_addr 0 allocates size bytes`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                r1 = 32UL
+                r2 = 0
+                solAllocFree()
+                r3 = r0
+                r1 = 64UL
+                r2 = 0
+                solAllocFree()
+                r4 = r0
+                r3[0] = 7
+                r4[0] = 9
+                r5 = r3[0]
+                assert(CondOp.EQ(r5, 7))
+                BinOp.SUB(r4, r3)
+                assert(CondOp.EQ(r4, 32))
+                exit()
+            }
+        }
+
+        println("$cfg")
+        val tacProg = toTAC(cfg)
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    @Test
+    fun `sol_alloc_free_ frees a pointer known only to the pointer analysis`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                r1 = 16UL
+                r2 = 0
+                solAllocFree()
+                r6 = r0
+                r1 = 8UL
+                r2 = 0
+                solAllocFree()
+                r6[0] = r0
+                r0[0] = 5
+                r1 = 8UL
+                r2 = r6[0]
+                solAllocFree()
+                r1 = 8UL
+                r2 = 0
+                solAllocFree()
+                r3 = r6[0]
+                BinOp.SUB(r0, r3)
+                assert(CondOp.EQ(r0, 8))
+                exit()
+            }
+        }
+
+        println("$cfg")
+        val tacProg = toTAC(cfg)
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    @Test
+    fun `sol_alloc_free_ with an unknown number for free_addr fails`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                "CVT_nondet_u64"()
+                r2 = r0
+                r1 = 8UL
+                solAllocFree()
+                exit()
+            }
+        }
+
+        println("$cfg")
+        assertThrows<UndecidedSolAllocFreeError> { toTAC(cfg) }
+    }
+
+    @Test
+    fun `sol_alloc_free_ free returns 0 and does not allocate`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                r1 = 32UL
+                r2 = 0
+                solAllocFree()
+                r6 = r0
+                r2 = r6
+                r1 = 8UL
+                solAllocFree()
+                assert(CondOp.EQ(r0, 0))
+                r2 = r0
+                r1 = 16UL
+                solAllocFree()
+                r3 = r0
+                r1 = 16UL
+                r2 = 0
+                solAllocFree()
+                r4 = r0
+                r7 = r3
+                BinOp.SUB(r7, r6)
+                assert(CondOp.EQ(r7, 32))
+                BinOp.SUB(r4, r3)
+                assert(CondOp.EQ(r4, 16))
+                exit()
+            }
+        }
+
+        println("$cfg")
+        val tacProg = toTAC(cfg)
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    @Test
+    fun `sol_alloc_free_ with an unknown free_addr fails without pointer analysis`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                "CVT_nondet_u64"()
+                r2 = r0
+                r1 = 8UL
+                solAllocFree()
+                exit()
+            }
+        }
+
+        println("$cfg")
+        ConfigScope(SolanaConfig.MemorySplitter, MemorySplitter.Scalar).use {
+            assertThrows<UndecidedSolAllocFreeError> { toTAC(cfg) }
+        }
+    }
+
+    @Test
+    fun `pointer or null spilled and reloaded still points to its allocation`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                r1 = 32UL
+                "__rust_alloc"()
+                r6 = r0
+                r6[0] = 7
+                "CVT_nondet_u64"()
+                br(CondOp.EQ(r0, 0), 1, 2)
+            }
+            bb(1) {
+                r2 = 0
+                goto(3)
+            }
+            bb(2) {
+                r2 = r6
+                goto(3)
+            }
+            bb(3) {
+                br(CondOp.EQ(r2, 0), 5, 4)
+            }
+            bb(4) {
+                r10[-16] = r2
+                r3 = r10[-16]
+                r4 = r3[0]
+                assert(CondOp.EQ(r4, 7))
+                goto(5)
+            }
+            bb(5) {
+                exit()
+            }
+        }
+
+        println("$cfg")
+        val tacProg = toTAC(cfg)
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
     }
 }

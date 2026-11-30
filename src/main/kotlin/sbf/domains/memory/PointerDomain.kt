@@ -5057,6 +5057,35 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
         }
     }
 
+    /**
+     * `sol_alloc_free_` allocates when `free_addr` (r2) is 0 and frees otherwise. A free is a no-op on the heap,
+     * as for [doDealloc] without [SolanaConfig.optimisticDealloc].
+     *
+     * When the scalars cannot tell, r2 is a free if its scalar type records no number and its cell points to memory.
+     * Like a dereference, this trusts an optimistic join that kept a pointer over a 0 on another path.
+     */
+    private fun<ScalarDomain: ScalarValueProvider<TNum, TOffset>> doSolAllocFree(
+        locInst: LocatedSbfInstruction,
+        scalars: ScalarDomain
+    ) {
+        val r0 = Value.Reg(SbfRegister.R0)
+        val freeAddr = Value.Reg(SbfRegister.R2)
+        fun pointsToMemory(flags: Flags) =
+            !flags.isMayInteger() && (flags.isMayHeap || flags.isMayStack || flags.isMayGlobal || flags.isMayExternal)
+
+        val scalarType = scalars.getAsScalarValue(freeAddr).type()
+        val op = solAllocFreeOp(scalarType)
+            ?: SolAllocFreeOp.FREE.takeIf {
+                (scalarType.isTop() || scalarType is SbfType.NonStack) &&
+                    getRegCell(freeAddr)?.getNode()?.flags?.let(::pointsToMemory) == true
+            }
+            ?: throw UndecidedSolAllocFreeError(DevErrorInfo(locInst, PtrExprErrReg(freeAddr), "free_addr of $locInst"))
+        when (op) {
+            SolAllocFreeOp.ALLOC -> setRegCell(r0, heapAlloc.highLevelAlloc(locInst))
+            SolAllocFreeOp.FREE -> forget(r0)
+        }
+    }
+
     fun<ScalarDomain: ScalarValueProvider<TNum, TOffset>> doCall(
         locInst: LocatedSbfInstruction,
         scalars: ScalarDomain
@@ -5085,7 +5114,7 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
                 SolanaFunction.SOL_MEMMOVE ->
                     throw PointerDomainError("TODO(4): support memmove")
                 SolanaFunction.SOL_ALLOC_FREE ->
-                    throw PointerDomainError("TODO(5): support sol_alloc_free")
+                    doSolAllocFree(locInst, scalars)
                 SolanaFunction.SOL_GET_CLOCK_SYSVAR,
                 SolanaFunction.SOL_GET_RENT_SYSVAR,
                 SolanaFunction.CVT_SOL_GET_CLOCK_SYSVAR,

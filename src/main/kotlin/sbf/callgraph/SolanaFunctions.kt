@@ -234,7 +234,7 @@ enum class SolanaFunction(val syscall: ExternalFunction) {
             for (f in nameMap.values) {
                 when (f) {
                     // These are already natively understood by the prover
-                    ABORT, SOL_PANIC -> {}
+                    ABORT, SOL_PANIC, SOL_ALLOC_FREE -> {}
                     SOL_MEMCMP,
                     SOL_MEMCPY,
                     SOL_MEMCPY_ZEXT,
@@ -245,7 +245,6 @@ enum class SolanaFunction(val syscall: ExternalFunction) {
                     SOL_LOG, SOL_LOG_64, SOL_LOG_COMPUTE_UNITS -> {}
                     // These syscalls doesn't need to be summarized because either they are always called by wrappers that are
                     // already summarized or the default summary is enough.
-                    SOL_ALLOC_FREE -> {}
                     SOL_CREATE_PROGRAM_ADDRESS, SOL_INVOKE_SIGNED_C, SOL_INVOKE_SIGNED_RUST -> {}
                     SOL_CURVE_VALIDATE_POINT, SOL_CURVE_GROUP_OP,
                     SOL_GET_STACK_HEIGHT, SOL_GET_PROCESSED_SIBLING_INSTRUCTION,
@@ -308,6 +307,35 @@ enum class SolanaFunction(val syscall: ExternalFunction) {
     }
 
 }
+
+/**
+ * What a `sol_alloc_free_(size: u64, free_addr: u64) -> *mut u8` call does: it allocates `size` heap bytes when
+ * `free_addr` is 0 and frees `free_addr` otherwise. Rust's System allocator on SBF passes a literal 0 to allocate.
+ */
+enum class SolAllocFreeOp { ALLOC, FREE }
+
+/** True when this value may be 0. Top is included. [toLongList] is not called on top. */
+fun <TNum: INumValue<TNum>> TNum.includesZero(): Boolean =
+    when {
+        isTop() -> true
+        toLongOrNull() == 0L -> true
+        else -> 0L in toLongList()
+    }
+
+/** The operation a `sol_alloc_free_` call performs given the type of `free_addr` (r2), or null if [freeAddr] may or may not be 0. */
+fun <TNum: INumValue<TNum>, TOffset: IOffset<TOffset>> solAllocFreeOp(freeAddr: SbfType<TNum, TOffset>): SolAllocFreeOp? =
+    when (freeAddr) {
+        is SbfType.PointerType -> SolAllocFreeOp.FREE
+        is SbfType.NumType -> {
+            val value = freeAddr.value
+            when {
+                value.toLongOrNull() == 0L -> SolAllocFreeOp.ALLOC
+                !value.includesZero() -> SolAllocFreeOp.FREE
+                else -> null
+            }
+        }
+        else -> null
+    }
 
 enum class SolanaSysVarId {
     CLOCK,

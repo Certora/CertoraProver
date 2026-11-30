@@ -1021,6 +1021,15 @@ class ScalarDomain<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>> private con
                 SolanaFunction.SOL_MEMCPY_TRUNC -> analyzeMemcpyTrunc(locInst)
                 SolanaFunction.SOL_MEMMOVE,
                 SolanaFunction.SOL_MEMSET -> analyzeMemsetOrMemmove(locInst)
+                SolanaFunction.SOL_ALLOC_FREE ->
+                    when (solAllocFreeOp(getRegister(Value.Reg(SbfRegister.R2)).type())) {
+                        SolAllocFreeOp.ALLOC ->
+                            setRegister(Value.Reg(SbfRegister.R0), ScalarValue(sbfTypeFac.anyHeapPtr()))
+                        // Agave returns 0 from the free arm. The next sol_alloc_free_ of that r0 allocates.
+                        SolAllocFreeOp.FREE ->
+                            setRegister(Value.Reg(SbfRegister.R0), ScalarValue(sbfTypeFac.toNum(0L)))
+                        null -> forget(Value.Reg(SbfRegister.R0))
+                    }
                 else -> forget(Value.Reg(SbfRegister.R0))
             }
         } else {

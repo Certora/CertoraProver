@@ -168,6 +168,15 @@ private val stackCannotBeScalarizedAfterMemcpy = UserErrorInfo(
            "\t(3) consider restructuring code to avoid conditional pointer assignments",
     code = 3310)
 
+private val undecidedSolAllocFree = UserErrorInfo(
+    msg = "cannot tell whether a call to \"sol_alloc_free_\" allocates or frees memory",
+    note = "\"sol_alloc_free_(size, free_addr)\" allocates \"size\" bytes when \"free_addr\" is 0 and frees \"free_addr\" otherwise.\n" +
+           "Here \"free_addr\" is neither known to be 0 nor known to be a pointer.\n" +
+           "The call is most likely reached by inlining Rust's System allocator (e.g., \"__rdl_realloc\")",
+    help = "To resolve this error consider summarizing the function that calls the allocator " +
+        "in one of the summary files passed to the option \"solana_summaries\"",
+    code = 3311)
+
 class UnknownStackPointerError(devInfo: DevErrorInfo)
     : PointerAnalysisError(devInfo, userInfo = unknownStackPointer)
 
@@ -197,6 +206,9 @@ class ConflictingHeapUsage(devInfo: DevErrorInfo)
 
 class StackCannotBeScalarizedAfterMemcpyError(devInfo: DevErrorInfo)
     : PointerAnalysisError(devInfo, userInfo = stackCannotBeScalarizedAfterMemcpy)
+
+class UndecidedSolAllocFreeError(devInfo: DevErrorInfo)
+    : PointerAnalysisError(devInfo, userInfo = undecidedSolAllocFree)
 
 class NoAssertionError private constructor(
     val userInfo: UserErrorInfo,
