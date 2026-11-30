@@ -156,7 +156,7 @@ abstract class VerificationFlow<R : SingleRule> : Closeable {
             val exception = res.exceptionOrNull()
             if (exception is RuleEncodingException) {
                 val rule = exception.rule
-                rule to RuleCheckResult.Error(rule, exception)
+                rule to RuleCheckResult.Error(rule, exception.exception)
             } else {
                 logger.warn { "Received an exception that cannot be associated to a specific rule.\n $exception" }
                 null

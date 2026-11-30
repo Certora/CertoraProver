@@ -227,12 +227,12 @@ data class Symbol(
     val startLine: UInt
 ) {
     /**
-     * [Symbol] can represent an unknown location in case the line or the column are zero.
-     * In case the symbol is an unknown location, returns null.
+     * A zero [line] means the location is unknown, and then this returns null. A zero [column] only means the column
+     * is unknown; the range then starts at the line's first column.
      */
     fun toRange(): Range.Range? {
         val rangeLineNumber = this.line.checkedMinus(1U) ?: return null
-        val rangeColNumber = this.column.checkedMinus(1U) ?: return null
+        val rangeColNumber = this.column.checkedMinus(1U) ?: 0U
         val sourcePositionStart = SourcePosition(rangeLineNumber, rangeColNumber)
         // Since llvm-symbolizer does not have the end information, we assume that the end is the first character in
         // the next line.
