@@ -19,6 +19,7 @@ package analysis.opt.intervals
 
 import datastructures.*
 import datastructures.stdcollections.*
+import java.util.HashMap
 import java.util.TreeSet
 import log.*
 import org.jetbrains.annotations.TestOnly
@@ -41,7 +42,8 @@ private val logger = Logger(LoggerTypes.INTERVALS_SIMPLIFIER)
  * [normalize] is run before setting a new value, it takes the old and the new values of a vertex (after a
  * transformation), and returns the actual value to save.
  *
- * We can improve efficiency a bit by allowing edges to say if they surely didn't change a vertex.
+ * An edge that returns a vertex's current value as the same object is taken to leave it as it is, which needs
+ * `normalize(v, x, x) == x`.
  */
 class HyperGraphFixedPointCalculator<V, T : Any>(
     private val defaultValue: (V) -> T,
@@ -55,24 +57,49 @@ class HyperGraphFixedPointCalculator<V, T : Any>(
     private val maxFactor: Int = 4
 ) {
     private inner class Edge(
-        val vertices: List<V>,
+        /** The ids of the edge's vertices, see [vertexIds] */
+        val ids: IntArray,
         val func: (List<T>) -> List<T>,
         val name: String,
         /** For ordering the edges in the work queue; edges that are added to the graph earlier come first */
         private val ordinal: Int
     ) : Comparable<Edge> {
+        val vertices get() = ids.map { vertexList[it] }
         override fun toString() = name
         override fun compareTo(other: Edge) = ordinal.compareTo(other.ordinal)
     }
 
-    private val vertexToEdges = mutableMultiMapOf<V, Edge>()
-    private val allEdges = mutableSetOf<Edge>()
+    /**
+     * Each vertex gets an id, its position in [vertexList], so that states and edges work with arrays. Only looked up,
+     * never iterated: a `java.util.HashMap` keeps each entry's hash next to its key, so a lookup doesn't load the other
+     * vertices in its bucket to compare them.
+     */
+    private val vertexIds = HashMap<V, Int>()
+    private val vertexList = mutableListOf<V>()
+
+    /** vertex id -> its [defaultValue], computed once */
+    private val defaults = mutableListOf<T>()
+
+    /** vertex id -> the edges containing this vertex */
+    private val vertexToEdges = mutableListOf<MutableList<Edge>>()
+    private val allEdges = mutableListOf<Edge>()
+
+    private fun idOf(v: V) =
+        vertexIds.getOrPut(v) {
+            vertexList += v
+            defaults += defaultValue(v)
+            vertexToEdges += mutableListOf<Edge>()
+            vertexList.lastIndex
+        }
 
     fun addEdge(vertices: List<V>, func: (List<T>) -> List<T>, name: String) {
-        val e = Edge(vertices, func, name, ordinal = allEdges.size)
+        val e = Edge(vertices.map(::idOf).toIntArray(), func, name, ordinal = allEdges.size)
         allEdges += e
-        for (v in vertices) {
-            vertexToEdges.add(v, e)
+        for (id in e.ids) {
+            val edges = vertexToEdges[id]
+            if (edges.lastOrNull() !== e) {
+                edges += e
+            }
         }
     }
 
@@ -80,29 +107,33 @@ class HyperGraphFixedPointCalculator<V, T : Any>(
         addEdge(listOf(v1, v2), { l -> func(l[0], l[1]) }, name)
     }
 
-    /**
-        To reduce the number of map lookups, we store the values in a mutable [Box] (so that we can get the current
-        value and also update it with a single map lookup).
-     */
-    private class Box<T>(var t: T) {
-        override fun toString() = "$t"
-    }
+    /** [values] is indexed by vertex id, and holds a value for every vertex that was ever given one */
+    inner class State private constructor(private val values: ArrayList<T?>) {
+        constructor() : this(ArrayList())
 
-    inner class State private constructor(private val vals: ArrayHashMap<V, Box<T>>) {
-        constructor() : this(ArrayHashMap(loadFactor = 1f))
+        private fun valueOf(id: Int) = values.getOrNull(id)
 
-        fun get(v: V) = vals[v]?.t ?: defaultValue(v)
-        fun getOrNull(v: V) = vals[v]?.t
-        fun set(v: V, t: T) {
-            val box = vals.computeIfAbsent(v) { Box(defaultValue(it)) }
-            box.t = normalize(v, box.t, t)
+        private fun setValue(id: Int, t: T) {
+            while (values.size <= id) {
+                values += null
+            }
+            values[id] = t
         }
 
-        val vertices: Set<V> = vals.keys
+        fun get(v: V) = vertexIds[v]?.let { valueOf(it) ?: defaults[it] } ?: defaultValue(v)
+        fun getOrNull(v: V) = vertexIds[v]?.let(::valueOf)
+        fun set(v: V, t: T) {
+            val id = idOf(v)
+            setValue(id, normalize(v, valueOf(id) ?: defaults[id], t))
+        }
 
-        fun duplicate() = State(
-            vals.mapValuesTo(ArrayHashMap(vals.size, vals.loadFactor)) { (_, b) -> Box(b.t) }
-        )
+        /** Sets [v] to [t] as is, for a [t] that [normalize] would leave as it is */
+        fun setNormalized(v: V, t: T) = setValue(idOf(v), t)
+
+        val vertices: Set<V>
+            get() = values.indices.filter { values[it] != null }.mapToSet { vertexList[it] }
+
+        fun duplicate() = State(ArrayList(values))
 
         /**
          * [startWith] is the set of vertices we consider "changed" when we start, i.e., any edge that contains them
@@ -115,26 +146,25 @@ class HyperGraphFixedPointCalculator<V, T : Any>(
 
             // We use a TreeSet as a queue to get the edges in the order they were added to the graph.
             val queue: TreeSet<Edge> = startWith
-                ?.flatMapTo(TreeSet()) { vertexToEdges[it].orEmpty() }
+                ?.flatMapTo(TreeSet()) { v -> vertexIds[v]?.let { vertexToEdges[it] }.orEmpty() }
                 ?: TreeSet(allEdges)
 
             var count = 0
             val maxCount = allEdges.size * maxFactor
-            var e = queue.firstOrNull()
-            while (e != null) {
+            var next = queue.firstOrNull()
+            while (next != null) {
+                val e = next
                 if (++count > maxCount) {
                     logger.warn {
                         "Factor of $maxFactor exceeded. Stopping fixed point computation"
                     }
                     break
                 }
-                val vertices = e.vertices
-                val boxes = vertices.map { vals[it] }
-                val olds = boxes.mapIndexed { i, box -> box?.t ?: defaultValue(vertices[i]) }
+                val olds = e.ids.map { id -> valueOf(id) ?: defaults[id] }
                 val news = e.func(olds)
                 logger.trace {
                     "${e.green}\n" +
-                        zip(vertices, olds, news).joinToString("\n") { (v, o, n) ->
+                        zip(e.vertices, olds, news).joinToString("\n") { (v, o, n) ->
                             "   ${v.yellow} : ${
                                 "$o -> $n".letIf(o != n) {
                                     it.blue
@@ -142,19 +172,18 @@ class HyperGraphFixedPointCalculator<V, T : Any>(
                             }"
                         }
                 }
-                vertices.forEachIndexed { i, v ->
-                    // In case the vertex is used twice by this edge, we need to get the most up-to-date boxed value
-                    val box = boxes[i] ?: vals[v]
-                    val old = box?.t ?: defaultValue(v)
-                    val new = news[i]
-                    val normalizedNew = normalize(v, old, new)
+                e.ids.forEachIndexed { j, id ->
+                    // In case the vertex is used twice by this edge, `values` holds its most up-to-date value
+                    val old = valueOf(id) ?: defaults[id]
+                    // the edge gives the vertex its current value, and normalizing a value against itself keeps it.
+                    if (news[j] === old) {
+                        return@forEachIndexed
+                    }
+                    val v = vertexList[id]
+                    val normalizedNew = normalize(v, old, news[j])
                     if (normalizedNew != old) {
-                        if (box != null) {
-                            box.t = normalizedNew
-                        } else {
-                            vals[v] = Box(normalizedNew)
-                        }
-                        queue += vertexToEdges[v].orEmpty()
+                        setValue(id, normalizedNew)
+                        queue += vertexToEdges[id]
                     }
                 }
                 queue -= e
@@ -163,7 +192,7 @@ class HyperGraphFixedPointCalculator<V, T : Any>(
                 // "later" edges even if "earlier" edges are added to the queue.  When we've exhausted the "later"
                 // edges, we start over with the "early" ones. Experimentally, this seems to be a good heuristic for
                 // convergence speed.
-                e = queue.higher(e) ?: queue.firstOrNull()
+                next = queue.higher(e) ?: queue.firstOrNull()
             }
             logger.debug {
                 "edgeCalculations = $count, edges = ${allEdges.size}, factor = ${count / allEdges.size}"

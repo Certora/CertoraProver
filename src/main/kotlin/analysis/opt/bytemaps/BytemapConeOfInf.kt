@@ -54,7 +54,7 @@ class BytemapConeOfInf private constructor(
     private fun nonNullDefs(v: TACSymbol.Var, ptr: CmdPointer) =
         def.defSitesOf(v, ptr).filterNotNull()
 
-    private val intervals = IntervalsCalculator(code, preserve = { false })
+    private val intervals = IntervalsCalculator(code)
     private val patcher = ConcurrentPatchingProgram(code)
     private val tf = TermFactory(code, intervals)
     private val txf = TACExprFactUntyped

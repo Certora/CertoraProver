@@ -210,7 +210,6 @@ private fun patchTAC(
 private fun passesSanityCheck(patchedTac: CoreTACProgram, model: CounterexampleModel) =
     IntervalsCalculator(
         patchedTac,
-        preserve = { false },
         seed = patchedTac.analysisCache.graph.commands
             .filter { TWOSTAGE_META_MODEL in it.cmd.meta }
             .mapNotNull { ltacmd ->

@@ -640,12 +640,19 @@ object BiPropagation {
         }
 
 
-    /** `l[0]` is contained in union of the rest of the elements of [l] */
-    fun unionExt(l: List<S>) = run {
+    /**
+     * `l[0]` is contained in union of the rest of the elements of [l]. Returns [l] itself when nothing changes because
+     * one interval of the rest already covers `l[0]`, which is common (e.g., a full range), and much cheaper to check
+     * than the union.
+     */
+    fun unionExt(l: List<S>): List<S> {
         val lhs = l[0]
         val rhss = l.subList(1, l.size)
+        if (lhs.isEmpty() || rhss.any { it.size == 1 && it.min <= lhs.min && it.max >= lhs.max }) {
+            return l
+        }
         val newLhs = unionOf(rhss) intersect lhs
-        listOf(newLhs) + rhss
+        return listOf(newLhs) + rhss
     }
 
 

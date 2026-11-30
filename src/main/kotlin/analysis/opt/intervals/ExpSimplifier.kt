@@ -55,7 +55,7 @@ class ExpSimplifer(
     private val intervals: IntervalsCalculator,
     private val stats: SimpleCounterMap<String>,
     private val txf: TACExprFact,
-    private val preserve: (TACSymbol.Var) -> Boolean
+    private val preserve: ((TACSymbol.Var) -> Boolean)? = null
 ) {
 
     val TACExpr.outputModZm get() = this.tag as ModZm
@@ -67,7 +67,7 @@ class ExpSimplifer(
         }
 
         fun ofVar(v: TACSymbol.Var) =
-            if (preserve(v)) {
+            if (preserve?.invoke(v) == true) {
                 intervalOfTag(v.tag)
             } else {
                 intervals.getS(ptr, v)

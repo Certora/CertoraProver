@@ -79,7 +79,7 @@ class BytemapInliner private constructor(
 ) {
     private val g = code.analysisCache.graph
     private val def = code.analysisCache.strictDef
-    private val intervals = runIf(!cheap) { IntervalsCalculator(code, preserve = { false }) }
+    private val intervals = runIf(!cheap) { IntervalsCalculator(code) }
     private val patcher = ConcurrentPatchingProgram(code)
     private val tf = TermFactory(code, intervals)
     private val stats = SimpleCounterMap<String>()

@@ -37,7 +37,7 @@ class IntervalsRewriterTest : TACBuilderAuxiliaries() {
         this.java.canonicalName to count
 
     private fun TACProgramBuilder.BuiltTACProgram.checkStats(vararg statsToCheck: Pair<String, Int>) {
-        val ic = IntervalsRewriter(code, false, preserve = { false }, calcJumpPostConditions = true)
+        val ic = IntervalsRewriter(code, false, calcJumpPostConditions = true)
         ic.rewrite()
 //        println(ic.debug())
         val stats = ic.statsForTest()

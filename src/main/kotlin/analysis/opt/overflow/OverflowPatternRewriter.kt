@@ -175,7 +175,7 @@ class OverflowPatternRewriter(code1: CoreTACProgram) {
     private val g = code.analysisCache.graph
     private val def = code.analysisCache.strictDef
     private val patcher = code.toPatchingProgram()
-    private val intervals = IntervalsCalculator(code, preserve = { false }, calcJumpPostConditions = true)
+    private val intervals = IntervalsCalculator(code, calcJumpPostConditions = true)
 
     /**
      * Every match is calculated on the original [code], but all the rewrites are registered in one shared [patcher].
