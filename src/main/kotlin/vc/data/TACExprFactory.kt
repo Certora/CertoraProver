@@ -314,8 +314,7 @@ object TACExprFactSimple : TACExprFactory()
  *   - (mul emptyList()) ~~> 1
  *   - (mul listOf(x)) ~~> x
  *   (no constant folding done here -- we might consider doing that in a TAC factory some time but
- *    not in this PR ... maybe we do it when doing [https://certora.atlassian.net/browse/CER-1071]
- *     --> then we might drop it e.g. from PeepHoleOptimizer, probably.. )
+ *    not in this PR ... maybe we do it when doing [https://certora.atlassian.net/browse/CER-1071])
  *
  *   TODO: should this inherit from Untyped?
  *  */

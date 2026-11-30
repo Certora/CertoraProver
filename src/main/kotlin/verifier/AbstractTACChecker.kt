@@ -207,12 +207,13 @@ abstract class AbstractTACChecker {
         }
 
         /**
-         * Runs the following on the TAC [tacObject]:
+         * Runs the following on the TAC [tacObject], leaving it in DSA form, maps included:
          * 1. toSimpleSimple conversion
          * 2. DSA
-         * 3. Convert dsa to ssa for supporting diamonds.
+         * 3. the last optimizations (see [lastOptimizations]); the program before them is dumped as
+         *    [ReportTypes.PRELASTOPT_RULE]
          */
-        fun toSimpleSimpleSSA(tacObject: CoreTACProgram): CoreTACProgram {
+        private fun toOptimizedDSA(tacObject: CoreTACProgram, enableHeuristicalFolding: Boolean): CoreTACProgram {
             return CoreTACProgram.Linear(toSimpleSimpleDSA(tacObject))
                 // placed after [TACDSA] and before [DSAToSSA], where map variables are still in the same
                 // checked diamond-DSA form as scalars, so the pass can treat all variables uniformly — and
@@ -226,20 +227,40 @@ abstract class AbstractTACChecker {
                 )
                 // NOTE: restructuring the control flow here — which [BranchAwareSimplifier] does when it cuts a
                 // branch it decided — linearizes it, and [BlockMerger] in [lastOptimizations] then contracts the
-                // chains that creates. A contracted block's [DSAToSSA] reach variable may still be read, so
-                // [BlockMerger] renames it to its chain head's; without that rename [vc.gen.LeinoWP] fails with
-                // `Expected to find the ReachVarEquation of ...`.
-                .map(CoreToCoreTransformer(ReportTypes.DSA_TO_SSA) { DSAToSSA.rewrite(it) })
+                // chains that creates, before [DSAToSSA] gives any block a reach variable.
                 .ref
+                .also {
+                    ArtifactManagerFactory().dumpMandatoryCodeArtifacts(
+                        it,
+                        ReportTypes.PRELASTOPT_RULE,
+                        StaticArtifactLocation.Outputs,
+                        DumpTime.AGNOSTIC
+                    )
+                    oneStateInvariant(it, ReportTypes.PRELASTOPT_RULE)
+                }
+                .let { lastOptimizations(it, enableHeuristicalFolding) }
         }
 
         /**
+         * Brings the maps of [dsaTAC], which is in DSA form, to the clean diamonds [DSAToSSA] expects
+         * ([DSANormalizer]), and merges them there. [DSAToSSA] leaves maps in join-only form, so the result is in DSA
+         * form except for maps; no pass should run on it before the solver.
+         */
+        fun dsaToSsa(dsaTAC: CoreTACProgram): CoreTACProgram =
+            CoreTACProgram.Linear(dsaTAC)
+                .map(CoreToCoreTransformer(ReportTypes.DSA_TO_SSA) {
+                    DSAChecker.requireDsa(it, "DSANormalizer")
+                    DSAToSSA.rewrite(DSANormalizer.rewrite(it))
+                })
+                .ref
+
+        /**
          * Performs last-phase optimizations.
-         * Expects a fully SSAd TAC in [ssaTAC].
+         * Expects a TAC in DSA form, maps included, in [dsaTAC], and keeps it so - they run just before [DSAToSSA].
          * Should specify whether to run or not to run the heuristical folder in [enableHeuristicalFolding]
          */
-        private fun lastOptimizations(ssaTAC: CoreTACProgram, enableHeuristicalFolding: Boolean): CoreTACProgram {
-            val linear = CoreTACProgram.Linear(ssaTAC)
+        private fun lastOptimizations(dsaTAC: CoreTACProgram, enableHeuristicalFolding: Boolean): CoreTACProgram {
+            val linear = CoreTACProgram.Linear(dsaTAC)
                 .mapIfAllowed(CoreToCoreTransformer(ReportTypes.UNUSED_ASSIGNMENTS) {
                     optimizeAssignments(it, default(it)).let(BlockMerger::mergeBlocks)
                 })
@@ -265,26 +286,15 @@ abstract class AbstractTACChecker {
         }
 
         /**
-         * Performs 2 transformations on a TAC object [tacObject]:
-         * 1. Conversion to simple-simple + maps SSA-ing (Result in [ReportTypes.PRELASTOPT_RULE])
-         * 2. Perform last-phase optimizations (Result in [ReportTypes.PRESOLVER_RULE])
-         * No more passes should be run on the result.
+         * Brings a TAC object [tacObject] to simple-simple DSA form and runs the last-phase optimizations on it (the
+         * program before them is in [ReportTypes.PRELASTOPT_RULE]). The result is in DSA form, maps included; what
+         * runs on it next must keep it so, up to [dsaToSsa].
          */
-        fun toSimpleSimpleSSAAndFold(
+        fun toSimpleSimpleDSAAndFold(
             tacObject: CoreTACProgram,
             enableHeuristicalFolding: Boolean = true
         ): CoreTACProgram {
-            val fullySSAd = toSimpleSimpleSSA(tacObject)
-
-            ArtifactManagerFactory().dumpMandatoryCodeArtifacts(
-                fullySSAd,
-                ReportTypes.PRELASTOPT_RULE,
-                StaticArtifactLocation.Outputs,
-                DumpTime.AGNOSTIC
-            )
-            oneStateInvariant(fullySSAd, ReportTypes.PRELASTOPT_RULE)
-
-            val preSolverProgram = lastOptimizations(fullySSAd, enableHeuristicalFolding)
+            val preSolverProgram = toOptimizedDSA(tacObject, enableHeuristicalFolding)
                 .let(AssumeSafeMathGuarantees::transform)
                 .let { QuantifierNormalizer(it).go() }
 

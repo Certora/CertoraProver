@@ -39,11 +39,12 @@ import vc.data.TACSymbol
  * their arm definitions - and no dataflow and no dominance, only a look at the block the read is in.
  *
  * The DSA shape is assumed and not checked: on a program that is not in DSA the answers are meaningless, and it is up
- * to the caller to have established the precondition (see [DSAChecker.checkDSA]). Under it the [IDefAnalysis] contract
- * holds at every use - each returned [CmdPointer] is strictly before it.
+ * to the caller to have established the precondition (see [DSAChecker.requireDsa]). Under it the [IDefAnalysis]
+ * contract holds at every use - each returned [CmdPointer] is strictly before it.
  *
- * Note that currently, such a pure DSA form exists only after the [instrumentation.transformers.TACDSA.simplify] call
- * in [verifier.AbstractTACChecker].
+ * Such a DSA form exists from the [instrumentation.transformers.TACDSA.simplify] call in [verifier.AbstractTACChecker]
+ * until [instrumentation.transformers.DSAToSSA]; the passes in between that rely on it check it
+ * ([DSAChecker.requireDsa]).
  */
 class DsaDefAnalysis private constructor(private val graph: TACCommandGraph) : IDefAnalysis {
     companion object : AnalysisCache.Key<TACCommandGraph, DsaDefAnalysis> {
@@ -81,10 +82,10 @@ class DsaDefAnalysis private constructor(private val graph: TACCommandGraph) : I
         armSites(v).filterToSet { graph.succ(it.block).isNotEmpty() }
     }
 
-    /**
-     * Every definition of [v]: its single one, or one per arm. Empty when [v] is never assigned. These are also
-     * the definitions reaching a read below the join, the arms all reaching it.
-     */
+    /** The definition of [v] if it has exactly one, which then reaches every read of it. */
+    fun singleDefOf(v: TACSymbol.Var): CmdPointer? = single[v]
+
+    /** Every definition of [v]: its single one, or one per arm, leaves included. Empty when [v] is never assigned. */
     fun defSitesOf(v: TACSymbol.Var): Set<CmdPointer> =
         single[v]
             ?.let(::setOf)

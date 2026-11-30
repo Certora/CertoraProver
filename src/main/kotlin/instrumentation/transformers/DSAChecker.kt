@@ -28,6 +28,7 @@ import tac.Tag
 import utils.*
 import vc.data.CoreTACProgram
 import vc.data.TACSymbol
+import vc.gen.TACSimpleSimple.inSimpleSimpleFragment
 
 /**
  * Sanity checks that a [CoreTACProgram] is in DSA (Dynamic Single Assignment) form: every variable is assigned at most
@@ -61,9 +62,9 @@ object DSAChecker {
      *    dominated by `J` or in a defining arm, after that arm's own definition; or
      *  - The same, except that `J` has predecessors beyond the defining blocks, and then every use must be in a
      *    defining arm, after that arm's own definition: the variable never escapes its arms, so `J`'s other
-     *    predecessors are irrelevant. Optimizations past [DSAToSSA] produce this from a clean diamond: once an arm-
-     *    local fact (an assume [analysis.opt.intervals.IntervalsRewriter] put right after the definition) is the
-     *    only read left, the arms without one drop their now-dead assignment (CERT-10112).
+     *    predecessors are irrelevant. Optimizations on DSA form produce this from a clean diamond: once arm-local
+     *    reads (e.g. an assume [analysis.opt.intervals.IntervalsRewriter] put right after the definition) are the
+     *    only ones left, the arms without one drop their now-dead assignment (CERT-10112).
      *
      * A definition in a leaf block - one with no successor - reaches only the reads after it in its own block, so as
      * long as no other definition is on a path to that leaf, it is set aside, and the rules above apply to the
@@ -248,5 +249,27 @@ object DSAChecker {
      */
     fun checkFinalDSA(code: CoreTACProgram) = checkDSA(code) {
         it.tag !is Tag.Map
+    }
+
+    /**
+     * Throws unless [code] is simple-simple and in DSA form, maps included - for [by], which relies on it. A failure
+     * is a bug in whatever made the program.
+     */
+    fun requireDsa(code: CoreTACProgram, by: String) {
+        val g = code.analysisCache.graph
+        val notSimpleSimple = g.commands.filterNot { it.cmd.inSimpleSimpleFragment() }.take(3).toList()
+        val nonDsa = nonDsaVars(code)
+        if (notSimpleSimple.isEmpty() && nonDsa.isEmpty) {
+            return
+        }
+        val bad = nonDsa.badDefForm + nonDsa.useBeforeDef
+        val sites = g.commands
+            .filter { (_, cmd) -> cmd.getModifiedVar() in bad || cmd.getFreeVarsOfRhs() containsAny bad }
+            .take(5)
+            .toList()
+        error(
+            "$by expects DSA form of ${code.name}, but: badDefForm = ${nonDsa.badDefForm}, " +
+                "useBeforeDef = ${nonDsa.useBeforeDef}, not simple-simple = $notSimpleSimple, e.g. at $sites"
+        )
     }
 }

@@ -327,8 +327,7 @@ class TACVerifier private constructor(
         )
         oneStateInvariant(tacObject, ReportTypes.PRESIMPLIFIED_RULE)
 
-        // returns a Presolver tac
-        val finalTac = toSimpleSimpleSSAAndFold(
+        val finalTac = toSimpleSimpleDSAAndFold(
             tacObject = tacObject,
             enableHeuristicalFolding = Config.CoverageInfoMode.get() != CoverageInfoEnum.ADVANCED
         ).letIf(
@@ -337,11 +336,11 @@ class TACVerifier private constructor(
             IntervalsRewriter.rewrite(
                 it,
                 repeat = Config.LastIntervalsRewriter.get(),
-                handleLeinoVars = true
+                handleLeinoVars = false
             )
         }.letIf(Config.PurifyDivisions.get() || Config.PurifyConstDivisions.get()) {
             purifyDivisions(it)
-        }
+        }.let(::dsaToSsa)
 
         when (Config.printFinalTac.get()) {
             1 -> TACProgramPrinter.standard().dontShowCmds<TACCmd.Simple.AnnotationCmd>().print(finalTac, "FINAL-TAC")
@@ -349,8 +348,8 @@ class TACVerifier private constructor(
             else -> {}
         }
 
-        // Pre-solver invariant: non-map vars are in DSA. New passes between `DSAToSSA` and here must preserve this -
-        // see [DSAChecker] for the precise predicate and the reasoning behind the Map exemption.
+        // Pre-solver invariant: non-map vars are in DSA - see [DSAChecker] for the precise predicate and the reasoning
+        // behind the Map exemption.
         DSAChecker.checkFinalDSA(finalTac)
 
         ArtifactManagerFactory().dumpMandatoryCodeArtifacts(

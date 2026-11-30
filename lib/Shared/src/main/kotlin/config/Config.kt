@@ -1468,15 +1468,6 @@ object Config {
     ) {}
 
     // Optimizations
-    val MaxHeuristicalFoldingTime =
-        object : ConfigType.IntCmdLine(
-            60, Option(
-                "maxHeuristicalFoldingTimeSec",
-                true,
-                "Set the timeout for heuristical folding optimization, in seconds. [default: 60 seconds]"
-            )
-        ) {}
-
     val UnsatCoreFriendlyLeino = object : ConfigType.BooleanCmdLine(
         false,
         Option(

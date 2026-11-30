@@ -36,7 +36,7 @@ class DefinitionalEqualitySubstitutionTest : TACBuilderAuxiliaries() {
 
     /**
      * The FOLDED shape `assume Eq(v, e)` -- what a LOADED dump carries, since it has been through
-     * `toSimpleSimpleSSAAndFold`, and what external abstraction tooling emits. Matching only the
+     * `toSimpleSimpleDSAAndFold`, and what external abstraction tooling emits. Matching only the
      * two-command `b := Eq(v,e); assume b` makes the pass a no-op on exactly those programs
      * (measured on morpho8: 39 folded pairs, zero matched).
      */
@@ -114,7 +114,7 @@ class DefinitionalEqualitySubstitutionTest : TACBuilderAuxiliaries() {
 
     /**
      * Inside the pipeline, `require x == e` is two commands: `b := Eq(x, e)` then `assume b`. It
-     * is folded into `AssumeExpCmd Eq(x, e)` only afterwards, by `toSimpleSimpleSSAAndFold` --
+     * is folded into `AssumeExpCmd Eq(x, e)` only afterwards, by `toSimpleSimpleDSAAndFold` --
      * which is why both spellings have to be matched. Measured on pool1: handling only the folded
      * form fires zero times at every point in `CompiledRule.optimize`.
      */
