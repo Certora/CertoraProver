@@ -18,6 +18,7 @@
 package sbf
 
 import cli.SanityValues
+import config.Config
 import datastructures.stdcollections.*
 import rules.RuleCheckResult
 import rules.TwoStageRound
@@ -25,6 +26,8 @@ import rules.sanity.TACSanityChecks
 import sbf.tac.TACMultiAssert
 import sbf.tac.solanaOptimize
 import spec.cvlast.RuleIdentifier
+import spec.cvlast.SpecType.Single.GeneratedFromBasicRule.MultiAssertSubRule
+import spec.cvlast.SpecType.Single.GeneratedFromBasicRule.MultiAssertSubRule.AssertSpecFile
 import spec.cvlast.SpecType.Single.GeneratedFromBasicRule.MultiAssertSubRule.AssertsOnly
 import spec.cvlast.SpecType.Single.GeneratedFromBasicRule.SanityRule.VacuityCheck
 import spec.rules.EcosystemAgnosticRule
@@ -32,6 +35,7 @@ import utils.isSuccessAnd
 import vc.data.CoreTACProgram
 import verifier.EncodedRule
 import verifier.VerificationFlow
+import java.util.concurrent.ConcurrentHashMap
 
 data class SolanaEncodedRule(override val rule: EcosystemAgnosticRule, override val code: CoreTACProgram) : EncodedRule<EcosystemAgnosticRule>
 typealias SolanaEncodeResult = Result<SolanaEncodedRule>
@@ -41,8 +45,12 @@ class SolanaVerificationFlow(
 ) : VerificationFlow<EcosystemAgnosticRule>() {
     private val rules: List<SolanaEncodeResult> = solanaSbfToTAC(elfFile)
 
-    // a manual impl of associate to ensure no duplicates
-    private val baseRuleToVacuityCheck: Map<RuleIdentifier, SolanaEncodedRule> = buildMap {
+    /**
+     * The vacuity check of each base rule, waiting to be handed out by [buildContinuationRules]. A base rule that is
+     * split into several subrules (see [Config.MultiAssertCheck]) completes once per subrule, and possibly
+     * concurrently, so the check is removed from here by the first verified subrule of a user assert: it runs once.
+     */
+    private val baseRuleToVacuityCheck = ConcurrentHashMap<RuleIdentifier, SolanaEncodedRule>().apply {
         val rules = this@SolanaVerificationFlow.rules
 
         for (result in rules) {
@@ -92,12 +100,15 @@ class SolanaVerificationFlow(
             completedResult is RuleCheckResult.Single
             && completedResult.result == completedResult.expectedResult()
         ) {
-            val ruleIdentifier = if (rule.ruleType is AssertsOnly) {
-                rule.ruleIdentifier.parentIdentifier
-            } else {
-                rule.ruleIdentifier
+            // a verified user assert, in its own subrule `#assert_N` or in the single subrule of all of them, schedules
+            // the vacuity check of its base rule. `ProverInternalChecks` does not: it assumes all the user's asserts, so
+            // its verifying says nothing about whether any of them holds.
+            val baseRule = when (val ruleType = rule.ruleType) {
+                is AssertSpecFile, is AssertsOnly -> ruleType.getOriginatingRule()
+                is MultiAssertSubRule -> null
+                else -> rule
             }
-            baseRuleToVacuityCheck[ruleIdentifier]?.let { Result.success(it) }
+            baseRule?.let { baseRuleToVacuityCheck.remove(it.ruleIdentifier) }?.let { Result.success(it) }
         } else {
             null
         }
