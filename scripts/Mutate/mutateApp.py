@@ -46,6 +46,7 @@ from Shared import certoraUtils as Util
 from Shared.certoraLogging import LoggingManager
 from certoraRun import run_certora
 from Shared.proverCommon import CertoraRunResult, CertoraFoundViolations
+import certoraSorobanProver
 from certoraSorobanProver import run_soroban_prover
 from Shared import certoraValidateFuncs as Vf
 from CertoraProver.Compiler.CompilerCollectorFactory import get_relevant_compiler
@@ -744,7 +745,28 @@ class MutateApp:
         self.server = self.config_server()
 
     def is_soroban_run(self) -> bool:
-        return (hasattr(self.prover_context, 'build_script') and self.prover_context is not None)
+        """
+        A conf file does not say which prover it belongs to, so its shape has to. A Soroban conf carries a build
+        script, a cargo manifest path, a prebuilt wasm, or none of the inputs an EVM run has to name.
+        """
+        prover_context = getattr(self, 'prover_context', None)
+        if prover_context is None:
+            return False
+        conf = vars(prover_context)
+        if 'build_script' in conf or 'cargo_manifest_path' in conf:
+            return True
+        if files := conf.get('files'):
+            return all(str(file).endswith(('.wasm', '.wat')) for file in files)
+        return not any(key in conf for key in ('verify', 'bytecode_jsons', 'project_sanity', 'foundry'))
+
+    def mutant_build_command(self) -> str:
+        """
+        The shell command universalmutator runs against each candidate mutant; a zero exit status keeps the mutant.
+        A build script is that command. Without one, the prover builds from the package metadata, so the prover is.
+        """
+        if build_script := getattr(self.prover_context, 'build_script', None):
+            return str(build_script)
+        return f'"{sys.executable}" "{certoraSorobanProver.__file__}" "{self.conf}" --build_only'
 
     def config_server(self) -> str:
         """
@@ -1396,7 +1418,7 @@ class MutateApp:
             file_to_mutate = Path(os.path.normpath(mutant[MConstants.FILE_TO_MUTATE]))
             mutants_location = Path(mutant[MConstants.MUTANTS_LOCATION])
             num_of_mutants = int(mutant[MConstants.NUM_MUTANTS])
-            run_universal_mutator(file_to_mutate, self.prover_context.build_script, mutants_location, num_of_mutants)
+            run_universal_mutator(file_to_mutate, self.mutant_build_command(), mutants_location, num_of_mutants)
             self.add_dir_to_mutants(ret_mutants, mutants_location, file_to_mutate)
         return ret_mutants
 

@@ -1385,6 +1385,7 @@ class TestValue(NoValEnum):
     AFTER_BUILD_RUST = auto()
     AFTER_RULE_SPLIT = auto()
     SOLANA_BUILD_CMD = auto()
+    SOROBAN_BUILD_CMD = auto()
     CHECK_ZIP = auto()
     STORAGE_EXTENSION_LAYOUT = auto()
 

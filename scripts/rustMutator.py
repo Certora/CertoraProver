@@ -345,7 +345,7 @@ def run_mutate(file_to_mutate: Path, mutants_location: Path, build_command: str)
 
 def run_universal_mutator(
         file_to_mutate: Path,
-        build_script: str,
+        build_command: str,
         mutants_location: Path,
         num_mutants: int = NUM_MUTANTS,
         seed: int = SEED,
@@ -356,7 +356,9 @@ def run_universal_mutator(
 
     Args:
         file_to_mutate (Path): Path to the Rust source file.
-        build_script (str): Command to execute for each mutant to verify compilation.
+        build_command (str): Command to execute for each mutant to verify compilation. universalmutator copies each
+            candidate over the source file before running it and restores the file afterwards, so the command
+            just builds the project as it stands.
         mutants_location (Path): Directory to store generated mutants.
         num_mutants (int): Upper bound on the number of mutants to generate (default: {NUM_MUTANTS}).
         seed (int): Seed value for random selection to ensure repeatable testing (default: {SEED}).
@@ -367,7 +369,6 @@ def run_universal_mutator(
         Exception: For unexpected errors.
     """
     backup_file = None
-    build_command = f"cp MUTATE & {build_script}"
 
     atexit.register(clean_temp_files, file_to_mutate)
 

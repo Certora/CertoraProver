@@ -1956,6 +1956,17 @@ class SorobanProverAttributes(CommonAttributes, InternalUseAttributes, BackendAt
         )
     )
 
+    CARGO_MANIFEST_PATH = AttrUtil.AttributeDefinition(
+        attr_validation_func=Vf.validate_readable_file,
+        help_msg="Cargo.toml of the contract to build when no build script is given",
+        default_desc="The nearest Cargo.toml above the working directory",
+        argparse_args={
+            'action': AttrUtil.UniqueStore
+        },
+        affects_build_cache_key=True,
+        disables_build_cache=False
+    )
+
 
 class SuiProverAttributes(CommonAttributes, InternalUseAttributes, BackendAttributes, DeprecatedAttributes):
     FILES = AttrUtil.AttributeDefinition(

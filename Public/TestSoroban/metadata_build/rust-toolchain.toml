@@ -1,0 +1,11 @@
+# rustup reads this from the working directory upward. `targets` only installs the wasm standard library;
+# the triple cargo compiles for comes from the prover's --target, never from here. The file sits above
+# the package so the ancestor walk has to find it and upload it.
+#
+# The channel is an exact version so rustup installs it as a toolchain of its own. With a moving channel
+# such as "stable", a missing target makes rustup upgrade the machine's existing toolchain in place, and
+# that upgrade fails when the toolchain sits in a read-only docker image layer, as it does in CI.
+[toolchain]
+channel = "1.99.1"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

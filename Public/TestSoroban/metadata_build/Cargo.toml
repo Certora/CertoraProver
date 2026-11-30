@@ -1,0 +1,22 @@
+# Virtual workspace root: no [package] here, so `cargo metadata` reports no root package and the prover
+# falls back to the one cdylib member when run from this directory. `cargo metadata` also reports this
+# directory as workspace_root, which becomes the project directory and the parent of the target directory.
+# Profiles are only honoured here, never in a member's manifest.
+[workspace]
+resolver = "2"
+members = ["contract", "constants", "bystander"]
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
+
+# A custom profile, selected by `[package.metadata.certora] profile`. Cargo puts its output under
+# target/<triple>/certora/, which is what the artifact inference has to get right.
+[profile.certora]
+inherits = "release"
+debug-assertions = true

@@ -1,0 +1,6 @@
+{
+    "assertMessages": {},
+    "rules": {
+        "answer_is_42": "SUCCESS"
+    }
+}

@@ -1,0 +1,29 @@
+[package]
+name = "metadata-build-contract"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# The package name has dashes on purpose: the wasm is metadata_build_contract.wasm.
+[lib]
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+constants = { path = "../constants" }
+soroban-sdk = "=22.0.9"
+cvlr = { version = "=0.5.0", default-features = false }
+cvlr-soroban-derive = "=0.4.0"
+
+[features]
+certora = []
+# enabled from a conf through `cargo_features`; see ../Manifest.conf
+extra = []
+
+# Everything certoraSorobanProver reads when the conf has no build_script. The first two are the
+# defaults, written out so the test shows the full surface; the profile and the extra rustflag are not.
+[package.metadata.certora]
+sources = ["src/**/*.rs"]
+target = "wasm32-unknown-unknown"
+profile = "certora"
+rustflags = ["-C", "overflow-checks=on"]
