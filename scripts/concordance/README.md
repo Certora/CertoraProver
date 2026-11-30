@@ -21,9 +21,6 @@ CI lints this directory with Python 3.11 and without graphcore installed (`scrip
 ignores graphcore imports). Code here must therefore parse under Python 3.11, and its uses of
 graphcore are not type checked.
 
-Finally, this script interacts with the Claude API, and you will need an API key. Before
-running the script ensure that `ANTHROPIC_API_KEY` is set in your environment.
-
 ## Running the script
 
 The basic usage is via the wrapper script:
@@ -35,6 +32,6 @@ By default harness generation uses `claude-sonnet-5-5` and rewriting uses `claud
 `--harness-model`/`--rewrite-model` override these. For the other options see
 `certoraConcordance.py --help`.
 
-As mentioned above, this script only works if it can run the certora prover locally on your
-machine. This restriction is likely to be lifted in the future, but in the meantime, follow
-the instructions to get a working local copy of the prover.
+This script needs a local copy of the Certora Prover on your machine. To install one, follow
+the [installation instructions](https://github.com/Certora/CertoraProver?tab=readme-ov-file#installation).
+A later version can remove this restriction.
