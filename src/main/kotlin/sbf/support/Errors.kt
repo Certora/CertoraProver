@@ -60,7 +60,7 @@ class PtrExprErrStackDeref(val field: PTAField): PointerExpressionError()
 /**
  * Pointer analysis specific errors
  */
-open class PointerAnalysisError(val devInfo: DevErrorInfo, userInfo: UserErrorInfo)
+open class PointerAnalysisError(val devInfo: DevErrorInfo, val userInfo: UserErrorInfo)
     : SolanaError(FormattedErrorMessage(devInfo.locInst, devInfo.msg, userInfo).toString(), devInfo.locInst?.getSourceLocationInSourcesDir())
 
 private const val helpSummarizationIsNeeded = "check if there are unexpected external functions that return references (directly or indirectly) and summarize them explicitly.\n" +
@@ -197,18 +197,25 @@ class ConflictingHeapUsage(devInfo: DevErrorInfo)
 class StackCannotBeScalarizedAfterMemcpyError(devInfo: DevErrorInfo)
     : PointerAnalysisError(devInfo, userInfo = stackCannotBeScalarizedAfterMemcpy)
 
-class NoAssertionError(rule: String) : SolanaError(
-    FormattedErrorMessage(
-        locInst = null,
-        userInfo = UserErrorInfo(
-            msg  = "Nothing to verify. Rule $rule has no assertions",
-            note = "Check the following:\n" +
-                "\t(1) there are calls to Certora asserts in the rule or functions that it calls\n" +
-                "\t(2) there are runtime errors or undefined behavior that allowed the compiler to establish that all specified assertions are unreachable",
-            help ="",
-            code = 4000
-        ),
-        devMsg = "").toString())
+class NoAssertionError private constructor(
+    val userInfo: UserErrorInfo,
+) : SolanaError(
+    FormattedErrorMessage(locInst = null, devMsg = "", userInfo = userInfo).toString(),
+) {
+    val locInst: LocatedSbfInstruction? = null
+    val devMsg: String = ""
+
+    constructor(rule: String) : this(noAssertionUserInfo(rule))
+}
+
+private fun noAssertionUserInfo(rule: String) = UserErrorInfo(
+    msg = "Nothing to verify. Rule $rule has no assertions",
+    note = "Check the following:\n" +
+        "\t(1) there are calls to Certora asserts in the rule or functions that it calls\n" +
+        "\t(2) there are runtime errors or undefined behavior that allowed the compiler to establish that all specified assertions are unreachable",
+    help = "",
+    code = 4000,
+)
 
 class NoAssertionAfterSlicerError(rule: String) : SolanaError(
     FormattedErrorMessage(
@@ -270,27 +277,46 @@ private fun nearestPowerOfTwo(n: Int): Int {
     }
 }
 
-class SmashedStack(locInst: LocatedSbfInstruction?, extraSpace: Int) : SolanaError(
-    FormattedErrorMessage(
+class SmashedStack private constructor(
+    val userInfo: UserErrorInfo,
+    val locInst: LocatedSbfInstruction?,
+    val devMsg: String,
+) : SolanaError(FormattedErrorMessage(locInst, devMsg, userInfo).toString()) {
+    constructor(locInst: LocatedSbfInstruction?, extraSpace: Int) : this(
+        userInfo = smashedStackUserInfo(extraSpace),
         locInst = locInst,
-        userInfo = UserErrorInfo(
-            msg  = "Current stack size is ${SolanaConfig.StackFrameSize.get()} and stack offset exceeded max offset by $extraSpace",
-            note = "",
-            help = "Please increase the stack size with option \"-${SolanaConfig.StackFrameSize.name} ${nearestPowerOfTwo(SolanaConfig.StackFrameSize.get() + extraSpace)}\".",
-            code = 6000
-        ),
-        devMsg = if (locInst != null) {"${locInst.inst}"} else { "" }).toString())
+        devMsg = if (locInst != null) { "${locInst.inst}" } else { "" },
+    )
+}
 
-class UnsupportedCall(locInst: LocatedSbfInstruction, msg: String, function: String) : SolanaError(
-    FormattedErrorMessage(
+private fun smashedStackUserInfo(extraSpace: Int) = UserErrorInfo(
+    msg = "Current stack size is ${SolanaConfig.StackFrameSize.get()} " +
+        "and stack offset exceeded max offset by $extraSpace",
+    note = "",
+    help = "Please increase the stack size with option \"-${SolanaConfig.StackFrameSize.name} ${
+        nearestPowerOfTwo(SolanaConfig.StackFrameSize.get() + extraSpace)
+    }\".",
+    code = 6000,
+)
+
+class UnsupportedCall private constructor(
+    val locInst: LocatedSbfInstruction,
+    val userInfo: UserErrorInfo,
+) : SolanaError(FormattedErrorMessage(locInst, devMsg = "", userInfo).toString()) {
+    val devMsg: String = ""
+
+    constructor(locInst: LocatedSbfInstruction, msg: String, function: String) : this(
         locInst = locInst,
-        userInfo = UserErrorInfo(
-            msg  = msg,
-            note = "",
-            help = "To resolve this error consider changing the code to ensure that there are not calls to $function",
-            code = 7000
-        ),
-        devMsg = "").toString())
+        userInfo = unsupportedCallUserInfo(msg, function),
+    )
+}
+
+private fun unsupportedCallUserInfo(msg: String, function: String) = UserErrorInfo(
+    msg = msg,
+    note = "",
+    help = "To resolve this error consider changing the code to ensure that there are not calls to $function",
+    code = 7000,
+)
 
 class UnsupportedCallX(locInst: LocatedSbfInstruction) : SolanaError(
     FormattedErrorMessage(
@@ -312,37 +338,34 @@ class UnsupportedCallX(locInst: LocatedSbfInstruction) : SolanaError(
 )
 
 /**
- * To create formatted user messages
+ * The `source:` / `from:` block [FormattedErrorMessage] writes.
+ * Empty when [locInst] has no SBF address or DWARF has no frames for it.
  */
+internal fun inlinedSourceBlock(locInst: LocatedSbfInstruction?): String {
+    val address = locInst?.inst?.metaData?.getVal(SbfMeta.SBF_ADDRESS) ?: return ""
+    val lines = DebugInfoReader.getInlinedFrames(listOf(address))[address] ?: return ""
+    if (lines.isEmpty()) {
+        return ""
+    }
+    return buildString {
+        val first = lines.first()
+        append("source: ${first.file}:${first.lineNumber}\n")
+        for (line in lines.drop(1)) {
+            append("  from: ${line.file}:${line.lineNumber}\n")
+        }
+    }
+}
+
+/** Formatted text written for a Solana error. */
 private class FormattedErrorMessage(private val locInst: LocatedSbfInstruction?,
                                     private val devMsg: String,
                                     private val userInfo: UserErrorInfo) {
-
-    private fun getSourceLocation(): String {
-        val address = locInst?.inst?.metaData?.getVal(SbfMeta.SBF_ADDRESS)
-        if (address != null) {
-            val frames = DebugInfoReader.getInlinedFrames(listOf(address))
-            val lines = frames[address]
-            if (lines != null) {
-                val strB = StringBuilder()
-                if (lines.isNotEmpty()) {
-                    val firstLineRange = lines.first()
-                    strB.append("source: ${firstLineRange.file}:${firstLineRange.lineNumber}\n")
-                }
-                for (line in lines.drop(1)) {
-                    strB.append("  from: ${line.file}:${line.lineNumber}\n")
-                }
-                return strB.toString()
-            }
-        }
-        return ""
-    }
 
     override fun toString(): String {
         val strB = StringBuilder()
 
         strB.append("[${userInfo.code}] ${userInfo.msg}\n")
-        strB.append(getSourceLocation())
+        strB.append(inlinedSourceBlock(locInst))
         if (userInfo.note != "") {
             strB.append("\nnote: ${userInfo.note}\n")
         }

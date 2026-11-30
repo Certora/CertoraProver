@@ -33,6 +33,9 @@ import sbf.slicer.*
 import sbf.support.*
 import sbf.tac.*
 import log.*
+import report.CVTAlertReporter
+import report.CVTAlertSeverity
+import report.CVTAlertType
 import sbf.analysis.cpis.InvokeInstructionListener
 import sbf.analysis.cpis.getInvokes
 import sbf.analysis.cpis.cpisSubstitutionMap
@@ -130,6 +133,7 @@ fun solanaSbfToTAC(elfFile: String): List<SolanaEncodeResult> {
         cfgs.callGraphStructureToDot(ArtifactManagerFactory().outputDir)
     }
 
+    val encodingFailures = mutableListOf<EncodingFailure>()
     val rules = (targets + sanityRules).mapNotNull { target ->
         val ruleIdentifier = target.ruleIdentifier
         val elfFunction = ruleIdentifier.toElfFunctionName()
@@ -140,9 +144,26 @@ fun solanaSbfToTAC(elfFile: String): List<SolanaEncodeResult> {
             try {
                 solanaRuleToTAC(target, cfgs, inliningConfig, memSummaries)?.let { success(it) }
             } catch (e: SolanaError) {
+                try {
+                    encodingFailureOrNull(ruleIdentifier.toString(), e)?.let(encodingFailures::add)
+                } catch (alertError: Exception) {
+                    // Formatting the alert reads DWARF. A failure there must not drop the rule failure.
+                    sbfLogger.warn {
+                        "Could not build a Solana encoding alert for ${ruleIdentifier}: $alertError"
+                    }
+                }
                 failure(RuleEncodingException(target, e))
             }
         }
+    }
+    for (alert in encodingFailureAlerts(encodingFailures)) {
+        CVTAlertReporter.reportAlert(
+            type = CVTAlertType.SOLANA_ENCODING,
+            severity = CVTAlertSeverity.ERROR,
+            jumpToDefinition = alert.jumpToDefinition,
+            message = alert.message,
+            hint = alert.hint,
+        )
     }
 
     val end0 = System.currentTimeMillis()
