@@ -17,9 +17,11 @@
 
 package sbf
 
+import config.Config
 import config.ConfigScope
 import cvlr.CvlrFunctions
 import sbf.cfg.*
+import sbf.tac.levelZeroOptimizations
 import sbf.testing.SbfTestDSL
 import org.junit.jupiter.api.*
 import org.junit.jupiter.params.*
@@ -424,6 +426,51 @@ class TACU128Test {
                 val tacProg = toTAC(cfg)
                 println(dumpTAC(tacProg))
                 Assertions.assertEquals(true, verify(tacProg))
+            }
+        }
+    }
+
+    /**
+     * A 128-bit nondet called in a loop returns a fresh value in every iteration:
+     * ```
+     * for i in 0..2 { prev = cur; cur = low(nondet_u128()) }
+     * assert(prev == cur)   <-- must fail
+     * ```
+     **/
+    @ParameterizedTest
+    @ValueSource(strings = [CvlrFunctions.CVT_nondet_u128, CvlrFunctions.CVT_nondet_i128])
+    fun nondetInLoop(nondet: String) {
+        val cfg = SbfTestDSL.makeCFG("nondetInLoop") {
+            bb(1) {
+                r6 = 0
+                r7 = 0
+                r8 = 0
+                goto(2)
+            }
+            bb(2) {
+                br(CondOp.LT(r6, 2), 3, 4)
+            }
+            bb(3) {
+                r1 = r10
+                BinOp.SUB(r1, 104)
+                nondet()
+                BinOp.MOV(r7, r8)
+                r8 = r1[0]
+                BinOp.ADD(r6, 1)
+                goto(2)
+            }
+            bb(4) {
+                assert(CondOp.EQ(r7, r8))
+                exit()
+            }
+        }
+
+        ConfigScope(SolanaConfig.UseTACSignedMath, true).use {
+            ConfigScope(Config.LoopUnrollConstant, 2).use {
+                println("$cfg")
+                val tacProg = levelZeroOptimizations(toTAC(cfg), false)
+                println(dumpTAC(tacProg))
+                Assertions.assertEquals(false, verify(tacProg))
             }
         }
     }
