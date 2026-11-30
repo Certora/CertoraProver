@@ -1,0 +1,695 @@
+{
+    "name": "rule_single_account_as_heap",
+    "entry": "1971_308",
+    "exit": "fresh_2081",
+    "blocks": [
+        {
+            "label": "1971_308",
+            "predecessors": [],
+            "successors": [
+                "fresh_1096",
+                "fresh_1097"
+            ],
+            "instructions": [
+                {
+                    "inst": "(_sp_0 (function body in source: rule_single_account_as_heap.rs:5:1)\nSource line info: core.rs:155:13",
+                    "meta": 0
+                },
+                {
+                    "inst": "r1 = 41963 /*set_global*/ /* 0x3eb8 */",
+                    "meta": 1
+                },
+                {
+                    "inst": "r2 = 47 /* 0x3ec8 */",
+                    "meta": 2
+                },
+                {
+                    "inst": "r3 = 4 /* 0x3ed0 */",
+                    "meta": 3
+                },
+                {
+                    "inst": "call CVT_rule_location  /* 0x3ed8 */",
+                    "meta": 4
+                },
+                {
+                    "inst": "r1 = r10 /* 0x3ee0 */",
+                    "meta": 5
+                },
+                {
+                    "inst": "r1 = r1 +  -48 /* 0x3ee8 */",
+                    "meta": 6
+                },
+                {
+                    "inst": "Source line info: rule_single_account_as_heap.rs:6:32",
+                    "meta": 7
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0x3ef0 */ /*call_id=166*/ /*inlined_function_name=cvlr_solana::nondet::cvlr_nondet_account_info*/ /*inlined_function_size=3*/",
+                    "meta": 8
+                },
+                {
+                    "inst": "r10 = r10 +  4096"
+                },
+                {
+                    "inst": "call CVT_nondet_account_info  /* 0x49a8 */",
+                    "meta": 9
+                },
+                {
+                    "inst": "r10 = r10 -  4096"
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0x3ef0 */ /*call_id=166*/ /*inlined_function_name=cvlr_solana::nondet::cvlr_nondet_account_info*/ /*inlined_function_size=3*/",
+                    "meta": 8
+                },
+                {
+                    "inst": "(_fn_5_new<solana_program::account_info::AccountInfo> (Inlined callee: call site at rule_single_account_as_heap.rs:6:23, function body in source: boxed.rs:216:1)\nSource variable named `x` (of method new<solana_program::account_info::AccountInfo>) has no DWARF information (optimized out)\nSource variable named `x` (of method new<solana_program::account_info::AccountInfo>) stored in DWARF .debug_loc [DW_OP_fbreg +0]\nSource line info: alloc.rs:102:9",
+                    "meta": 10
+                },
+                {
+                    "inst": "r1 = 48 /* 0x3ef8 */",
+                    "meta": 11
+                },
+                {
+                    "inst": "r2 = 8 /* 0x3f00 */",
+                    "meta": 12
+                },
+                {
+                    "inst": "call __rust_alloc  /* 0x3f08 */",
+                    "meta": 13
+                },
+                {
+                    "inst": "r6 = r0 /* 0x3f10 */",
+                    "meta": 14
+                },
+                {
+                    "inst": "Source line info: non_null.rs:247:13",
+                    "meta": 15
+                },
+                {
+                    "inst": "assume(r6 != 0) ",
+                    "meta": 16
+                },
+                {
+                    "inst": ")_fn_5",
+                    "meta": 17
+                },
+                {
+                    "inst": "r2 = r10 /* 0x3f38 */",
+                    "meta": 18
+                },
+                {
+                    "inst": "r2 = r2 +  -48 /* 0x3f40 */",
+                    "meta": 19
+                },
+                {
+                    "inst": "(_fn_5_new<solana_program::account_info::AccountInfo> (Inlined callee: call site at rule_single_account_as_heap.rs:6:23, function body in source: boxed.rs:216:1)\nSource variable named `x` (of method new<solana_program::account_info::AccountInfo>) has no DWARF information (optimized out)\nSource variable named `x` (of method new<solana_program::account_info::AccountInfo>) stored in DWARF .debug_loc [DW_OP_fbreg +0]\nSource line info: boxed.rs:218:18",
+                    "meta": 20
+                },
+                {
+                    "inst": "r1 = r6 /* 0x3f48 */",
+                    "meta": 21
+                },
+                {
+                    "inst": "r3 = 48 /* 0x3f50 */",
+                    "meta": 22
+                },
+                {
+                    "inst": "call sol_memcpy_  /* 0x3f58 */",
+                    "meta": 23
+                },
+                {
+                    "inst": ")_fn_5\nSource variable named `my_account` (of method rule_single_account_as_heap) stored in DWARF .debug_loc [DW_OP_reg r6]\nSource line info: rule_single_account_as_heap.rs:8:17",
+                    "meta": 24
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r6 + 24) /* 0x3f60 */",
+                    "meta": 25
+                },
+                {
+                    "inst": "Source variable named `owner` (of method rule_single_account_as_heap) stored in DWARF .debug_loc [DW_OP_reg r1]\nMemory load on source variable named `my_account` (of method rule_single_account_as_heap) at offset (24) via [DW_OP_reg r6]\n(_fn_8_ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey> (Inlined callee: call site at rule_single_account_as_heap.rs:9:18, function body in source: cmp.rs:1683:1)\nSource variable named `self` (of method ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey>) has no DWARF information (optimized out)\nSource variable named `other` (of method ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey>) has no DWARF information (optimized out)\nSource line info: equality.rs:150:18",
+                    "meta": 26
+                },
+                {
+                    "inst": "r3 = *(u64 *) (r1 + 0) /* 0x3f68 */ /*loaded_as_number_for_pta*/",
+                    "meta": 27
+                },
+                {
+                    "inst": ")_fn_8\nMemory load on source variable named `owner` (of method rule_single_account_as_heap) at offset (0) via [DW_OP_reg r1]\nSource line info: rule_single_account_as_heap.rs:7:15",
+                    "meta": 28
+                },
+                {
+                    "inst": "r2 = *(u64 *) (r6 + 0) /* 0x3f70 */",
+                    "meta": 29
+                },
+                {
+                    "inst": "Source variable named `key` (of method rule_single_account_as_heap) stored in DWARF .debug_loc [DW_OP_reg r2]\nMemory load on source variable named `my_account` (of method rule_single_account_as_heap) at offset (0) via [DW_OP_reg r6]\n(_fn_8_ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey> (Inlined callee: call site at rule_single_account_as_heap.rs:9:18, function body in source: cmp.rs:1683:1)\nSource variable named `self` (of method ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey>) has no DWARF information (optimized out)\nSource variable named `other` (of method ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey>) has no DWARF information (optimized out)\nSource line info: equality.rs:150:18",
+                    "meta": 30
+                },
+                {
+                    "inst": "r4 = *(u64 *) (r2 + 0) /* 0x3f78 */ /*loaded_as_number_for_pta*/",
+                    "meta": 31
+                },
+                {
+                    "inst": "",
+                    "meta": 32
+                },
+                {
+                    "inst": "if (r4 == r3) then goto fresh_1096 else goto fresh_1097 /* 0x3f80 */",
+                    "meta": 33
+                }
+            ]
+        },
+        {
+            "label": "1997_312",
+            "predecessors": [
+                "fresh_1097",
+                "fresh_1110",
+                "fresh_1112",
+                "fresh_1114"
+            ],
+            "successors": [
+                "2009_313"
+            ],
+            "instructions": [
+                {
+                    "inst": "r7 = 1 /* 0x3f88 */",
+                    "meta": 34
+                },
+                {
+                    "inst": ")_fn_8\nSource variable named `c_` (of method rule_single_account_as_heap) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 35
+                },
+                {
+                    "inst": "goto 2009_313 "
+                }
+            ]
+        },
+        {
+            "label": "2009_313",
+            "predecessors": [
+                "1997_312",
+                "fresh_1115"
+            ],
+            "successors": [
+                "fresh_2081"
+            ],
+            "instructions": [
+                {
+                    "inst": "r1 = 41963 /*set_global*/ /* 0x3fe8 */",
+                    "meta": 36
+                },
+                {
+                    "inst": "r2 = 47 /* 0x3ff8 */",
+                    "meta": 37
+                },
+                {
+                    "inst": "r3 = 9 /* 0x4000 */",
+                    "meta": 38
+                },
+                {
+                    "inst": "Source line info: core.rs:40:9",
+                    "meta": 39
+                },
+                {
+                    "inst": "r1 = r7 /* 0x4010 */",
+                    "meta": 40
+                },
+                {
+                    "inst": "assert(r1 != 0)  /* 0x4018 */",
+                    "meta": 41
+                },
+                {
+                    "inst": "call abort  /*OUT-COI*/",
+                    "meta": 42
+                },
+                {
+                    "inst": "goto fresh_2081 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1096",
+            "predecessors": [
+                "1971_308"
+            ],
+            "successors": [
+                "fresh_1110",
+                "fresh_1111"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r4 == r3) ",
+                    "meta": 16
+                },
+                {
+                    "inst": "Source line info: equality.rs:150:18",
+                    "meta": 43
+                },
+                {
+                    "inst": "r3 = *(u64 *) (r1 + 8) /* 0x3f98 */ /*loaded_as_number_for_pta*/",
+                    "meta": 44
+                },
+                {
+                    "inst": "",
+                    "meta": 45
+                },
+                {
+                    "inst": "r4 = *(u64 *) (r2 + 8) /* 0x3fa0 */ /*loaded_as_number_for_pta*/",
+                    "meta": 46
+                },
+                {
+                    "inst": "",
+                    "meta": 47
+                },
+                {
+                    "inst": "if (r4 != r3) then goto fresh_1110 else goto fresh_1111 /* 0x3fa8 */",
+                    "meta": 48
+                }
+            ]
+        },
+        {
+            "label": "fresh_1097",
+            "predecessors": [
+                "1971_308"
+            ],
+            "successors": [
+                "1997_312"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r4 != r3) ",
+                    "meta": 16
+                },
+                {
+                    "inst": "",
+                    "meta": 49
+                },
+                {
+                    "inst": "goto 1997_312 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1110",
+            "predecessors": [
+                "fresh_1096"
+            ],
+            "successors": [
+                "1997_312"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r4 != r3) ",
+                    "meta": 16
+                },
+                {
+                    "inst": "",
+                    "meta": 49
+                },
+                {
+                    "inst": "goto 1997_312 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1111",
+            "predecessors": [
+                "fresh_1096"
+            ],
+            "successors": [
+                "fresh_1112",
+                "fresh_1113"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r4 == r3) ",
+                    "meta": 16
+                },
+                {
+                    "inst": "",
+                    "meta": 49
+                },
+                {
+                    "inst": "r3 = *(u64 *) (r1 + 16) /* 0x3fb0 */ /*loaded_as_number_for_pta*/",
+                    "meta": 50
+                },
+                {
+                    "inst": "",
+                    "meta": 51
+                },
+                {
+                    "inst": "r4 = *(u64 *) (r2 + 16) /* 0x3fb8 */ /*loaded_as_number_for_pta*/",
+                    "meta": 52
+                },
+                {
+                    "inst": "",
+                    "meta": 53
+                },
+                {
+                    "inst": "if (r4 != r3) then goto fresh_1112 else goto fresh_1113 /* 0x3fc0 */",
+                    "meta": 54
+                }
+            ]
+        },
+        {
+            "label": "fresh_1112",
+            "predecessors": [
+                "fresh_1111"
+            ],
+            "successors": [
+                "1997_312"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r4 != r3) ",
+                    "meta": 16
+                },
+                {
+                    "inst": "",
+                    "meta": 49
+                },
+                {
+                    "inst": "goto 1997_312 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1113",
+            "predecessors": [
+                "fresh_1111"
+            ],
+            "successors": [
+                "fresh_1114",
+                "fresh_1115"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r4 == r3) ",
+                    "meta": 16
+                },
+                {
+                    "inst": "",
+                    "meta": 49
+                },
+                {
+                    "inst": "r7 = 0 /* 0x3fc8 */",
+                    "meta": 55
+                },
+                {
+                    "inst": "Source line info: equality.rs:150:18",
+                    "meta": 56
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r1 + 24) /* 0x3fd0 */ /*loaded_as_number_for_pta*/",
+                    "meta": 57
+                },
+                {
+                    "inst": "r2 = *(u64 *) (r2 + 24) /* 0x3fd8 */ /*loaded_as_number_for_pta*/",
+                    "meta": 58
+                },
+                {
+                    "inst": "if (r2 != r1) then goto fresh_1114 else goto fresh_1115 /* 0x3fe0 */",
+                    "meta": 59
+                }
+            ]
+        },
+        {
+            "label": "fresh_1114",
+            "predecessors": [
+                "fresh_1113"
+            ],
+            "successors": [
+                "1997_312"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r2 != r1) ",
+                    "meta": 16
+                },
+                {
+                    "inst": "",
+                    "meta": 49
+                },
+                {
+                    "inst": "goto 1997_312 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1115",
+            "predecessors": [
+                "fresh_1113"
+            ],
+            "successors": [
+                "2009_313"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r2 == r1) ",
+                    "meta": 16
+                },
+                {
+                    "inst": ")_fn_8\nSource variable named `c_` (of method rule_single_account_as_heap) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 35
+                },
+                {
+                    "inst": "goto 2009_313 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2080",
+            "predecessors": [],
+            "successors": [
+                "fresh_2081"
+            ],
+            "instructions": [
+                {
+                    "inst": "goto fresh_2081 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2081",
+            "predecessors": [
+                "2009_313",
+                "fresh_2080"
+            ],
+            "successors": [],
+            "instructions": [
+                {
+                    "inst": "exit "
+                }
+            ]
+        }
+    ],
+    "metas": {
+        "0": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_single_account_as_heap.rs:5:1), Source line info: core.rs:155:13]"
+        },
+        "1": {
+            "set_global": "",
+            "sbf_bytecode_address": 16056
+        },
+        "2": {
+            "sbf_bytecode_address": 16072
+        },
+        "3": {
+            "sbf_bytecode_address": 16080
+        },
+        "4": {
+            "mangled_name": "CVT_rule_location",
+            "sbf_bytecode_address": 16088
+        },
+        "5": {
+            "sbf_bytecode_address": 16096
+        },
+        "6": {
+            "sbf_bytecode_address": 16104
+        },
+        "7": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_single_account_as_heap.rs:6:32]"
+        },
+        "8": {
+            "mangled_name": "_ZN11cvlr_solana6nondet24cvlr_nondet_account_info17h3e920a08911ad72dE",
+            "src_segment": "SourceSegment(range=rule_single_account_as_heap.rs:6:32, content=cvlr_nondet_account_info());\n)",
+            "sbf_bytecode_address": 16112,
+            "call_id": 166,
+            "inlined_function_name": "cvlr_solana::nondet::cvlr_nondet_account_info",
+            "inlined_function_size": 3
+        },
+        "9": {
+            "mangled_name": "CVT_nondet_account_info",
+            "sbf_bytecode_address": 18856
+        },
+        "10": {
+            "sbf_debug_edge_annotation": "[(_fn_5_new<solana_program::account_info::AccountInfo> (Inlined callee: call site at rule_single_account_as_heap.rs:6:23, function body in source: boxed.rs:216:1), Source variable named `x` (of method new<solana_program::account_info::AccountInfo>) has no DWARF information (optimized out), Source variable named `x` (of method new<solana_program::account_info::AccountInfo>) stored in DWARF .debug_loc [DW_OP_fbreg +0], Source line info: alloc.rs:102:9]"
+        },
+        "11": {
+            "sbf_bytecode_address": 16120
+        },
+        "12": {
+            "sbf_bytecode_address": 16128
+        },
+        "13": {
+            "mangled_name": "__rust_alloc",
+            "sbf_bytecode_address": 16136,
+            "external_function_arity": 5
+        },
+        "14": {
+            "sbf_bytecode_address": 16144
+        },
+        "15": {
+            "sbf_debug_edge_annotation": "[Source line info: non_null.rs:247:13]"
+        },
+        "16": {
+            "lowered_assume": true
+        },
+        "17": {
+            "sbf_debug_edge_annotation": "[)_fn_5]"
+        },
+        "18": {
+            "sbf_bytecode_address": 16184
+        },
+        "19": {
+            "sbf_bytecode_address": 16192
+        },
+        "20": {
+            "sbf_debug_edge_annotation": "[(_fn_5_new<solana_program::account_info::AccountInfo> (Inlined callee: call site at rule_single_account_as_heap.rs:6:23, function body in source: boxed.rs:216:1), Source variable named `x` (of method new<solana_program::account_info::AccountInfo>) has no DWARF information (optimized out), Source variable named `x` (of method new<solana_program::account_info::AccountInfo>) stored in DWARF .debug_loc [DW_OP_fbreg +0], Source line info: boxed.rs:218:18]"
+        },
+        "21": {
+            "sbf_bytecode_address": 16200
+        },
+        "22": {
+            "sbf_bytecode_address": 16208
+        },
+        "23": {
+            "mangled_name": "sol_memcpy_",
+            "sbf_bytecode_address": 16216
+        },
+        "24": {
+            "sbf_debug_edge_annotation": "[)_fn_5, Source variable named `my_account` (of method rule_single_account_as_heap) stored in DWARF .debug_loc [DW_OP_reg r6], Source line info: rule_single_account_as_heap.rs:8:17]"
+        },
+        "25": {
+            "src_segment": "SourceSegment(range=rule_single_account_as_heap.rs:8:17, content=my_account.owner;\n)",
+            "sbf_bytecode_address": 16224
+        },
+        "26": {
+            "sbf_debug_edge_annotation": "[Source variable named `owner` (of method rule_single_account_as_heap) stored in DWARF .debug_loc [DW_OP_reg r1], Memory load on source variable named `my_account` (of method rule_single_account_as_heap) at offset (24) via [DW_OP_reg r6], (_fn_8_ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey> (Inlined callee: call site at rule_single_account_as_heap.rs:9:18, function body in source: cmp.rs:1683:1), Source variable named `self` (of method ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey>) has no DWARF information (optimized out), Source variable named `other` (of method ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey>) has no DWARF information (optimized out), Source line info: equality.rs:150:18]"
+        },
+        "27": {
+            "sbf_bytecode_address": 16232,
+            "loaded_as_number_for_pta": true
+        },
+        "28": {
+            "sbf_debug_edge_annotation": "[)_fn_8, Memory load on source variable named `owner` (of method rule_single_account_as_heap) at offset (0) via [DW_OP_reg r1], Source line info: rule_single_account_as_heap.rs:7:15]"
+        },
+        "29": {
+            "src_segment": "SourceSegment(range=rule_single_account_as_heap.rs:7:15, content=my_account.key;\n)",
+            "sbf_bytecode_address": 16240
+        },
+        "30": {
+            "sbf_debug_edge_annotation": "[Source variable named `key` (of method rule_single_account_as_heap) stored in DWARF .debug_loc [DW_OP_reg r2], Memory load on source variable named `my_account` (of method rule_single_account_as_heap) at offset (0) via [DW_OP_reg r6], (_fn_8_ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey> (Inlined callee: call site at rule_single_account_as_heap.rs:9:18, function body in source: cmp.rs:1683:1), Source variable named `self` (of method ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey>) has no DWARF information (optimized out), Source variable named `other` (of method ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey>) has no DWARF information (optimized out), Source line info: equality.rs:150:18]"
+        },
+        "31": {
+            "sbf_bytecode_address": 16248,
+            "loaded_as_number_for_pta": true
+        },
+        "32": {
+            "sbf_debug_edge_annotation": "[)_fn_8, Memory load on source variable named `key` (of method rule_single_account_as_heap) at offset (0) via [DW_OP_reg r2], (_fn_8_ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey> (Inlined callee: call site at rule_single_account_as_heap.rs:9:18, function body in source: cmp.rs:1683:1)]"
+        },
+        "33": {
+            "sbf_bytecode_address": 16256
+        },
+        "34": {
+            "sbf_bytecode_address": 16264
+        },
+        "35": {
+            "sbf_debug_edge_annotation": "[)_fn_8, Source variable named `c_` (of method rule_single_account_as_heap) has no DWARF information (optimized out), Source line info: log.rs:18:9]"
+        },
+        "36": {
+            "set_global": "",
+            "sbf_bytecode_address": 16360
+        },
+        "37": {
+            "sbf_bytecode_address": 16376
+        },
+        "38": {
+            "sbf_bytecode_address": 16384
+        },
+        "39": {
+            "sbf_debug_edge_annotation": "[Source line info: core.rs:40:9]"
+        },
+        "40": {
+            "sbf_bytecode_address": 16400
+        },
+        "41": {
+            "cvlr.range": "rule_single_account_as_heap.rs:9:1",
+            "mangled_name": "CVT_assert",
+            "user_assert": true,
+            "src_segment": "SourceSegment(range=rule_single_account_as_heap.rs:9:1, content=    cvlr_assert!(key != owner);\n)",
+            "sbf_bytecode_address": 16408
+        },
+        "42": {
+            "unreachable_from_coi": true,
+            "comment": "OUT-COI"
+        },
+        "43": {
+            "sbf_debug_edge_annotation": "[)_fn_8, Source variable named `owner` (of method rule_single_account_as_heap) stored in DWARF .debug_loc [DW_OP_reg r1], Source variable named `key` (of method rule_single_account_as_heap) stored in DWARF .debug_loc [DW_OP_reg r2], (_fn_8_ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey> (Inlined callee: call site at rule_single_account_as_heap.rs:9:18, function body in source: cmp.rs:1683:1), Source line info: equality.rs:150:18]"
+        },
+        "44": {
+            "sbf_bytecode_address": 16280,
+            "loaded_as_number_for_pta": true
+        },
+        "45": {
+            "sbf_debug_edge_annotation": "[)_fn_8, Memory load on source variable named `owner` (of method rule_single_account_as_heap) at offset (8) via [DW_OP_reg r1], (_fn_8_ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey> (Inlined callee: call site at rule_single_account_as_heap.rs:9:18, function body in source: cmp.rs:1683:1)]"
+        },
+        "46": {
+            "sbf_bytecode_address": 16288,
+            "loaded_as_number_for_pta": true
+        },
+        "47": {
+            "sbf_debug_edge_annotation": "[)_fn_8, Memory load on source variable named `key` (of method rule_single_account_as_heap) at offset (8) via [DW_OP_reg r2], (_fn_8_ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey> (Inlined callee: call site at rule_single_account_as_heap.rs:9:18, function body in source: cmp.rs:1683:1)]"
+        },
+        "48": {
+            "sbf_bytecode_address": 16296
+        },
+        "49": {
+            "sbf_debug_edge_annotation": "[]"
+        },
+        "50": {
+            "sbf_bytecode_address": 16304,
+            "loaded_as_number_for_pta": true
+        },
+        "51": {
+            "sbf_debug_edge_annotation": "[)_fn_8, Memory load on source variable named `owner` (of method rule_single_account_as_heap) at offset (16) via [DW_OP_reg r1], (_fn_8_ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey> (Inlined callee: call site at rule_single_account_as_heap.rs:9:18, function body in source: cmp.rs:1683:1)]"
+        },
+        "52": {
+            "sbf_bytecode_address": 16312,
+            "loaded_as_number_for_pta": true
+        },
+        "53": {
+            "sbf_debug_edge_annotation": "[)_fn_8, Memory load on source variable named `key` (of method rule_single_account_as_heap) at offset (16) via [DW_OP_reg r2], (_fn_8_ne<solana_program::pubkey::Pubkey, solana_program::pubkey::Pubkey> (Inlined callee: call site at rule_single_account_as_heap.rs:9:18, function body in source: cmp.rs:1683:1)]"
+        },
+        "54": {
+            "sbf_bytecode_address": 16320
+        },
+        "55": {
+            "sbf_bytecode_address": 16328
+        },
+        "56": {
+            "sbf_debug_edge_annotation": "[Source line info: equality.rs:150:18]"
+        },
+        "57": {
+            "sbf_bytecode_address": 16336,
+            "loaded_as_number_for_pta": true
+        },
+        "58": {
+            "sbf_bytecode_address": 16344,
+            "loaded_as_number_for_pta": true
+        },
+        "59": {
+            "sbf_bytecode_address": 16352
+        }
+    }
+}

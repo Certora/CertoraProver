@@ -1,0 +1,1131 @@
+{
+    "name": "rule_basic_add_always_inline",
+    "entry": "917_202",
+    "exit": "fresh_2177",
+    "blocks": [
+        {
+            "label": "917_202",
+            "predecessors": [],
+            "successors": [
+                "fresh_2159",
+                "fresh_2160"
+            ],
+            "instructions": [
+                {
+                    "inst": "(_sp_0 (function body in source: rule_basic_add_always_inline.rs:4:1)\nSource line info: core.rs:155:13",
+                    "meta": 0
+                },
+                {
+                    "inst": "r1 = 41159 /*set_global*/ /* 0x1dc8 */",
+                    "meta": 1
+                },
+                {
+                    "inst": "r2 = 48 /* 0x1dd8 */",
+                    "meta": 2
+                },
+                {
+                    "inst": "r3 = 3 /* 0x1de0 */",
+                    "meta": 3
+                },
+                {
+                    "inst": "call CVT_rule_location  /* 0x1de8 */",
+                    "meta": 4
+                },
+                {
+                    "inst": "(_fn_5_nondet<u64> (Inlined callee: call site at rule_basic_add_always_inline.rs:5:24, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 5
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x1df0 */",
+                    "meta": 6
+                },
+                {
+                    "inst": "r8 = r0 /* 0x1df8 */",
+                    "meta": 7
+                },
+                {
+                    "inst": ")_fn_5\nSource variable named `input_a` (of method rule_basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r8]\n(_fn_6_nondet<u64> (Inlined callee: call site at rule_basic_add_always_inline.rs:6:24, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 8
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x1e00 */",
+                    "meta": 9
+                },
+                {
+                    "inst": "r6 = r0 /* 0x1e08 */",
+                    "meta": 10
+                },
+                {
+                    "inst": ")_fn_6\nSource variable named `input_b` (of method rule_basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r6]\n(_fn_7_nondet<u64> (Inlined callee: call site at rule_basic_add_always_inline.rs:7:24, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 11
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x1e10 */",
+                    "meta": 12
+                },
+                {
+                    "inst": ")_fn_7\nSource variable named `input_c` (of method rule_basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r0]\nSource line info: rule_basic_add_always_inline.rs:8:29",
+                    "meta": 13
+                },
+                {
+                    "inst": "r1 = r8 /* 0x1e18 */",
+                    "meta": 14
+                },
+                {
+                    "inst": "r2 = r6 /* 0x1e20 */",
+                    "meta": 15
+                },
+                {
+                    "inst": "r3 = r0 /* 0x1e28 */",
+                    "meta": 16
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0x1e30 */ /*call_id=184*/ /*inlined_function_name=debugger_tests::certora::spec::rule_basic_add_always_inline::basic_add_always_inline*/ /*inlined_function_size=89*/",
+                    "meta": 17
+                },
+                {
+                    "inst": "r10 = r10 +  4096"
+                },
+                {
+                    "inst": "(_sp_0 (function body in source: rule_basic_add_always_inline.rs:13:1)\nSource variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [UnsignedConstant 0, StackValue]\nSource variable named `basic_add_always_inline_param1` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r1]\nSource variable named `basic_add_always_inline_param2` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r2]\nSource variable named `basic_add_always_inline_param3` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r3]\nSource line info: rule_basic_add_always_inline.rs:19:19",
+                    "meta": 18
+                },
+                {
+                    "inst": "r0 = r2 /* 0xb28 */",
+                    "meta": 19
+                },
+                {
+                    "inst": "r0 = r0 +  r1 /* 0xb30 */",
+                    "meta": 20
+                },
+                {
+                    "inst": "Source variable named `res` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r0]\nSource line info: rule_basic_add_always_inline.rs:20:11",
+                    "meta": 21
+                },
+                {
+                    "inst": "if (r3 == 0) then goto fresh_2159 else goto fresh_2160 /* 0xb38 */",
+                    "meta": 22
+                }
+            ]
+        },
+        {
+            "label": "358_2155",
+            "predecessors": [
+                "fresh_2162",
+                "fresh_2166",
+                "fresh_2170"
+            ],
+            "successors": [
+                "359_2158"
+            ],
+            "instructions": [
+                {
+                    "inst": "r0 = r0 +  10 /* 0xc50 */",
+                    "meta": 23
+                },
+                {
+                    "inst": "Source line info: rule_basic_add_always_inline.rs:40:2",
+                    "meta": 24
+                },
+                {
+                    "inst": "goto 359_2158 "
+                }
+            ]
+        },
+        {
+            "label": "339_2156",
+            "predecessors": [
+                "fresh_2164",
+                "fresh_2165"
+            ],
+            "successors": [
+                "fresh_2165",
+                "fresh_2166"
+            ],
+            "instructions": [
+                {
+                    "inst": "r1 = r1 +  1 /* 0xbb8 */",
+                    "meta": 25
+                },
+                {
+                    "inst": "r5 = r2 /* 0xbc0 */",
+                    "meta": 26
+                },
+                {
+                    "inst": "Source variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_breg r5 2 (UnitOffset(0)), StackValue]",
+                    "meta": 27
+                },
+                {
+                    "inst": "r5 = r5 +  2 /* 0xbc8 */",
+                    "meta": 28
+                },
+                {
+                    "inst": "r2 = r1 /* 0xbd0 */",
+                    "meta": 29
+                },
+                {
+                    "inst": "Source line info: rule_basic_add_always_inline.rs:20:11",
+                    "meta": 30
+                },
+                {
+                    "inst": "if (r3 ugt r5) then goto fresh_2165 else goto fresh_2166 /* 0xbd8 */",
+                    "meta": 31
+                }
+            ]
+        },
+        {
+            "label": "350_2157",
+            "predecessors": [
+                "fresh_2163",
+                "fresh_2169"
+            ],
+            "successors": [
+                "fresh_2169",
+                "fresh_2170"
+            ],
+            "instructions": [
+                {
+                    "inst": "r0 = r0 +  1 /* 0xc10 */",
+                    "meta": 32
+                },
+                {
+                    "inst": "r2 = r1 /* 0xc18 */",
+                    "meta": 33
+                },
+                {
+                    "inst": "Source variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_breg r2 2 (UnitOffset(0)), StackValue]",
+                    "meta": 34
+                },
+                {
+                    "inst": "r2 = r2 +  2 /* 0xc20 */",
+                    "meta": 35
+                },
+                {
+                    "inst": "r1 = r0 /* 0xc28 */",
+                    "meta": 36
+                },
+                {
+                    "inst": "Source line info: rule_basic_add_always_inline.rs:20:11",
+                    "meta": 30
+                },
+                {
+                    "inst": "if (r3 ugt r2) then goto fresh_2169 else goto fresh_2170 /* 0xc30 */",
+                    "meta": 37
+                }
+            ]
+        },
+        {
+            "label": "359_2158",
+            "predecessors": [
+                "358_2155",
+                "fresh_2159"
+            ],
+            "successors": [
+                "fresh_2177"
+            ],
+            "instructions": [
+                {
+                    "inst": ")_fn_0",
+                    "meta": 38
+                },
+                {
+                    "inst": "r10 = r10 -  4096"
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0x1e30 */ /*call_id=184*/ /*inlined_function_name=debugger_tests::certora::spec::rule_basic_add_always_inline::basic_add_always_inline*/ /*inlined_function_size=89*/",
+                    "meta": 17
+                },
+                {
+                    "inst": "r7 = r0 /* 0x1e38 */",
+                    "meta": 39
+                },
+                {
+                    "inst": "Source variable named `faulty_add_result` (of method rule_basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r7]\nSource line info: core.rs:92:13",
+                    "meta": 40
+                },
+                {
+                    "inst": "r1 = 41207 /*set_global*/ /* 0x1e40 */",
+                    "meta": 41
+                },
+                {
+                    "inst": "r2 = 7 /* 0x1e50 */",
+                    "meta": 42
+                },
+                {
+                    "inst": "r3 = r8 /* 0x1e58 */",
+                    "meta": 43
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x1e60 */",
+                    "meta": 44
+                },
+                {
+                    "inst": "Source line info: core.rs:92:13",
+                    "meta": 45
+                },
+                {
+                    "inst": "r1 = 41214 /*set_global*/ /* 0x1e68 */",
+                    "meta": 46
+                },
+                {
+                    "inst": "r2 = 7 /* 0x1e78 */",
+                    "meta": 47
+                },
+                {
+                    "inst": "r3 = r6 /* 0x1e80 */",
+                    "meta": 48
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x1e88 */",
+                    "meta": 49
+                },
+                {
+                    "inst": "Source line info: core.rs:92:13",
+                    "meta": 45
+                },
+                {
+                    "inst": "r1 = 40828 /*set_global*/ /* 0x1e90 */",
+                    "meta": 50
+                },
+                {
+                    "inst": "r2 = 17 /* 0x1ea0 */",
+                    "meta": 51
+                },
+                {
+                    "inst": "r3 = r7 /* 0x1ea8 */",
+                    "meta": 52
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x1eb0 */",
+                    "meta": 53
+                },
+                {
+                    "inst": "Source line info: core.rs:78:13",
+                    "meta": 54
+                },
+                {
+                    "inst": "r1 = 40918 /*set_global*/ /* 0x1eb8 */",
+                    "meta": 55
+                },
+                {
+                    "inst": "r2 = 45 /* 0x1ec8 */",
+                    "meta": 56
+                },
+                {
+                    "inst": "call CVT_calltrace_print_tag  /* 0x1ed0 */",
+                    "meta": 57
+                },
+                {
+                    "inst": "Source line info: core.rs:92:13",
+                    "meta": 45
+                },
+                {
+                    "inst": "r1 = 40828 /*set_global*/ /* 0x1ed8 */",
+                    "meta": 58
+                },
+                {
+                    "inst": "r2 = 17 /* 0x1ee8 */",
+                    "meta": 59
+                },
+                {
+                    "inst": "r3 = r7 /* 0x1ef0 */",
+                    "meta": 60
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x1ef8 */",
+                    "meta": 61
+                },
+                {
+                    "inst": "Source line info: rule_basic_add_always_inline.rs:10:40",
+                    "meta": 62
+                },
+                {
+                    "inst": "r6 = r6 +  r8 /* 0x1f00 */",
+                    "meta": 63
+                },
+                {
+                    "inst": "Source line info: core.rs:92:13",
+                    "meta": 45
+                },
+                {
+                    "inst": "r1 = 40963 /*set_global*/ /* 0x1f08 */",
+                    "meta": 64
+                },
+                {
+                    "inst": "r2 = 17 /* 0x1f18 */",
+                    "meta": 65
+                },
+                {
+                    "inst": "r3 = r6 /* 0x1f20 */",
+                    "meta": 66
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x1f28 */",
+                    "meta": 67
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_basic_add_always_inline) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 68
+                },
+                {
+                    "inst": "r1 = 41159 /*set_global*/ /* 0x1f30 */",
+                    "meta": 69
+                },
+                {
+                    "inst": "r2 = 48 /* 0x1f40 */",
+                    "meta": 70
+                },
+                {
+                    "inst": "r3 = 10 /* 0x1f48 */",
+                    "meta": 71
+                },
+                {
+                    "inst": "Source line info: rule_basic_add_always_inline.rs:10:5",
+                    "meta": 72
+                },
+                {
+                    "inst": "r1 = select(r7 == r6, 1, 0) "
+                },
+                {
+                    "inst": "",
+                    "meta": 73
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_basic_add_always_inline) has no DWARF information (optimized out)\nSource line info: core.rs:40:9",
+                    "meta": 74
+                },
+                {
+                    "inst": "assert(r1 != 0)  /* 0x1f70 */",
+                    "meta": 75
+                },
+                {
+                    "inst": "call abort  /*OUT-COI*/",
+                    "meta": 76
+                },
+                {
+                    "inst": "goto fresh_2177 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2159",
+            "predecessors": [
+                "917_202"
+            ],
+            "successors": [
+                "359_2158"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r3 == 0) ",
+                    "meta": 77
+                },
+                {
+                    "inst": "Source line info: rule_basic_add_always_inline.rs:40:2",
+                    "meta": 24
+                },
+                {
+                    "inst": "goto 359_2158 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2160",
+            "predecessors": [
+                "917_202"
+            ],
+            "successors": [
+                "fresh_2161",
+                "fresh_2162"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r3 != 0) ",
+                    "meta": 77
+                },
+                {
+                    "inst": "",
+                    "meta": 73
+                },
+                {
+                    "inst": "r4 = r3 /* 0xb40 */",
+                    "meta": 78
+                },
+                {
+                    "inst": "r4 = r4 %  10 /* 0xb48 */",
+                    "meta": 79
+                },
+                {
+                    "inst": "Source line info: rule_basic_add_always_inline.rs:29:12",
+                    "meta": 80
+                },
+                {
+                    "inst": "if (r4 != 0) then goto fresh_2161 else goto fresh_2162 /* 0xb50 */",
+                    "meta": 81
+                }
+            ]
+        },
+        {
+            "label": "fresh_2161",
+            "predecessors": [
+                "fresh_2160"
+            ],
+            "successors": [
+                "fresh_2163",
+                "fresh_2164"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r4 != 0) ",
+                    "meta": 77
+                },
+                {
+                    "inst": "Source variable named `res` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r0]\nSource variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [UnsignedConstant 0, StackValue]\nSource variable named `basic_add_always_inline_param3` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r3]\nSource variable named `basic_add_always_inline_param1` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r1]\nSource variable named `basic_add_always_inline_param2` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r2]",
+                    "meta": 82
+                },
+                {
+                    "inst": "r4 = r1 /* 0xb80 */",
+                    "meta": 83
+                },
+                {
+                    "inst": "r4 = r4 *  60 /* 0xb88 */",
+                    "meta": 84
+                },
+                {
+                    "inst": "(_fn_7_do_multiple_always_inline (Inlined callee: call site at rule_basic_add_always_inline.rs:22:19, function body in source: rule_basic_add_always_inline.rs:42:1)\nSource variable named `res_do_multiple_always_inline` (of method do_multiple_always_inline) has no DWARF information (optimized out)\nSource variable named `i` (of method do_multiple_always_inline) has no DWARF information (optimized out)\nSource variable named `do_multiple_param1` (of method do_multiple_always_inline) has no DWARF information (optimized out)\nSource variable named `do_multiple_param2` (of method do_multiple_always_inline) has no DWARF information (optimized out)\nSource line info: rule_basic_add_always_inline.rs:45:11",
+                    "meta": 85
+                },
+                {
+                    "inst": "if (r1 == 0) then goto fresh_2163 else goto fresh_2164 /* 0xb90 */",
+                    "meta": 86
+                }
+            ]
+        },
+        {
+            "label": "fresh_2162",
+            "predecessors": [
+                "fresh_2160"
+            ],
+            "successors": [
+                "358_2155"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r4 == 0) ",
+                    "meta": 77
+                },
+                {
+                    "inst": "",
+                    "meta": 73
+                },
+                {
+                    "inst": "r4 = r1 /* 0xb58 */",
+                    "meta": 87
+                },
+                {
+                    "inst": "r1 = r3 /* 0xb60 */",
+                    "meta": 88
+                },
+                {
+                    "inst": "r3 = r4 /* 0xb68 */",
+                    "meta": 89
+                },
+                {
+                    "inst": "call debugger_tests::certora::spec::rule_basic_add_always_inline::basic_add_always_inline  /* 0xb70 */",
+                    "meta": 90
+                },
+                {
+                    "inst": "",
+                    "meta": 73
+                },
+                {
+                    "inst": "goto 358_2155 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2163",
+            "predecessors": [
+                "fresh_2161"
+            ],
+            "successors": [
+                "350_2157"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r1 == 0) ",
+                    "meta": 77
+                },
+                {
+                    "inst": ")_fn_7\nSource variable named `res` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r0]\nSource variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [UnsignedConstant 0, StackValue]\nSource variable named `basic_add_always_inline_param1` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r1]\nSource variable named `basic_add_always_inline_param2` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r2]",
+                    "meta": 91
+                },
+                {
+                    "inst": "r1 = -1 /* 0xc00 */",
+                    "meta": 92
+                },
+                {
+                    "inst": "Source line info: rule_basic_add_always_inline.rs:20:11",
+                    "meta": 30
+                },
+                {
+                    "inst": "r0 = -1 /* 0xc08 */",
+                    "meta": 93
+                },
+                {
+                    "inst": "Source variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_breg r1 2 (UnitOffset(0)), StackValue]",
+                    "meta": 94
+                },
+                {
+                    "inst": "goto 350_2157 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2164",
+            "predecessors": [
+                "fresh_2161"
+            ],
+            "successors": [
+                "339_2156"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r1 != 0) ",
+                    "meta": 77
+                },
+                {
+                    "inst": ")_fn_7",
+                    "meta": 95
+                },
+                {
+                    "inst": "r0 = r2 /* 0xb98 */",
+                    "meta": 96
+                },
+                {
+                    "inst": "r0 = r0 *  r1 /* 0xba0 */",
+                    "meta": 97
+                },
+                {
+                    "inst": "r2 = -1 /* 0xba8 */",
+                    "meta": 98
+                },
+                {
+                    "inst": "Source line info: rule_basic_add_always_inline.rs:20:11",
+                    "meta": 30
+                },
+                {
+                    "inst": "r1 = -1 /* 0xbb0 */",
+                    "meta": 99
+                },
+                {
+                    "inst": "Source variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_breg r2 2 (UnitOffset(0)), StackValue]",
+                    "meta": 34
+                },
+                {
+                    "inst": "goto 339_2156 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2165",
+            "predecessors": [
+                "339_2156"
+            ],
+            "successors": [
+                "339_2156"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r3 ugt r5) ",
+                    "meta": 77
+                },
+                {
+                    "inst": "Source variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_breg r2 2 (UnitOffset(0)), StackValue]",
+                    "meta": 34
+                },
+                {
+                    "inst": "goto 339_2156 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2166",
+            "predecessors": [
+                "339_2156"
+            ],
+            "successors": [
+                "358_2155"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r3 ule r5) ",
+                    "meta": 77
+                },
+                {
+                    "inst": "",
+                    "meta": 73
+                },
+                {
+                    "inst": "r1 = r1 and  1 /* 0xbe0 */",
+                    "meta": 100
+                },
+                {
+                    "inst": "r0 = select(r1 == 0, r0, r4) "
+                },
+                {
+                    "inst": "",
+                    "meta": 73
+                },
+                {
+                    "inst": "",
+                    "meta": 73
+                },
+                {
+                    "inst": "goto 358_2155  /* 0xbe8 */",
+                    "meta": 101
+                }
+            ]
+        },
+        {
+            "label": "fresh_2169",
+            "predecessors": [
+                "350_2157"
+            ],
+            "successors": [
+                "350_2157"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r3 ugt r2) ",
+                    "meta": 77
+                },
+                {
+                    "inst": "Source variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_breg r1 2 (UnitOffset(0)), StackValue]",
+                    "meta": 94
+                },
+                {
+                    "inst": "goto 350_2157 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2170",
+            "predecessors": [
+                "350_2157"
+            ],
+            "successors": [
+                "358_2155"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r3 ule r2) ",
+                    "meta": 77
+                },
+                {
+                    "inst": "",
+                    "meta": 73
+                },
+                {
+                    "inst": "r0 = r0 and  1 /* 0xc38 */",
+                    "meta": 102
+                },
+                {
+                    "inst": "r0 = neg(r0) /* 0xc40 */",
+                    "meta": 103
+                },
+                {
+                    "inst": "r0 = r0 and  r4 /* 0xc48 */",
+                    "meta": 104
+                },
+                {
+                    "inst": "",
+                    "meta": 73
+                },
+                {
+                    "inst": "goto 358_2155 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2176",
+            "predecessors": [],
+            "successors": [
+                "fresh_2177"
+            ],
+            "instructions": [
+                {
+                    "inst": "goto fresh_2177 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2177",
+            "predecessors": [
+                "359_2158",
+                "fresh_2176"
+            ],
+            "successors": [],
+            "instructions": [
+                {
+                    "inst": "exit "
+                }
+            ]
+        }
+    ],
+    "metas": {
+        "0": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_basic_add_always_inline.rs:4:1), Source line info: core.rs:155:13]"
+        },
+        "1": {
+            "set_global": "",
+            "sbf_bytecode_address": 7624
+        },
+        "2": {
+            "sbf_bytecode_address": 7640
+        },
+        "3": {
+            "sbf_bytecode_address": 7648
+        },
+        "4": {
+            "mangled_name": "CVT_rule_location",
+            "sbf_bytecode_address": 7656
+        },
+        "5": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<u64> (Inlined callee: call site at rule_basic_add_always_inline.rs:5:24, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "6": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 7664
+        },
+        "7": {
+            "sbf_bytecode_address": 7672
+        },
+        "8": {
+            "sbf_debug_edge_annotation": "[)_fn_5, Source variable named `input_a` (of method rule_basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r8], (_fn_6_nondet<u64> (Inlined callee: call site at rule_basic_add_always_inline.rs:6:24, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "9": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 7680
+        },
+        "10": {
+            "sbf_bytecode_address": 7688
+        },
+        "11": {
+            "sbf_debug_edge_annotation": "[)_fn_6, Source variable named `input_b` (of method rule_basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r6], (_fn_7_nondet<u64> (Inlined callee: call site at rule_basic_add_always_inline.rs:7:24, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "12": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 7696
+        },
+        "13": {
+            "sbf_debug_edge_annotation": "[)_fn_7, Source variable named `input_c` (of method rule_basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r0], Source line info: rule_basic_add_always_inline.rs:8:29]"
+        },
+        "14": {
+            "src_segment": "SourceSegment(range=rule_basic_add_always_inline.rs:8:29, content=basic_add_always_inline(input_a, input_b, input_c);\n)",
+            "sbf_bytecode_address": 7704
+        },
+        "15": {
+            "sbf_bytecode_address": 7712
+        },
+        "16": {
+            "sbf_bytecode_address": 7720
+        },
+        "17": {
+            "mangled_name": "_ZN14debugger_tests7certora4spec28rule_basic_add_always_inline23basic_add_always_inline17hf7b73b5f3509bbdbE",
+            "sbf_bytecode_address": 7728,
+            "call_id": 184,
+            "inlined_function_name": "debugger_tests::certora::spec::rule_basic_add_always_inline::basic_add_always_inline",
+            "inlined_function_size": 89
+        },
+        "18": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_basic_add_always_inline.rs:13:1), Source variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [UnsignedConstant 0, StackValue], Source variable named `basic_add_always_inline_param1` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r1], Source variable named `basic_add_always_inline_param2` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r2], Source variable named `basic_add_always_inline_param3` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r3], Source line info: rule_basic_add_always_inline.rs:19:19]"
+        },
+        "19": {
+            "src_segment": "SourceSegment(range=rule_basic_add_always_inline.rs:19:19, content=basic_add_always_inline_param1 + basic_add_always_inline_param2;\n)",
+            "sbf_bytecode_address": 2856
+        },
+        "20": {
+            "sbf_bytecode_address": 2864
+        },
+        "21": {
+            "sbf_debug_edge_annotation": "[Source variable named `res` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r0], Source line info: rule_basic_add_always_inline.rs:20:11]"
+        },
+        "22": {
+            "src_segment": "SourceSegment(range=rule_basic_add_always_inline.rs:20:11, content=i < basic_add_always_inline_param3 {\n)",
+            "sbf_bytecode_address": 2872
+        },
+        "23": {
+            "sbf_bytecode_address": 3152
+        },
+        "24": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_basic_add_always_inline.rs:40:2]"
+        },
+        "25": {
+            "sbf_bytecode_address": 3000
+        },
+        "26": {
+            "sbf_bytecode_address": 3008
+        },
+        "27": {
+            "sbf_debug_edge_annotation": "[Source variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_breg r5 2 (UnitOffset(0)), StackValue]]"
+        },
+        "28": {
+            "sbf_bytecode_address": 3016
+        },
+        "29": {
+            "sbf_bytecode_address": 3024
+        },
+        "30": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_basic_add_always_inline.rs:20:11]"
+        },
+        "31": {
+            "src_segment": "SourceSegment(range=rule_basic_add_always_inline.rs:20:11, content=i < basic_add_always_inline_param3 {\n)",
+            "sbf_bytecode_address": 3032
+        },
+        "32": {
+            "sbf_bytecode_address": 3088
+        },
+        "33": {
+            "sbf_bytecode_address": 3096
+        },
+        "34": {
+            "sbf_debug_edge_annotation": "[Source variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_breg r2 2 (UnitOffset(0)), StackValue]]"
+        },
+        "35": {
+            "sbf_bytecode_address": 3104
+        },
+        "36": {
+            "sbf_bytecode_address": 3112
+        },
+        "37": {
+            "src_segment": "SourceSegment(range=rule_basic_add_always_inline.rs:20:11, content=i < basic_add_always_inline_param3 {\n)",
+            "sbf_bytecode_address": 3120
+        },
+        "38": {
+            "sbf_debug_edge_annotation": "[)_fn_0]"
+        },
+        "39": {
+            "sbf_bytecode_address": 7736
+        },
+        "40": {
+            "sbf_debug_edge_annotation": "[Source variable named `faulty_add_result` (of method rule_basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r7], Source line info: core.rs:92:13]"
+        },
+        "41": {
+            "set_global": "",
+            "sbf_bytecode_address": 7744
+        },
+        "42": {
+            "sbf_bytecode_address": 7760
+        },
+        "43": {
+            "sbf_bytecode_address": 7768
+        },
+        "44": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 7776
+        },
+        "45": {
+            "sbf_debug_edge_annotation": "[Source line info: core.rs:92:13]"
+        },
+        "46": {
+            "set_global": "",
+            "sbf_bytecode_address": 7784
+        },
+        "47": {
+            "sbf_bytecode_address": 7800
+        },
+        "48": {
+            "sbf_bytecode_address": 7808
+        },
+        "49": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 7816
+        },
+        "50": {
+            "set_global": "",
+            "sbf_bytecode_address": 7824
+        },
+        "51": {
+            "sbf_bytecode_address": 7840
+        },
+        "52": {
+            "sbf_bytecode_address": 7848
+        },
+        "53": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 7856
+        },
+        "54": {
+            "sbf_debug_edge_annotation": "[Source line info: core.rs:78:13]"
+        },
+        "55": {
+            "set_global": "",
+            "sbf_bytecode_address": 7864
+        },
+        "56": {
+            "sbf_bytecode_address": 7880
+        },
+        "57": {
+            "mangled_name": "CVT_calltrace_print_tag",
+            "sbf_bytecode_address": 7888
+        },
+        "58": {
+            "set_global": "",
+            "sbf_bytecode_address": 7896
+        },
+        "59": {
+            "sbf_bytecode_address": 7912
+        },
+        "60": {
+            "sbf_bytecode_address": 7920
+        },
+        "61": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 7928
+        },
+        "62": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_basic_add_always_inline.rs:10:40]"
+        },
+        "63": {
+            "src_segment": "SourceSegment(range=rule_basic_add_always_inline.rs:10:40, content=input_a + input_b);\n)",
+            "sbf_bytecode_address": 7936
+        },
+        "64": {
+            "set_global": "",
+            "sbf_bytecode_address": 7944
+        },
+        "65": {
+            "sbf_bytecode_address": 7960
+        },
+        "66": {
+            "sbf_bytecode_address": 7968
+        },
+        "67": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 7976
+        },
+        "68": {
+            "sbf_debug_edge_annotation": "[Source variable named `c_` (of method rule_basic_add_always_inline) has no DWARF information (optimized out), Source line info: log.rs:18:9]"
+        },
+        "69": {
+            "set_global": "",
+            "sbf_bytecode_address": 7984
+        },
+        "70": {
+            "sbf_bytecode_address": 8000
+        },
+        "71": {
+            "sbf_bytecode_address": 8008
+        },
+        "72": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_basic_add_always_inline.rs:10:5]"
+        },
+        "73": {
+            "sbf_debug_edge_annotation": "[]"
+        },
+        "74": {
+            "sbf_debug_edge_annotation": "[Source variable named `c_` (of method rule_basic_add_always_inline) has no DWARF information (optimized out), Source line info: core.rs:40:9]"
+        },
+        "75": {
+            "cvlr.range": "rule_basic_add_always_inline.rs:10:1",
+            "mangled_name": "CVT_assert",
+            "user_assert": true,
+            "src_segment": "SourceSegment(range=rule_basic_add_always_inline.rs:10:1, content=    cvlr_assert_eq!(faulty_add_result, input_a + input_b);\n)",
+            "sbf_bytecode_address": 8048
+        },
+        "76": {
+            "unreachable_from_coi": true,
+            "comment": "OUT-COI"
+        },
+        "77": {
+            "lowered_assume": true
+        },
+        "78": {
+            "sbf_bytecode_address": 2880
+        },
+        "79": {
+            "sbf_bytecode_address": 2888
+        },
+        "80": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_basic_add_always_inline.rs:29:12]"
+        },
+        "81": {
+            "src_segment": "SourceSegment(range=rule_basic_add_always_inline.rs:29:12, content=basic_add_always_inline_param3 % 10 == 0 {\n)",
+            "sbf_bytecode_address": 2896
+        },
+        "82": {
+            "sbf_debug_edge_annotation": "[Source variable named `res` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r0], Source variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [UnsignedConstant 0, StackValue], Source variable named `basic_add_always_inline_param3` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r3], Source variable named `basic_add_always_inline_param1` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r1], Source variable named `basic_add_always_inline_param2` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r2]]"
+        },
+        "83": {
+            "sbf_bytecode_address": 2944
+        },
+        "84": {
+            "sbf_bytecode_address": 2952
+        },
+        "85": {
+            "sbf_debug_edge_annotation": "[(_fn_7_do_multiple_always_inline (Inlined callee: call site at rule_basic_add_always_inline.rs:22:19, function body in source: rule_basic_add_always_inline.rs:42:1), Source variable named `res_do_multiple_always_inline` (of method do_multiple_always_inline) has no DWARF information (optimized out), Source variable named `i` (of method do_multiple_always_inline) has no DWARF information (optimized out), Source variable named `do_multiple_param1` (of method do_multiple_always_inline) has no DWARF information (optimized out), Source variable named `do_multiple_param2` (of method do_multiple_always_inline) has no DWARF information (optimized out), Source line info: rule_basic_add_always_inline.rs:45:11]"
+        },
+        "86": {
+            "src_segment": "SourceSegment(range=rule_basic_add_always_inline.rs:45:11, content=i < do_multiple_param1 {\n)",
+            "sbf_bytecode_address": 2960
+        },
+        "87": {
+            "sbf_bytecode_address": 2904
+        },
+        "88": {
+            "sbf_bytecode_address": 2912
+        },
+        "89": {
+            "sbf_bytecode_address": 2920
+        },
+        "90": {
+            "mangled_name": "_ZN14debugger_tests7certora4spec28rule_basic_add_always_inline23basic_add_always_inline17hf7b73b5f3509bbdbE",
+            "sbf_bytecode_address": 2928
+        },
+        "91": {
+            "sbf_debug_edge_annotation": "[)_fn_7, Source variable named `res` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r0], Source variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [UnsignedConstant 0, StackValue], Source variable named `basic_add_always_inline_param1` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r1], Source variable named `basic_add_always_inline_param2` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_reg r2]]"
+        },
+        "92": {
+            "sbf_bytecode_address": 3072
+        },
+        "93": {
+            "src_segment": "SourceSegment(range=rule_basic_add_always_inline.rs:20:11, content=i < basic_add_always_inline_param3 {\n)",
+            "sbf_bytecode_address": 3080
+        },
+        "94": {
+            "sbf_debug_edge_annotation": "[Source variable named `i` (of method basic_add_always_inline) stored in DWARF .debug_loc [DW_OP_breg r1 2 (UnitOffset(0)), StackValue]]"
+        },
+        "95": {
+            "sbf_debug_edge_annotation": "[)_fn_7]"
+        },
+        "96": {
+            "sbf_bytecode_address": 2968
+        },
+        "97": {
+            "sbf_bytecode_address": 2976
+        },
+        "98": {
+            "sbf_bytecode_address": 2984
+        },
+        "99": {
+            "src_segment": "SourceSegment(range=rule_basic_add_always_inline.rs:20:11, content=i < basic_add_always_inline_param3 {\n)",
+            "sbf_bytecode_address": 2992
+        },
+        "100": {
+            "sbf_bytecode_address": 3040
+        },
+        "101": {
+            "sbf_bytecode_address": 3048
+        },
+        "102": {
+            "sbf_bytecode_address": 3128
+        },
+        "103": {
+            "sbf_bytecode_address": 3136
+        },
+        "104": {
+            "sbf_bytecode_address": 3144
+        }
+    }
+}

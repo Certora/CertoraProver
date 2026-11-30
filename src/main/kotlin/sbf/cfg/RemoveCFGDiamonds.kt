@@ -159,7 +159,8 @@ private data class Assignment(
  */
 private fun matchAssignAndGoto(cfg: SbfCFG, label: Label, gotoLabel: Label): Assignment? {
     val block = checkNotNull(cfg.getBlocks()[label])
-    val instructions = block.getLocatedInstructions()
+    // the debugger's instructions have no semantics: they must not change what is a diamond
+    val instructions = block.getLocatedInstructions().filter { it.inst !is SbfInstruction.Debug }
 
     // Verify block terminates with goto to gotoLabel
     val termInst = instructions.last().inst
@@ -194,7 +195,7 @@ private fun matchAssignAndGoto(cfg: SbfCFG, label: Label, gotoLabel: Label): Ass
  */
 private fun matchGoto(cfg: SbfCFG, label: Label, gotoLabel: Label): Boolean {
     val block = checkNotNull(cfg.getBlocks()[label])
-    val instructions = block.getInstructions()
+    val instructions = block.getInstructions().filter { it !is SbfInstruction.Debug }
 
     // Skip Assume
     val startIdx = if (instructions[0].isLoweredAssume()) { 1 } else { 0 }
@@ -284,7 +285,7 @@ private fun processDiamondOfThree(
     val falseBlock = checkNotNull(cfg.getMutableBlock(falseL))
 
     // false block can be removed if there is no more instructions between `assignment` and the terminator
-    val isFalseBlockRedundant = (assignment.pos() == falseBlock.getInstructions().size - 2)
+    val isFalseBlockRedundant = onlyDebugAfter(falseBlock, assignment.pos())
 
     // Add select instruction in entry block
     val lhs = assignment.lhs
@@ -313,6 +314,7 @@ private fun eliminateFalseBlock(
     accBlocksToBeRemoved: MutableSet<Label>,
     metadata: MetaData
 ) {
+    moveDebugInstructions(falseBlock, entry)
     // Remove the edge from entry to the false block
     entry.removeSucc(falseBlock)
     accBlocksToBeRemoved.add(falseL)
@@ -396,7 +398,7 @@ private fun processDiamondOfFour(
 
     // Intermediate blocks can be removed if there is no more instructions between `assignment`
     // and the terminator
-    val canRemoveIntermediateBlocks = (assignment.pos() == falseBlock.getInstructions().size - 2)
+    val canRemoveIntermediateBlocks = onlyDebugAfter(falseBlock, assignment.pos())
 
     // Add select instruction in entry
     val lhs = assignment.lhs
@@ -427,6 +429,10 @@ private fun eliminateIntermediateBlocks(
     accBlocksToBeRemoved: MutableSet<Label>,
     metadata: MetaData
 ) {
+    // The two arms are alternative paths from entry to exit, and each carries the debugger's frame pushes and pops
+    // for its own path. Keeping both would replay both on the one remaining path, popping frames twice.
+    moveDebugInstructions(checkNotNull(cfg.getMutableBlock(falseL)), entry)
+
     // Remove edges from entry to intermediate blocks and mark them for removal
     for (label in listOf(trueL, falseL)) {
         val block = checkNotNull(cfg.getMutableBlock(label))
@@ -443,6 +449,17 @@ private fun eliminateIntermediateBlocks(
     // Add edge from entry to exit
     val exitBlock = checkNotNull(cfg.getMutableBlock(exitL))
     entry.addSucc(exitBlock)
+}
+
+/** Are the instructions of [block] strictly between [pos] and its terminator all [SbfInstruction.Debug]? */
+private fun onlyDebugAfter(block: SbfBasicBlock, pos: Int): Boolean {
+    val insts = block.getInstructions()
+    return insts.subList(pos + 1, insts.lastIndex).all { it is SbfInstruction.Debug }
+}
+
+/** Keeps the debugger's instructions of [from], a block about to be removed, at the end of [to]. */
+private fun moveDebugInstructions(from: SbfBasicBlock, to: MutableSbfBasicBlock) {
+    from.getInstructions().filterIsInstance<SbfInstruction.Debug>().forEach(to::insertAtEnd)
 }
 
 private fun MutableSbfBasicBlock.insertAtEnd(inst: SbfInstruction) {

@@ -1,0 +1,229 @@
+{
+    "name": "rule_nested_struct_test",
+    "entry": "1583_253",
+    "exit": "fresh_2141",
+    "blocks": [
+        {
+            "label": "1583_253",
+            "predecessors": [],
+            "successors": [
+                "fresh_2141"
+            ],
+            "instructions": [
+                {
+                    "inst": "(_sp_0 (function body in source: rule_nested_struct.rs:6:1)\nSource line info: core.rs:155:13",
+                    "meta": 0
+                },
+                {
+                    "inst": "r1 = 41630 /*set_global*/ /* 0x3298 */",
+                    "meta": 1
+                },
+                {
+                    "inst": "r2 = 38 /* 0x32a8 */",
+                    "meta": 2
+                },
+                {
+                    "inst": "r3 = 5 /* 0x32b0 */",
+                    "meta": 3
+                },
+                {
+                    "inst": "call CVT_rule_location  /* 0x32b8 */",
+                    "meta": 4
+                },
+                {
+                    "inst": "(_fn_5_nondet<debugger_tests::certora::spec::structs::Foo> (Inlined callee: call site at rule_nested_struct.rs:7:25, function body in source: core.rs:16:1)\n(_fn_6_nondet (Inlined callee: call site at core.rs:17:5, function body in source: structs.rs:30:1)\n(_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:32:18, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 5
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x32c0 */",
+                    "meta": 6
+                },
+                {
+                    "inst": ")_fn_7\n(_fn_7_nondet (Inlined callee: call site at structs.rs:33:18, function body in source: structs.rs:25:1)\n(_fn_8_nondet<u64> (Inlined callee: call site at structs.rs:26:22, function body in source: core.rs:16:1)",
+                    "meta": 7
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x32c8 */",
+                    "meta": 8
+                },
+                {
+                    "inst": "r6 = r0 /* 0x32d0 */",
+                    "meta": 9
+                },
+                {
+                    "inst": ")_fn_8\n)_fn_7\n)_fn_6\n)_fn_5\nSource variable named `struct_a` (of method rule_nested_struct_test) stored in DWARF .debug_loc [DW_OP_piece null 64, DW_OP_reg r6, DW_OP_piece null 64]\n(_fn_6_nondet<debugger_tests::certora::spec::structs::Foo> (Inlined callee: call site at rule_nested_struct.rs:8:25, function body in source: core.rs:16:1)\n(_fn_7_nondet (Inlined callee: call site at core.rs:17:5, function body in source: structs.rs:30:1)\n(_fn_8_nondet<u64> (Inlined callee: call site at structs.rs:32:18, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 10
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x32d8 */",
+                    "meta": 11
+                },
+                {
+                    "inst": "r7 = r0 /* 0x32e0 */",
+                    "meta": 12
+                },
+                {
+                    "inst": ")_fn_8\n(_fn_8_nondet (Inlined callee: call site at structs.rs:33:18, function body in source: structs.rs:25:1)\n(_fn_9_nondet<u64> (Inlined callee: call site at structs.rs:26:22, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 13
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x32e8 */",
+                    "meta": 14
+                },
+                {
+                    "inst": ")_fn_9\n)_fn_8\n)_fn_7\n)_fn_6\nSource variable named `c_` (of method rule_nested_struct_test) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 15
+                },
+                {
+                    "inst": "r1 = 41630 /*set_global*/ /* 0x32f0 */",
+                    "meta": 16
+                },
+                {
+                    "inst": "r2 = 38 /* 0x3300 */",
+                    "meta": 17
+                },
+                {
+                    "inst": "r3 = 9 /* 0x3308 */",
+                    "meta": 18
+                },
+                {
+                    "inst": "Source line info: rule_nested_struct.rs:9:18",
+                    "meta": 19
+                },
+                {
+                    "inst": "r1 = select(r6 == r7, 1, 0) "
+                },
+                {
+                    "inst": "",
+                    "meta": 20
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_nested_struct_test) has no DWARF information (optimized out)\nSource line info: core.rs:40:9",
+                    "meta": 21
+                },
+                {
+                    "inst": "assert(r1 != 0)  /* 0x3330 */",
+                    "meta": 22
+                },
+                {
+                    "inst": "call abort  /*OUT-COI*/",
+                    "meta": 23
+                },
+                {
+                    "inst": "goto fresh_2141 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2140",
+            "predecessors": [],
+            "successors": [
+                "fresh_2141"
+            ],
+            "instructions": [
+                {
+                    "inst": "goto fresh_2141 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2141",
+            "predecessors": [
+                "1583_253",
+                "fresh_2140"
+            ],
+            "successors": [],
+            "instructions": [
+                {
+                    "inst": "exit "
+                }
+            ]
+        }
+    ],
+    "metas": {
+        "0": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_nested_struct.rs:6:1), Source line info: core.rs:155:13]"
+        },
+        "1": {
+            "set_global": "",
+            "sbf_bytecode_address": 12952
+        },
+        "2": {
+            "sbf_bytecode_address": 12968
+        },
+        "3": {
+            "sbf_bytecode_address": 12976
+        },
+        "4": {
+            "mangled_name": "CVT_rule_location",
+            "sbf_bytecode_address": 12984
+        },
+        "5": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<debugger_tests::certora::spec::structs::Foo> (Inlined callee: call site at rule_nested_struct.rs:7:25, function body in source: core.rs:16:1), (_fn_6_nondet (Inlined callee: call site at core.rs:17:5, function body in source: structs.rs:30:1), (_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:32:18, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "6": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 12992
+        },
+        "7": {
+            "sbf_debug_edge_annotation": "[)_fn_7, (_fn_7_nondet (Inlined callee: call site at structs.rs:33:18, function body in source: structs.rs:25:1), (_fn_8_nondet<u64> (Inlined callee: call site at structs.rs:26:22, function body in source: core.rs:16:1)]"
+        },
+        "8": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 13000
+        },
+        "9": {
+            "sbf_bytecode_address": 13008
+        },
+        "10": {
+            "sbf_debug_edge_annotation": "[)_fn_8, )_fn_7, )_fn_6, )_fn_5, Source variable named `struct_a` (of method rule_nested_struct_test) stored in DWARF .debug_loc [DW_OP_piece null 64, DW_OP_reg r6, DW_OP_piece null 64], (_fn_6_nondet<debugger_tests::certora::spec::structs::Foo> (Inlined callee: call site at rule_nested_struct.rs:8:25, function body in source: core.rs:16:1), (_fn_7_nondet (Inlined callee: call site at core.rs:17:5, function body in source: structs.rs:30:1), (_fn_8_nondet<u64> (Inlined callee: call site at structs.rs:32:18, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "11": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 13016
+        },
+        "12": {
+            "sbf_bytecode_address": 13024
+        },
+        "13": {
+            "sbf_debug_edge_annotation": "[)_fn_8, )_fn_7, )_fn_6, Source variable named `struct_b` (of method rule_nested_struct_test) stored in DWARF .debug_loc [DW_OP_reg r7, DW_OP_piece null 64], (_fn_6_nondet<debugger_tests::certora::spec::structs::Foo> (Inlined callee: call site at rule_nested_struct.rs:8:25, function body in source: core.rs:16:1), (_fn_7_nondet (Inlined callee: call site at core.rs:17:5, function body in source: structs.rs:30:1), (_fn_8_nondet (Inlined callee: call site at structs.rs:33:18, function body in source: structs.rs:25:1), (_fn_9_nondet<u64> (Inlined callee: call site at structs.rs:26:22, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "14": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 13032
+        },
+        "15": {
+            "sbf_debug_edge_annotation": "[)_fn_9, )_fn_8, )_fn_7, )_fn_6, Source variable named `c_` (of method rule_nested_struct_test) has no DWARF information (optimized out), Source line info: log.rs:18:9]"
+        },
+        "16": {
+            "set_global": "",
+            "sbf_bytecode_address": 13040
+        },
+        "17": {
+            "sbf_bytecode_address": 13056
+        },
+        "18": {
+            "sbf_bytecode_address": 13064
+        },
+        "19": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_nested_struct.rs:9:18]"
+        },
+        "20": {
+            "sbf_debug_edge_annotation": "[]"
+        },
+        "21": {
+            "sbf_debug_edge_annotation": "[Source variable named `c_` (of method rule_nested_struct_test) has no DWARF information (optimized out), Source line info: core.rs:40:9]"
+        },
+        "22": {
+            "cvlr.range": "rule_nested_struct.rs:9:1",
+            "mangled_name": "CVT_assert",
+            "user_assert": true,
+            "src_segment": "SourceSegment(range=rule_nested_struct.rs:9:1, content=    cvlr_assert!(struct_a.bar.owner == struct_b.key);\n)",
+            "sbf_bytecode_address": 13104
+        },
+        "23": {
+            "unreachable_from_coi": true,
+            "comment": "OUT-COI"
+        }
+    }
+}

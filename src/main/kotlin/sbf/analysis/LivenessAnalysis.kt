@@ -56,6 +56,12 @@ data class LiveState(val registers: LiveRegisters,
 }
 
 
+/**
+ * The registers a [SbfInstruction.Debug] reads (to show variables in the debugger) do not count as uses: the passes
+ * asking whether a value is still needed must decide the same with or without debug info. The price is paid by the
+ * debugger: a value only it reads may be removed or forgotten by the pointer analysis, and it then shows a stale
+ * value or none.
+ */
 class LivenessAnalysis(graph: SbfCFG) :
     SbfCommandDataflowAnalysis<LiveState>(
         graph,
@@ -178,7 +184,12 @@ class LivenessAnalysis(graph: SbfCFG) :
         return genAndKill(inState, gen, killed)
     }
 
-    private fun gen(i: SbfInstruction): Set<Value.Reg> = i.readRegisters
+    private fun gen(i: SbfInstruction): Set<Value.Reg> =
+        if (i is SbfInstruction.Debug) {
+            setOf()
+        } else {
+            i.readRegisters
+        }
     private fun kill(i: SbfInstruction): Set<Value.Reg> = i.writeRegister
 
     /** Map a block to its set of alive registers **before** the block is executed **/

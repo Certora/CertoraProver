@@ -1,0 +1,177 @@
+{
+    "name": "rule_enums",
+    "entry": "1031_210",
+    "exit": "fresh_2071",
+    "blocks": [
+        {
+            "label": "1031_210",
+            "predecessors": [],
+            "successors": [
+                "fresh_2071"
+            ],
+            "instructions": [
+                {
+                    "inst": "(_sp_0 (function body in source: rule_enums.rs:10:1)\nSource line info: core.rs:155:13",
+                    "meta": 0
+                },
+                {
+                    "inst": "r1 = 41268 /*set_global*/ /* 0x2158 */",
+                    "meta": 1
+                },
+                {
+                    "inst": "r2 = 30 /* 0x2168 */",
+                    "meta": 2
+                },
+                {
+                    "inst": "r3 = 9 /* 0x2170 */",
+                    "meta": 3
+                },
+                {
+                    "inst": "call CVT_rule_location  /* 0x2178 */",
+                    "meta": 4
+                },
+                {
+                    "inst": "(_fn_5_nondet<debugger_tests::certora::spec::rule_enums::SomeEnum> (Inlined callee: call site at rule_enums.rs:11:33, function body in source: core.rs:16:1)\n(_fn_6_nondet (Inlined callee: call site at core.rs:17:5, function body in source: rule_enums.rs:16:1)\n(_fn_7_nondet<u8> (Inlined callee: call site at rule_enums.rs:17:15, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 5
+                },
+                {
+                    "inst": "call CVT_nondet_u8  /* 0x2180 */",
+                    "meta": 6
+                },
+                {
+                    "inst": "r6 = r0 /* 0x2188 */",
+                    "meta": 7
+                },
+                {
+                    "inst": ")_fn_7\n)_fn_6\n)_fn_5\nSource variable named `c_` (of method rule_enums) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 8
+                },
+                {
+                    "inst": "r1 = 41268 /*set_global*/ /* 0x2190 */",
+                    "meta": 9
+                },
+                {
+                    "inst": "r2 = 30 /* 0x21a0 */",
+                    "meta": 10
+                },
+                {
+                    "inst": "r3 = 12 /* 0x21a8 */",
+                    "meta": 11
+                },
+                {
+                    "inst": "(_fn_5_nondet<debugger_tests::certora::spec::rule_enums::SomeEnum> (Inlined callee: call site at rule_enums.rs:11:33, function body in source: core.rs:16:1)\n(_fn_6_nondet (Inlined callee: call site at core.rs:17:5, function body in source: rule_enums.rs:16:1)\nSource line info: rule_enums.rs:17:9",
+                    "meta": 12
+                },
+                {
+                    "inst": "r1 = select(r6 == 0, 1, 0) "
+                },
+                {
+                    "inst": ")_fn_6\n)_fn_5",
+                    "meta": 13
+                },
+                {
+                    "inst": "Source variable named `nondet_enum` (of method rule_enums) stored in DWARF .debug_loc [DW_OP_breg r1 0 (UnitOffset(0)), UnsignedConstant 1, And, StackValue]\nSource variable named `c_` (of method rule_enums) has no DWARF information (optimized out)\nSource line info: core.rs:40:9",
+                    "meta": 14
+                },
+                {
+                    "inst": "assert(r1 != 0)  /* 0x21d0 */",
+                    "meta": 15
+                },
+                {
+                    "inst": "call abort  /*OUT-COI*/",
+                    "meta": 16
+                },
+                {
+                    "inst": "goto fresh_2071 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2070",
+            "predecessors": [],
+            "successors": [
+                "fresh_2071"
+            ],
+            "instructions": [
+                {
+                    "inst": "goto fresh_2071 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2071",
+            "predecessors": [
+                "1031_210",
+                "fresh_2070"
+            ],
+            "successors": [],
+            "instructions": [
+                {
+                    "inst": "exit "
+                }
+            ]
+        }
+    ],
+    "metas": {
+        "0": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_enums.rs:10:1), Source line info: core.rs:155:13]"
+        },
+        "1": {
+            "set_global": "",
+            "sbf_bytecode_address": 8536
+        },
+        "2": {
+            "sbf_bytecode_address": 8552
+        },
+        "3": {
+            "sbf_bytecode_address": 8560
+        },
+        "4": {
+            "mangled_name": "CVT_rule_location",
+            "sbf_bytecode_address": 8568
+        },
+        "5": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<debugger_tests::certora::spec::rule_enums::SomeEnum> (Inlined callee: call site at rule_enums.rs:11:33, function body in source: core.rs:16:1), (_fn_6_nondet (Inlined callee: call site at core.rs:17:5, function body in source: rule_enums.rs:16:1), (_fn_7_nondet<u8> (Inlined callee: call site at rule_enums.rs:17:15, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "6": {
+            "mangled_name": "CVT_nondet_u8",
+            "sbf_bytecode_address": 8576
+        },
+        "7": {
+            "sbf_bytecode_address": 8584
+        },
+        "8": {
+            "sbf_debug_edge_annotation": "[)_fn_7, )_fn_6, )_fn_5, Source variable named `c_` (of method rule_enums) has no DWARF information (optimized out), Source line info: log.rs:18:9]"
+        },
+        "9": {
+            "set_global": "",
+            "sbf_bytecode_address": 8592
+        },
+        "10": {
+            "sbf_bytecode_address": 8608
+        },
+        "11": {
+            "sbf_bytecode_address": 8616
+        },
+        "12": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<debugger_tests::certora::spec::rule_enums::SomeEnum> (Inlined callee: call site at rule_enums.rs:11:33, function body in source: core.rs:16:1), (_fn_6_nondet (Inlined callee: call site at core.rs:17:5, function body in source: rule_enums.rs:16:1), Source line info: rule_enums.rs:17:9]"
+        },
+        "13": {
+            "sbf_debug_edge_annotation": "[)_fn_6, )_fn_5]"
+        },
+        "14": {
+            "sbf_debug_edge_annotation": "[Source variable named `nondet_enum` (of method rule_enums) stored in DWARF .debug_loc [DW_OP_breg r1 0 (UnitOffset(0)), UnsignedConstant 1, And, StackValue], Source variable named `c_` (of method rule_enums) has no DWARF information (optimized out), Source line info: core.rs:40:9]"
+        },
+        "15": {
+            "cvlr.range": "rule_enums.rs:12:1",
+            "mangled_name": "CVT_assert",
+            "user_assert": true,
+            "src_segment": "SourceSegment(range=rule_enums.rs:12:1, content=    cvlr_assert!(nondet_enum == SomeEnum::Bar);\n)",
+            "sbf_bytecode_address": 8656
+        },
+        "16": {
+            "unreachable_from_coi": true,
+            "comment": "OUT-COI"
+        }
+    }
+}

@@ -284,6 +284,9 @@ class DebugAdapterProtocolStackMachine(
      */
     private var frames = persistentStackOf<StackFrame>()
 
+    /** Whether [visit] already logged a pop that would have removed the rule's own frame */
+    private var reportedUnbalancedPop = false
+
     /**
      * Number of indentations that preceed the consoleOutput -- this will be equivalent to the number
      * of encountered snippets of type [vc.data.SnippetCmd.CvlrSnippetCmd.ScopeStart] minus the one of type
@@ -525,9 +528,14 @@ class DebugAdapterProtocolStackMachine(
 
         persistFrames = false
         if (debugActionCmd is DebugAdapterPopAction) {
-            check(frames.size > 0) { "The call stack can never be empty - there have been too many pop operations" }
-            frames = frames.pop()
-            persistFrames = debugActionCmd.persist
+            if (frames.size > 1) {
+                frames = frames.pop()
+                persistFrames = debugActionCmd.persist
+            } else if (!reportedUnbalancedPop) {
+                // the bottom frame is the rule's own, which no annotation pushed: more pops than pushes on this path
+                reportedUnbalancedPop = true
+                logger.warn { "Debug adapter: ignoring a pop of the rule's own frame at ${ltacCmd.ptr} (rule ${rule.declarationId})" }
+            }
         } else if (debugActionCmd is DebugAdapterPushAction) {
             checkWarn(debugActionCmd.stackElement.scopeRange != null) { "Got an empty range for the stack element ${debugActionCmd.stackElement}" }
             val newRange = debugActionCmd.stackElement.scopeRange ?: rule.range.nonEmpty()

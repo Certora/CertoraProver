@@ -1,0 +1,243 @@
+{
+    "name": "rule_add_example",
+    "entry": "553_146",
+    "exit": "fresh_2149",
+    "blocks": [
+        {
+            "label": "553_146",
+            "predecessors": [],
+            "successors": [
+                "fresh_2149"
+            ],
+            "instructions": [
+                {
+                    "inst": "(_sp_0 (function body in source: rule_add_example.rs:4:1)\nSource line info: core.rs:155:13",
+                    "meta": 0
+                },
+                {
+                    "inst": "r1 = 40701 /*set_global*/ /* 0x1268 */",
+                    "meta": 1
+                },
+                {
+                    "inst": "r2 = 36 /* 0x1278 */",
+                    "meta": 2
+                },
+                {
+                    "inst": "r3 = 3 /* 0x1280 */",
+                    "meta": 3
+                },
+                {
+                    "inst": "call CVT_rule_location  /* 0x1288 */",
+                    "meta": 4
+                },
+                {
+                    "inst": "(_fn_5_nondet<u64> (Inlined callee: call site at rule_add_example.rs:5:24, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 5
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x1290 */",
+                    "meta": 6
+                },
+                {
+                    "inst": "r6 = r0 /* 0x1298 */",
+                    "meta": 7
+                },
+                {
+                    "inst": ")_fn_5\nSource variable named `input_a` (of method rule_add_example) stored in DWARF .debug_loc [DW_OP_reg r6]\n(_fn_6_nondet<u64> (Inlined callee: call site at rule_add_example.rs:6:24, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 8
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x12a0 */",
+                    "meta": 9
+                },
+                {
+                    "inst": "r7 = r0 /* 0x12a8 */",
+                    "meta": 10
+                },
+                {
+                    "inst": ")_fn_6\nSource variable named `input_b` (of method rule_add_example) stored in DWARF .debug_loc [DW_OP_reg r7]\nSource line info: rule_add_example.rs:7:8",
+                    "meta": 11
+                },
+                {
+                    "inst": "assume(r6 != 0) ",
+                    "meta": 12
+                },
+                {
+                    "inst": "",
+                    "meta": 13
+                },
+                {
+                    "inst": "assume(r7 != 0) ",
+                    "meta": 12
+                },
+                {
+                    "inst": "Source variable named `input_b` (of method rule_add_example) stored in DWARF .debug_loc [DW_OP_reg r7]\nSource variable named `c_` (of method rule_add_example) has no DWARF information (optimized out)\nSource variable named `input_a` (of method rule_add_example) stored in DWARF .debug_loc [DW_OP_reg r6]\nSource line info: log.rs:18:9",
+                    "meta": 14
+                },
+                {
+                    "inst": "r1 = 40701 /*set_global*/ /* 0x12d8 */",
+                    "meta": 15
+                },
+                {
+                    "inst": "r2 = 36 /* 0x12e8 */",
+                    "meta": 16
+                },
+                {
+                    "inst": "r3 = 9 /* 0x12f0 */",
+                    "meta": 17
+                },
+                {
+                    "inst": "Source line info: rule_add_example.rs:8:17",
+                    "meta": 18
+                },
+                {
+                    "inst": "r7 = r7 +  r6 /* 0x1300 */",
+                    "meta": 19
+                },
+                {
+                    "inst": "Source variable named `z` (of method rule_add_example) stored in DWARF .debug_loc [DW_OP_reg r7]",
+                    "meta": 20
+                },
+                {
+                    "inst": "Source line info: rule_add_example.rs:9:22",
+                    "meta": 21
+                },
+                {
+                    "inst": "r1 = select(r7 != 10, 1, 0) "
+                },
+                {
+                    "inst": "",
+                    "meta": 13
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_add_example) has no DWARF information (optimized out)\nSource line info: core.rs:40:9",
+                    "meta": 22
+                },
+                {
+                    "inst": "assert(r1 != 0)  /* 0x1320 */",
+                    "meta": 23
+                },
+                {
+                    "inst": "call abort  /*OUT-COI*/",
+                    "meta": 24
+                },
+                {
+                    "inst": "goto fresh_2149 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2148",
+            "predecessors": [],
+            "successors": [
+                "fresh_2149"
+            ],
+            "instructions": [
+                {
+                    "inst": "goto fresh_2149 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2149",
+            "predecessors": [
+                "553_146",
+                "fresh_2148"
+            ],
+            "successors": [],
+            "instructions": [
+                {
+                    "inst": "exit "
+                }
+            ]
+        }
+    ],
+    "metas": {
+        "0": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_add_example.rs:4:1), Source line info: core.rs:155:13]"
+        },
+        "1": {
+            "set_global": "",
+            "sbf_bytecode_address": 4712
+        },
+        "2": {
+            "sbf_bytecode_address": 4728
+        },
+        "3": {
+            "sbf_bytecode_address": 4736
+        },
+        "4": {
+            "mangled_name": "CVT_rule_location",
+            "sbf_bytecode_address": 4744
+        },
+        "5": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<u64> (Inlined callee: call site at rule_add_example.rs:5:24, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "6": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 4752
+        },
+        "7": {
+            "sbf_bytecode_address": 4760
+        },
+        "8": {
+            "sbf_debug_edge_annotation": "[)_fn_5, Source variable named `input_a` (of method rule_add_example) stored in DWARF .debug_loc [DW_OP_reg r6], (_fn_6_nondet<u64> (Inlined callee: call site at rule_add_example.rs:6:24, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "9": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 4768
+        },
+        "10": {
+            "sbf_bytecode_address": 4776
+        },
+        "11": {
+            "sbf_debug_edge_annotation": "[)_fn_6, Source variable named `input_b` (of method rule_add_example) stored in DWARF .debug_loc [DW_OP_reg r7], Source line info: rule_add_example.rs:7:8]"
+        },
+        "12": {
+            "lowered_assume": true
+        },
+        "13": {
+            "sbf_debug_edge_annotation": "[]"
+        },
+        "14": {
+            "sbf_debug_edge_annotation": "[Source variable named `input_b` (of method rule_add_example) stored in DWARF .debug_loc [DW_OP_reg r7], Source variable named `c_` (of method rule_add_example) has no DWARF information (optimized out), Source variable named `input_a` (of method rule_add_example) stored in DWARF .debug_loc [DW_OP_reg r6], Source line info: log.rs:18:9]"
+        },
+        "15": {
+            "set_global": "",
+            "sbf_bytecode_address": 4824
+        },
+        "16": {
+            "sbf_bytecode_address": 4840
+        },
+        "17": {
+            "sbf_bytecode_address": 4848
+        },
+        "18": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_add_example.rs:8:17]"
+        },
+        "19": {
+            "src_segment": "SourceSegment(range=rule_add_example.rs:8:17, content=input_a + input_b;\n)",
+            "sbf_bytecode_address": 4864
+        },
+        "20": {
+            "sbf_debug_edge_annotation": "[Source variable named `z` (of method rule_add_example) stored in DWARF .debug_loc [DW_OP_reg r7]]"
+        },
+        "21": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_add_example.rs:9:22]"
+        },
+        "22": {
+            "sbf_debug_edge_annotation": "[Source variable named `c_` (of method rule_add_example) has no DWARF information (optimized out), Source line info: core.rs:40:9]"
+        },
+        "23": {
+            "cvlr.range": "rule_add_example.rs:9:1",
+            "mangled_name": "CVT_assert",
+            "user_assert": true,
+            "src_segment": "SourceSegment(range=rule_add_example.rs:9:1, content=        cvlr_assert!(z != 10);\n)",
+            "sbf_bytecode_address": 4896
+        },
+        "24": {
+            "unreachable_from_coi": true,
+            "comment": "OUT-COI"
+        }
+    }
+}

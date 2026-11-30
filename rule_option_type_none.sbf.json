@@ -1,0 +1,262 @@
+{
+    "name": "rule_option_type_none",
+    "entry": "1700_275",
+    "exit": "fresh_2123",
+    "blocks": [
+        {
+            "label": "1700_275",
+            "predecessors": [],
+            "successors": [
+                "fresh_1172",
+                "fresh_1173"
+            ],
+            "instructions": [
+                {
+                    "inst": "(_sp_0 (function body in source: rule_option_type.rs:4:1)\nSource line info: core.rs:155:13",
+                    "meta": 0
+                },
+                {
+                    "inst": "r1 = 41749 /*set_global*/ /* 0x3640 */",
+                    "meta": 1
+                },
+                {
+                    "inst": "r2 = 36 /* 0x3650 */",
+                    "meta": 2
+                },
+                {
+                    "inst": "r3 = 3 /* 0x3658 */",
+                    "meta": 3
+                },
+                {
+                    "inst": "call CVT_rule_location  /* 0x3660 */",
+                    "meta": 4
+                },
+                {
+                    "inst": "(_fn_5_nondet<core::option::Option<u64>> (Inlined callee: call site at rule_option_type.rs:5:42, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 5
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x3668 */",
+                    "meta": 6
+                },
+                {
+                    "inst": "r6 = r0 /* 0x3670 */",
+                    "meta": 7
+                },
+                {
+                    "inst": "Source line info: option.rs:6:12",
+                    "meta": 8
+                },
+                {
+                    "inst": "if (r6 == 0) then goto fresh_1172 else goto fresh_1173 /* 0x3678 */",
+                    "meta": 9
+                }
+            ]
+        },
+        {
+            "label": "1709_276",
+            "predecessors": [
+                "fresh_1172",
+                "fresh_1173"
+            ],
+            "successors": [
+                "fresh_2123"
+            ],
+            "instructions": [
+                {
+                    "inst": "r1 = 41749 /*set_global*/ /* 0x3688 */",
+                    "meta": 10
+                },
+                {
+                    "inst": "r2 = 36 /* 0x3698 */",
+                    "meta": 11
+                },
+                {
+                    "inst": "r3 = 6 /* 0x36a0 */",
+                    "meta": 12
+                },
+                {
+                    "inst": "(_fn_5_nondet<core::option::Option<u64>> (Inlined callee: call site at rule_option_type.rs:5:42, function body in source: core.rs:16:1)\nSource line info: scalars.rs:81:29",
+                    "meta": 13
+                },
+                {
+                    "inst": "r1 = select(r6 == 0, 1, 0) "
+                },
+                {
+                    "inst": ")_fn_5",
+                    "meta": 14
+                },
+                {
+                    "inst": "Source variable named `option_type_input` (of method rule_option_type_none) has no DWARF information (optimized out)\nSource variable named `c_` (of method rule_option_type_none) has no DWARF information (optimized out)\nSource line info: core.rs:40:9",
+                    "meta": 15
+                },
+                {
+                    "inst": "assert(r1 != 0)  /* 0x36c8 */",
+                    "meta": 16
+                },
+                {
+                    "inst": "call abort  /*OUT-COI*/",
+                    "meta": 17
+                },
+                {
+                    "inst": "goto fresh_2123 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1172",
+            "predecessors": [
+                "1700_275"
+            ],
+            "successors": [
+                "1709_276"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r6 == 0) ",
+                    "meta": 18
+                },
+                {
+                    "inst": ")_fn_5\nSource variable named `option_type_input` (of method rule_option_type_none) has no DWARF information (optimized out)\nSource variable named `c_` (of method rule_option_type_none) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 19
+                },
+                {
+                    "inst": "goto 1709_276 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1173",
+            "predecessors": [
+                "1700_275"
+            ],
+            "successors": [
+                "1709_276"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r6 != 0) ",
+                    "meta": 18
+                },
+                {
+                    "inst": "Source line info: scalars.rs:59:22",
+                    "meta": 20
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x3680 */",
+                    "meta": 21
+                },
+                {
+                    "inst": ")_fn_5\nSource variable named `option_type_input` (of method rule_option_type_none) has no DWARF information (optimized out)\nSource variable named `c_` (of method rule_option_type_none) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 19
+                },
+                {
+                    "inst": "goto 1709_276 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2122",
+            "predecessors": [],
+            "successors": [
+                "fresh_2123"
+            ],
+            "instructions": [
+                {
+                    "inst": "goto fresh_2123 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2123",
+            "predecessors": [
+                "1709_276",
+                "fresh_2122"
+            ],
+            "successors": [],
+            "instructions": [
+                {
+                    "inst": "exit "
+                }
+            ]
+        }
+    ],
+    "metas": {
+        "0": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_option_type.rs:4:1), Source line info: core.rs:155:13]"
+        },
+        "1": {
+            "set_global": "",
+            "sbf_bytecode_address": 13888
+        },
+        "2": {
+            "sbf_bytecode_address": 13904
+        },
+        "3": {
+            "sbf_bytecode_address": 13912
+        },
+        "4": {
+            "mangled_name": "CVT_rule_location",
+            "sbf_bytecode_address": 13920
+        },
+        "5": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<core::option::Option<u64>> (Inlined callee: call site at rule_option_type.rs:5:42, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "6": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 13928
+        },
+        "7": {
+            "sbf_bytecode_address": 13936
+        },
+        "8": {
+            "sbf_debug_edge_annotation": "[Source line info: option.rs:6:12]"
+        },
+        "9": {
+            "sbf_bytecode_address": 13944
+        },
+        "10": {
+            "set_global": "",
+            "sbf_bytecode_address": 13960
+        },
+        "11": {
+            "sbf_bytecode_address": 13976
+        },
+        "12": {
+            "sbf_bytecode_address": 13984
+        },
+        "13": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<core::option::Option<u64>> (Inlined callee: call site at rule_option_type.rs:5:42, function body in source: core.rs:16:1), Source line info: scalars.rs:81:29]"
+        },
+        "14": {
+            "sbf_debug_edge_annotation": "[)_fn_5]"
+        },
+        "15": {
+            "sbf_debug_edge_annotation": "[Source variable named `option_type_input` (of method rule_option_type_none) has no DWARF information (optimized out), Source variable named `c_` (of method rule_option_type_none) has no DWARF information (optimized out), Source line info: core.rs:40:9]"
+        },
+        "16": {
+            "cvlr.range": "rule_option_type.rs:6:1",
+            "mangled_name": "CVT_assert",
+            "user_assert": true,
+            "src_segment": "SourceSegment(range=rule_option_type.rs:6:1, content=    cvlr_assert!(option_type_input.is_none());\n)",
+            "sbf_bytecode_address": 14024
+        },
+        "17": {
+            "unreachable_from_coi": true,
+            "comment": "OUT-COI"
+        },
+        "18": {
+            "lowered_assume": true
+        },
+        "19": {
+            "sbf_debug_edge_annotation": "[)_fn_5, Source variable named `option_type_input` (of method rule_option_type_none) has no DWARF information (optimized out), Source variable named `c_` (of method rule_option_type_none) has no DWARF information (optimized out), Source line info: log.rs:18:9]"
+        },
+        "20": {
+            "sbf_debug_edge_annotation": "[Source line info: scalars.rs:59:22]"
+        },
+        "21": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 13952
+        }
+    }
+}

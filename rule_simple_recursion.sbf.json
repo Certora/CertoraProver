@@ -1,0 +1,612 @@
+{
+    "name": "rule_simple_recursion",
+    "entry": "1871_292",
+    "exit": "fresh_1717",
+    "blocks": [
+        {
+            "label": "1871_292",
+            "predecessors": [],
+            "successors": [
+                "533_1706"
+            ],
+            "instructions": [
+                {
+                    "inst": "(_sp_0 (function body in source: rule_simple_recursion.rs:4:1)\nSource line info: core.rs:155:13",
+                    "meta": 0
+                },
+                {
+                    "inst": "r1 = 41883 /*set_global*/ /* 0x3b98 */",
+                    "meta": 1
+                },
+                {
+                    "inst": "r2 = 41 /* 0x3ba8 */",
+                    "meta": 2
+                },
+                {
+                    "inst": "r3 = 3 /* 0x3bb0 */",
+                    "meta": 3
+                },
+                {
+                    "inst": "call CVT_rule_location  /* 0x3bb8 */",
+                    "meta": 4
+                },
+                {
+                    "inst": "(_fn_5_nondet<u64> (Inlined callee: call site at rule_simple_recursion.rs:5:24, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 5
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x3bc0 */",
+                    "meta": 6
+                },
+                {
+                    "inst": "r8 = r0 /* 0x3bc8 */",
+                    "meta": 7
+                },
+                {
+                    "inst": ")_fn_5\nSource variable named `input_a` (of method rule_simple_recursion) stored in DWARF .debug_loc [DW_OP_reg r8]\n(_fn_6_nondet<u64> (Inlined callee: call site at rule_simple_recursion.rs:6:24, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 8
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x3bd0 */",
+                    "meta": 9
+                },
+                {
+                    "inst": "r6 = r0 /* 0x3bd8 */",
+                    "meta": 10
+                },
+                {
+                    "inst": ")_fn_6\nSource variable named `input_b` (of method rule_simple_recursion) stored in DWARF .debug_loc [DW_OP_reg r6]\nSource line info: rule_simple_recursion.rs:7:29",
+                    "meta": 11
+                },
+                {
+                    "inst": "r1 = r8 /* 0x3be0 */",
+                    "meta": 12
+                },
+                {
+                    "inst": "r2 = r6 /* 0x3be8 */",
+                    "meta": 13
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0x3bf0 */ /*call_id=1*/ /*inlined_function_name=debugger_tests::certora::spec::rule_simple_recursion::basic_add_recursion*/ /*inlined_function_size=33*/",
+                    "meta": 14
+                },
+                {
+                    "inst": "r10 = r10 +  4096"
+                },
+                {
+                    "inst": "(_sp_0 (function body in source: rule_simple_recursion.rs:11:1)\nSource variable named `basic_add_recursion_param1` (of method basic_add_recursion) stored in DWARF .debug_loc [DW_OP_reg r3]",
+                    "meta": 15
+                },
+                {
+                    "inst": "r0 = r2 /* 0x11b8 */",
+                    "meta": 16
+                },
+                {
+                    "inst": "r2 = 0 /* 0x11c0 */",
+                    "meta": 17
+                },
+                {
+                    "inst": "",
+                    "meta": 18
+                },
+                {
+                    "inst": "goto 533_1706 "
+                }
+            ]
+        },
+        {
+            "label": "533_1706",
+            "predecessors": [
+                "1871_292",
+                "fresh_1711"
+            ],
+            "successors": [
+                "fresh_1708",
+                "fresh_1709"
+            ],
+            "instructions": [
+                {
+                    "inst": "r3 = r1 /* 0x11c8 */",
+                    "meta": 19
+                },
+                {
+                    "inst": "Source variable named `basic_add_recursion_param2` (of method basic_add_recursion) stored in DWARF .debug_loc [DW_OP_reg r0]\nSource variable named `i` (of method basic_add_recursion) stored in DWARF .debug_loc [UnsignedConstant 0, StackValue]\nSource variable named `res_basic_add_recursion` (of method basic_add_recursion) stored in DWARF .debug_loc [DW_OP_breg r0 0 (UnitOffset(0)), DW_OP_breg r3 0 (UnitOffset(0)), Plus, StackValue]\nSource line info: rule_simple_recursion.rs:14:11",
+                    "meta": 20
+                },
+                {
+                    "inst": "if (r0 == 0) then goto fresh_1708 else goto fresh_1709 /* 0x11d0 */",
+                    "meta": 21
+                }
+            ]
+        },
+        {
+            "label": "542_1707",
+            "predecessors": [
+                "fresh_1708",
+                "fresh_1710"
+            ],
+            "successors": [
+                "fresh_1717"
+            ],
+            "instructions": [
+                {
+                    "inst": "r0 = r0 +  r3 /* 0x1210 */",
+                    "meta": 22
+                },
+                {
+                    "inst": "r0 = r0 +  r2 /* 0x1218 */",
+                    "meta": 23
+                },
+                {
+                    "inst": "",
+                    "meta": 18
+                },
+                {
+                    "inst": ")_fn_0",
+                    "meta": 24
+                },
+                {
+                    "inst": "r10 = r10 -  4096"
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0x3bf0 */ /*call_id=1*/ /*inlined_function_name=debugger_tests::certora::spec::rule_simple_recursion::basic_add_recursion*/ /*inlined_function_size=33*/",
+                    "meta": 14
+                },
+                {
+                    "inst": "r7 = r0 /* 0x3bf8 */",
+                    "meta": 25
+                },
+                {
+                    "inst": "Source variable named `faulty_add_result` (of method rule_simple_recursion) stored in DWARF .debug_loc [DW_OP_reg r7]\nSource line info: core.rs:78:13",
+                    "meta": 26
+                },
+                {
+                    "inst": "r1 = 40918 /*set_global*/ /* 0x3c00 */",
+                    "meta": 27
+                },
+                {
+                    "inst": "r2 = 45 /* 0x3c10 */",
+                    "meta": 28
+                },
+                {
+                    "inst": "call CVT_calltrace_print_tag  /* 0x3c18 */",
+                    "meta": 29
+                },
+                {
+                    "inst": "Source line info: core.rs:92:13",
+                    "meta": 30
+                },
+                {
+                    "inst": "r1 = 40828 /*set_global*/ /* 0x3c20 */",
+                    "meta": 31
+                },
+                {
+                    "inst": "r2 = 17 /* 0x3c30 */",
+                    "meta": 32
+                },
+                {
+                    "inst": "r3 = r7 /* 0x3c38 */",
+                    "meta": 33
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x3c40 */",
+                    "meta": 34
+                },
+                {
+                    "inst": "Source line info: rule_simple_recursion.rs:8:40",
+                    "meta": 35
+                },
+                {
+                    "inst": "r6 = r6 +  r8 /* 0x3c48 */",
+                    "meta": 36
+                },
+                {
+                    "inst": "Source line info: core.rs:92:13",
+                    "meta": 30
+                },
+                {
+                    "inst": "r1 = 40963 /*set_global*/ /* 0x3c50 */",
+                    "meta": 37
+                },
+                {
+                    "inst": "r2 = 17 /* 0x3c60 */",
+                    "meta": 38
+                },
+                {
+                    "inst": "r3 = r6 /* 0x3c68 */",
+                    "meta": 39
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x3c70 */",
+                    "meta": 40
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_simple_recursion) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 41
+                },
+                {
+                    "inst": "r1 = 41883 /*set_global*/ /* 0x3c78 */",
+                    "meta": 42
+                },
+                {
+                    "inst": "r2 = 41 /* 0x3c88 */",
+                    "meta": 43
+                },
+                {
+                    "inst": "r3 = 8 /* 0x3c90 */",
+                    "meta": 44
+                },
+                {
+                    "inst": "Source line info: rule_simple_recursion.rs:8:5",
+                    "meta": 45
+                },
+                {
+                    "inst": "r1 = select(r7 == r6, 1, 0) "
+                },
+                {
+                    "inst": "",
+                    "meta": 18
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_simple_recursion) has no DWARF information (optimized out)\nSource line info: core.rs:40:9",
+                    "meta": 46
+                },
+                {
+                    "inst": "assert(r1 != 0)  /* 0x3cb8 */",
+                    "meta": 47
+                },
+                {
+                    "inst": "call abort  /*OUT-COI*/",
+                    "meta": 48
+                },
+                {
+                    "inst": "goto fresh_1717 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1708",
+            "predecessors": [
+                "533_1706"
+            ],
+            "successors": [
+                "542_1707"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r0 == 0) ",
+                    "meta": 49
+                },
+                {
+                    "inst": "Source variable named `basic_add_recursion_param2` (of method basic_add_recursion) stored in DWARF .debug_loc [DW_OP_reg r0]\nSource line info: rule_simple_recursion.rs:23:2",
+                    "meta": 50
+                },
+                {
+                    "inst": "goto 542_1707 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1709",
+            "predecessors": [
+                "533_1706"
+            ],
+            "successors": [
+                "fresh_1710",
+                "fresh_1711"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r0 != 0) ",
+                    "meta": 49
+                },
+                {
+                    "inst": "",
+                    "meta": 18
+                },
+                {
+                    "inst": "r1 = r3 /* 0x11d8 */",
+                    "meta": 51
+                },
+                {
+                    "inst": "r1 = r1 %  10 /* 0x11e0 */",
+                    "meta": 52
+                },
+                {
+                    "inst": "Source line info: rule_simple_recursion.rs:14:11",
+                    "meta": 53
+                },
+                {
+                    "inst": "if (r1 != 0) then goto fresh_1710 else goto fresh_1711 /* 0x11e8 */",
+                    "meta": 54
+                }
+            ]
+        },
+        {
+            "label": "fresh_1710",
+            "predecessors": [
+                "fresh_1709"
+            ],
+            "successors": [
+                "542_1707"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r1 != 0) ",
+                    "meta": 49
+                },
+                {
+                    "inst": "Source variable named `basic_add_recursion_param2` (of method basic_add_recursion) stored in DWARF .debug_loc [DW_OP_reg r0]\nSource line info: rule_simple_recursion.rs:23:2",
+                    "meta": 50
+                },
+                {
+                    "inst": "goto 542_1707 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1711",
+            "predecessors": [
+                "fresh_1709"
+            ],
+            "successors": [
+                "533_1706"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r1 == 0) ",
+                    "meta": 49
+                },
+                {
+                    "inst": "",
+                    "meta": 18
+                },
+                {
+                    "inst": "r2 = r2 +  10 /* 0x11f0 */",
+                    "meta": 55
+                },
+                {
+                    "inst": "r1 = r0 /* 0x11f8 */",
+                    "meta": 56
+                },
+                {
+                    "inst": "r0 = r3 /* 0x1200 */",
+                    "meta": 57
+                },
+                {
+                    "inst": "",
+                    "meta": 18
+                },
+                {
+                    "inst": "goto 533_1706 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1716",
+            "predecessors": [],
+            "successors": [
+                "fresh_1717"
+            ],
+            "instructions": [
+                {
+                    "inst": "goto fresh_1717 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1717",
+            "predecessors": [
+                "542_1707",
+                "fresh_1716"
+            ],
+            "successors": [],
+            "instructions": [
+                {
+                    "inst": "exit "
+                }
+            ]
+        }
+    ],
+    "metas": {
+        "0": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_simple_recursion.rs:4:1), Source line info: core.rs:155:13]"
+        },
+        "1": {
+            "set_global": "",
+            "sbf_bytecode_address": 15256
+        },
+        "2": {
+            "sbf_bytecode_address": 15272
+        },
+        "3": {
+            "sbf_bytecode_address": 15280
+        },
+        "4": {
+            "mangled_name": "CVT_rule_location",
+            "sbf_bytecode_address": 15288
+        },
+        "5": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<u64> (Inlined callee: call site at rule_simple_recursion.rs:5:24, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "6": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 15296
+        },
+        "7": {
+            "sbf_bytecode_address": 15304
+        },
+        "8": {
+            "sbf_debug_edge_annotation": "[)_fn_5, Source variable named `input_a` (of method rule_simple_recursion) stored in DWARF .debug_loc [DW_OP_reg r8], (_fn_6_nondet<u64> (Inlined callee: call site at rule_simple_recursion.rs:6:24, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "9": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 15312
+        },
+        "10": {
+            "sbf_bytecode_address": 15320
+        },
+        "11": {
+            "sbf_debug_edge_annotation": "[)_fn_6, Source variable named `input_b` (of method rule_simple_recursion) stored in DWARF .debug_loc [DW_OP_reg r6], Source line info: rule_simple_recursion.rs:7:29]"
+        },
+        "12": {
+            "src_segment": "SourceSegment(range=rule_simple_recursion.rs:7:29, content=basic_add_recursion(input_a, input_b);\n)",
+            "sbf_bytecode_address": 15328
+        },
+        "13": {
+            "sbf_bytecode_address": 15336
+        },
+        "14": {
+            "mangled_name": "_ZN14debugger_tests7certora4spec21rule_simple_recursion19basic_add_recursion17h53566d5a89acea9dE",
+            "sbf_bytecode_address": 15344,
+            "call_id": 1,
+            "inlined_function_name": "debugger_tests::certora::spec::rule_simple_recursion::basic_add_recursion",
+            "inlined_function_size": 33
+        },
+        "15": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_simple_recursion.rs:11:1), Source variable named `basic_add_recursion_param1` (of method basic_add_recursion) stored in DWARF .debug_loc [DW_OP_reg r3]]"
+        },
+        "16": {
+            "sbf_bytecode_address": 4536
+        },
+        "17": {
+            "sbf_bytecode_address": 4544
+        },
+        "18": {
+            "sbf_debug_edge_annotation": "[]"
+        },
+        "19": {
+            "sbf_bytecode_address": 4552
+        },
+        "20": {
+            "sbf_debug_edge_annotation": "[Source variable named `basic_add_recursion_param2` (of method basic_add_recursion) stored in DWARF .debug_loc [DW_OP_reg r0], Source variable named `i` (of method basic_add_recursion) stored in DWARF .debug_loc [UnsignedConstant 0, StackValue], Source variable named `res_basic_add_recursion` (of method basic_add_recursion) stored in DWARF .debug_loc [DW_OP_breg r0 0 (UnitOffset(0)), DW_OP_breg r3 0 (UnitOffset(0)), Plus, StackValue], Source line info: rule_simple_recursion.rs:14:11]"
+        },
+        "21": {
+            "src_segment": "SourceSegment(range=rule_simple_recursion.rs:14:11, content=i < basic_add_recursion_param2 {\n)",
+            "sbf_bytecode_address": 4560
+        },
+        "22": {
+            "src_segment": "SourceSegment(range=rule_simple_recursion.rs:23:2, content=\n)",
+            "sbf_bytecode_address": 4624
+        },
+        "23": {
+            "sbf_bytecode_address": 4632
+        },
+        "24": {
+            "sbf_debug_edge_annotation": "[)_fn_0]"
+        },
+        "25": {
+            "sbf_bytecode_address": 15352
+        },
+        "26": {
+            "sbf_debug_edge_annotation": "[Source variable named `faulty_add_result` (of method rule_simple_recursion) stored in DWARF .debug_loc [DW_OP_reg r7], Source line info: core.rs:78:13]"
+        },
+        "27": {
+            "set_global": "",
+            "sbf_bytecode_address": 15360
+        },
+        "28": {
+            "sbf_bytecode_address": 15376
+        },
+        "29": {
+            "mangled_name": "CVT_calltrace_print_tag",
+            "sbf_bytecode_address": 15384
+        },
+        "30": {
+            "sbf_debug_edge_annotation": "[Source line info: core.rs:92:13]"
+        },
+        "31": {
+            "set_global": "",
+            "sbf_bytecode_address": 15392
+        },
+        "32": {
+            "sbf_bytecode_address": 15408
+        },
+        "33": {
+            "sbf_bytecode_address": 15416
+        },
+        "34": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 15424
+        },
+        "35": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_simple_recursion.rs:8:40]"
+        },
+        "36": {
+            "src_segment": "SourceSegment(range=rule_simple_recursion.rs:8:40, content=input_a + input_b);\n)",
+            "sbf_bytecode_address": 15432
+        },
+        "37": {
+            "set_global": "",
+            "sbf_bytecode_address": 15440
+        },
+        "38": {
+            "sbf_bytecode_address": 15456
+        },
+        "39": {
+            "sbf_bytecode_address": 15464
+        },
+        "40": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 15472
+        },
+        "41": {
+            "sbf_debug_edge_annotation": "[Source variable named `c_` (of method rule_simple_recursion) has no DWARF information (optimized out), Source line info: log.rs:18:9]"
+        },
+        "42": {
+            "set_global": "",
+            "sbf_bytecode_address": 15480
+        },
+        "43": {
+            "sbf_bytecode_address": 15496
+        },
+        "44": {
+            "sbf_bytecode_address": 15504
+        },
+        "45": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_simple_recursion.rs:8:5]"
+        },
+        "46": {
+            "sbf_debug_edge_annotation": "[Source variable named `c_` (of method rule_simple_recursion) has no DWARF information (optimized out), Source line info: core.rs:40:9]"
+        },
+        "47": {
+            "cvlr.range": "rule_simple_recursion.rs:8:1",
+            "mangled_name": "CVT_assert",
+            "user_assert": true,
+            "src_segment": "SourceSegment(range=rule_simple_recursion.rs:8:1, content=    cvlr_assert_eq!(faulty_add_result, input_a + input_b);\n)",
+            "sbf_bytecode_address": 15544
+        },
+        "48": {
+            "unreachable_from_coi": true,
+            "comment": "OUT-COI"
+        },
+        "49": {
+            "lowered_assume": true
+        },
+        "50": {
+            "sbf_debug_edge_annotation": "[Source variable named `basic_add_recursion_param2` (of method basic_add_recursion) stored in DWARF .debug_loc [DW_OP_reg r0], Source line info: rule_simple_recursion.rs:23:2]"
+        },
+        "51": {
+            "sbf_bytecode_address": 4568
+        },
+        "52": {
+            "sbf_bytecode_address": 4576
+        },
+        "53": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_simple_recursion.rs:14:11]"
+        },
+        "54": {
+            "src_segment": "SourceSegment(range=rule_simple_recursion.rs:14:11, content=i < basic_add_recursion_param2 {\n)",
+            "sbf_bytecode_address": 4584
+        },
+        "55": {
+            "sbf_bytecode_address": 4592
+        },
+        "56": {
+            "sbf_bytecode_address": 4600
+        },
+        "57": {
+            "sbf_bytecode_address": 4608
+        }
+    }
+}

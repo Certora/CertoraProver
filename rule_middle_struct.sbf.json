@@ -1,0 +1,420 @@
+{
+    "name": "rule_middle_struct",
+    "entry": "1403_237",
+    "exit": "fresh_1806",
+    "blocks": [
+        {
+            "label": "1403_237",
+            "predecessors": [],
+            "successors": [
+                "fresh_1806"
+            ],
+            "instructions": [
+                {
+                    "inst": "(_sp_0 (function body in source: rule_middle_struct.rs:5:1)\nSource line info: core.rs:155:13",
+                    "meta": 0
+                },
+                {
+                    "inst": "r1 = 41505 /*set_global*/ /* 0x2cf8 */",
+                    "meta": 1
+                },
+                {
+                    "inst": "r2 = 38 /* 0x2d08 */",
+                    "meta": 2
+                },
+                {
+                    "inst": "r3 = 4 /* 0x2d10 */",
+                    "meta": 3
+                },
+                {
+                    "inst": "call CVT_rule_location  /* 0x2d18 */",
+                    "meta": 4
+                },
+                {
+                    "inst": "(_fn_5_nondet<debugger_tests::certora::spec::structs::MiddleStruct> (Inlined callee: call site at rule_middle_struct.rs:6:33, function body in source: core.rs:16:1)\n(_fn_6_nondet (Inlined callee: call site at core.rs:17:5, function body in source: structs.rs:54:1)\n(_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:56:43, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 5
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x2d20 */",
+                    "meta": 6
+                },
+                {
+                    "inst": "r7 = r0 /* 0x2d28 */",
+                    "meta": 7
+                },
+                {
+                    "inst": "",
+                    "meta": 8
+                },
+                {
+                    "inst": "r1 = r10 /* 0x2d30 */",
+                    "meta": 9
+                },
+                {
+                    "inst": ")_fn_7\n)_fn_6\n)_fn_5",
+                    "meta": 10
+                },
+                {
+                    "inst": "r1 = r1 +  -24 /* 0x2d38 */",
+                    "meta": 11
+                },
+                {
+                    "inst": "Source line info: rule_middle_struct.rs:7:33",
+                    "meta": 12
+                },
+                {
+                    "inst": "r2 = 9 /* 0x2d40 */",
+                    "meta": 13
+                },
+                {
+                    "inst": "r3 = 7 /* 0x2d48 */",
+                    "meta": 14
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0x2d50 */ /*call_id=12*/ /*inlined_function_name=debugger_tests::certora::spec::rule_middle_struct::derive_middle_struct*/ /*inlined_function_size=14*/",
+                    "meta": 15
+                },
+                {
+                    "inst": "r10 = r10 +  4096"
+                },
+                {
+                    "inst": "(_sp_0 (function body in source: rule_middle_struct.rs:15:1)\nSource variable named `parameter_variable` (of method derive_middle_struct) has no DWARF information (optimized out)",
+                    "meta": 16
+                },
+                {
+                    "inst": "r6 = r3 /* 0xe88 */",
+                    "meta": 17
+                },
+                {
+                    "inst": "r7 = r2 /* 0xe90 */",
+                    "meta": 18
+                },
+                {
+                    "inst": "r8 = r1 /* 0xe98 */",
+                    "meta": 19
+                },
+                {
+                    "inst": "(_fn_5_nondet<u64> (Inlined callee: call site at rule_middle_struct.rs:17:17, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 20
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0xea0 */",
+                    "meta": 21
+                },
+                {
+                    "inst": ")_fn_5\nSource line info: rule_middle_struct.rs:16:5",
+                    "meta": 22
+                },
+                {
+                    "inst": "*(u64 *) (r8 + 16) = r0 /* 0xea8 */",
+                    "meta": 23
+                },
+                {
+                    "inst": "*(u64 *) (r8 + 8) = r6 /* 0xeb0 */",
+                    "meta": 24
+                },
+                {
+                    "inst": "*(u64 *) (r8 + 0) = r7 /* 0xeb8 */",
+                    "meta": 25
+                },
+                {
+                    "inst": "Source line info: rule_middle_struct.rs:20:2",
+                    "meta": 26
+                },
+                {
+                    "inst": ")_fn_0",
+                    "meta": 27
+                },
+                {
+                    "inst": "r10 = r10 -  4096"
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0x2d50 */ /*call_id=12*/ /*inlined_function_name=debugger_tests::certora::spec::rule_middle_struct::derive_middle_struct*/ /*inlined_function_size=14*/",
+                    "meta": 15
+                },
+                {
+                    "inst": "Source variable named `input_b` (of method rule_middle_struct) stored in DWARF .debug_loc [DW_OP_fbreg +0]\nSource line info: rule_middle_struct.rs:8:36",
+                    "meta": 28
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r10 + -24) /* 0x2d60 */ /*loaded_as_number_for_pta*/",
+                    "meta": 29
+                },
+                {
+                    "inst": "Memory load on source variable named `input_b` (of method rule_middle_struct) at offset (0) via [DW_OP_fbreg +0]\nSource line info: rule_middle_struct.rs:8:18",
+                    "meta": 30
+                },
+                {
+                    "inst": "assume(r1 == 9) ",
+                    "meta": 31
+                },
+                {
+                    "inst": "",
+                    "meta": 32
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r10 + -16) /* 0x2d70 */ /*loaded_as_number_for_pta*/",
+                    "meta": 33
+                },
+                {
+                    "inst": "Memory load on source variable named `input_b` (of method rule_middle_struct) at offset (8) via [DW_OP_fbreg +0]\nSource line info: rule_middle_struct.rs:8:18",
+                    "meta": 34
+                },
+                {
+                    "inst": "assume(r1 == 7) ",
+                    "meta": 31
+                },
+                {
+                    "inst": "",
+                    "meta": 32
+                },
+                {
+                    "inst": "Source line info: rule_middle_struct.rs:10:27",
+                    "meta": 35
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r10 + -8) /* 0x2d88 */",
+                    "meta": 36
+                },
+                {
+                    "inst": "Memory load on source variable named `input_b` (of method rule_middle_struct) at offset (16) via [DW_OP_fbreg +0]\nSource line info: rule_middle_struct.rs:10:9",
+                    "meta": 37
+                },
+                {
+                    "inst": "r6 = select(r7 != r1, 1, 0) "
+                },
+                {
+                    "inst": "",
+                    "meta": 32
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_middle_struct) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 38
+                },
+                {
+                    "inst": "r1 = 41505 /*set_global*/ /* 0x2da0 */",
+                    "meta": 39
+                },
+                {
+                    "inst": "r2 = 38 /* 0x2db0 */",
+                    "meta": 40
+                },
+                {
+                    "inst": "r3 = 8 /* 0x2db8 */",
+                    "meta": 41
+                },
+                {
+                    "inst": "Source line info: core.rs:40:9",
+                    "meta": 42
+                },
+                {
+                    "inst": "r6 = r6 and  1 /* 0x2dc8 */",
+                    "meta": 43
+                },
+                {
+                    "inst": "r1 = r6 /* 0x2dd0 */",
+                    "meta": 44
+                },
+                {
+                    "inst": "assert(r1 != 0)  /* 0x2dd8 */",
+                    "meta": 45
+                },
+                {
+                    "inst": "call abort  /*OUT-COI*/",
+                    "meta": 46
+                },
+                {
+                    "inst": "goto fresh_1806 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1805",
+            "predecessors": [],
+            "successors": [
+                "fresh_1806"
+            ],
+            "instructions": [
+                {
+                    "inst": "goto fresh_1806 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1806",
+            "predecessors": [
+                "1403_237",
+                "fresh_1805"
+            ],
+            "successors": [],
+            "instructions": [
+                {
+                    "inst": "exit "
+                }
+            ]
+        }
+    ],
+    "metas": {
+        "0": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_middle_struct.rs:5:1), Source line info: core.rs:155:13]"
+        },
+        "1": {
+            "set_global": "",
+            "sbf_bytecode_address": 11512
+        },
+        "2": {
+            "sbf_bytecode_address": 11528
+        },
+        "3": {
+            "sbf_bytecode_address": 11536
+        },
+        "4": {
+            "mangled_name": "CVT_rule_location",
+            "sbf_bytecode_address": 11544
+        },
+        "5": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<debugger_tests::certora::spec::structs::MiddleStruct> (Inlined callee: call site at rule_middle_struct.rs:6:33, function body in source: core.rs:16:1), (_fn_6_nondet (Inlined callee: call site at core.rs:17:5, function body in source: structs.rs:54:1), (_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:56:43, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "6": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 11552
+        },
+        "7": {
+            "sbf_bytecode_address": 11560
+        },
+        "8": {
+            "sbf_debug_edge_annotation": "[)_fn_7, )_fn_6, )_fn_5, Source variable named `input_a` (of method rule_middle_struct) stored in DWARF .debug_loc [UnsignedConstant 9, StackValue, DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64, DW_OP_reg r7, DW_OP_piece null 64], (_fn_5_nondet<debugger_tests::certora::spec::structs::MiddleStruct> (Inlined callee: call site at rule_middle_struct.rs:6:33, function body in source: core.rs:16:1), (_fn_6_nondet (Inlined callee: call site at core.rs:17:5, function body in source: structs.rs:54:1), (_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:56:43, function body in source: core.rs:16:1)]"
+        },
+        "9": {
+            "sbf_bytecode_address": 11568
+        },
+        "10": {
+            "sbf_debug_edge_annotation": "[)_fn_7, )_fn_6, )_fn_5]"
+        },
+        "11": {
+            "sbf_bytecode_address": 11576
+        },
+        "12": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_middle_struct.rs:7:33]"
+        },
+        "13": {
+            "src_segment": "SourceSegment(range=rule_middle_struct.rs:7:33, content=derive_middle_struct(&input_a);\n)",
+            "sbf_bytecode_address": 11584
+        },
+        "14": {
+            "sbf_bytecode_address": 11592
+        },
+        "15": {
+            "mangled_name": "_ZN14debugger_tests7certora4spec18rule_middle_struct20derive_middle_struct17hb8e7b0d1d096d537E",
+            "sbf_bytecode_address": 11600,
+            "call_id": 12,
+            "inlined_function_name": "debugger_tests::certora::spec::rule_middle_struct::derive_middle_struct",
+            "inlined_function_size": 14
+        },
+        "16": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_middle_struct.rs:15:1), Source variable named `parameter_variable` (of method derive_middle_struct) has no DWARF information (optimized out)]"
+        },
+        "17": {
+            "sbf_bytecode_address": 3720
+        },
+        "18": {
+            "sbf_bytecode_address": 3728
+        },
+        "19": {
+            "sbf_bytecode_address": 3736
+        },
+        "20": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<u64> (Inlined callee: call site at rule_middle_struct.rs:17:17, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "21": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 3744
+        },
+        "22": {
+            "sbf_debug_edge_annotation": "[)_fn_5, Source line info: rule_middle_struct.rs:16:5]"
+        },
+        "23": {
+            "src_segment": "SourceSegment(range=rule_middle_struct.rs:16:5, content=MiddleStruct{\n)",
+            "sbf_bytecode_address": 3752
+        },
+        "24": {
+            "sbf_bytecode_address": 3760
+        },
+        "25": {
+            "sbf_bytecode_address": 3768
+        },
+        "26": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_middle_struct.rs:20:2]"
+        },
+        "27": {
+            "sbf_debug_edge_annotation": "[)_fn_0]"
+        },
+        "28": {
+            "sbf_debug_edge_annotation": "[Source variable named `input_b` (of method rule_middle_struct) stored in DWARF .debug_loc [DW_OP_fbreg +0], Source line info: rule_middle_struct.rs:8:36]"
+        },
+        "29": {
+            "src_segment": "SourceSegment(range=rule_middle_struct.rs:8:36, content=input_b.field1 && \n)",
+            "sbf_bytecode_address": 11616,
+            "loaded_as_number_for_pta": true
+        },
+        "30": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `input_b` (of method rule_middle_struct) at offset (0) via [DW_OP_fbreg +0], Source line info: rule_middle_struct.rs:8:18]"
+        },
+        "31": {
+            "lowered_assume": true
+        },
+        "32": {
+            "sbf_debug_edge_annotation": "[]"
+        },
+        "33": {
+            "sbf_bytecode_address": 11632,
+            "loaded_as_number_for_pta": true
+        },
+        "34": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `input_b` (of method rule_middle_struct) at offset (8) via [DW_OP_fbreg +0], Source line info: rule_middle_struct.rs:8:18]"
+        },
+        "35": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_middle_struct.rs:10:27]"
+        },
+        "36": {
+            "src_segment": "SourceSegment(range=rule_middle_struct.rs:10:27, content=input_b.field3 // fails only here!\n)",
+            "sbf_bytecode_address": 11656
+        },
+        "37": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `input_b` (of method rule_middle_struct) at offset (16) via [DW_OP_fbreg +0], Source line info: rule_middle_struct.rs:10:9]"
+        },
+        "38": {
+            "sbf_debug_edge_annotation": "[Source variable named `c_` (of method rule_middle_struct) has no DWARF information (optimized out), Source line info: log.rs:18:9]"
+        },
+        "39": {
+            "set_global": "",
+            "sbf_bytecode_address": 11680
+        },
+        "40": {
+            "sbf_bytecode_address": 11696
+        },
+        "41": {
+            "sbf_bytecode_address": 11704
+        },
+        "42": {
+            "sbf_debug_edge_annotation": "[Source line info: core.rs:40:9]"
+        },
+        "43": {
+            "sbf_bytecode_address": 11720
+        },
+        "44": {
+            "sbf_bytecode_address": 11728
+        },
+        "45": {
+            "cvlr.range": "rule_middle_struct.rs:8:1",
+            "mangled_name": "CVT_assert",
+            "user_assert": true,
+            "src_segment": "SourceSegment(range=rule_middle_struct.rs:8:1, content=    cvlr_assert!(input_a.field1 == input_b.field1 && \n)",
+            "sbf_bytecode_address": 11736
+        },
+        "46": {
+            "unreachable_from_coi": true,
+            "comment": "OUT-COI"
+        }
+    }
+}

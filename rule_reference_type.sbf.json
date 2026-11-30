@@ -1,0 +1,914 @@
+{
+    "name": "rule_reference_type",
+    "entry": "1736_283",
+    "exit": "fresh_2184",
+    "blocks": [
+        {
+            "label": "1736_283",
+            "predecessors": [],
+            "successors": [
+                "fresh_2184"
+            ],
+            "instructions": [
+                {
+                    "inst": "(_sp_0 (function body in source: rule_reference_type.rs:8:1)\nSource line info: core.rs:155:13",
+                    "meta": 0
+                },
+                {
+                    "inst": "r1 = 41785 /*set_global*/ /* 0x3760 */",
+                    "meta": 1
+                },
+                {
+                    "inst": "r2 = 39 /* 0x3770 */",
+                    "meta": 2
+                },
+                {
+                    "inst": "r3 = 7 /* 0x3778 */",
+                    "meta": 3
+                },
+                {
+                    "inst": "call CVT_rule_location  /* 0x3780 */",
+                    "meta": 4
+                },
+                {
+                    "inst": "(_fn_5_nondet<u8> (Inlined callee: call site at rule_reference_type.rs:11:23, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 5
+                },
+                {
+                    "inst": "call CVT_nondet_u8  /* 0x3788 */",
+                    "meta": 6
+                },
+                {
+                    "inst": ")_fn_5\nSource line info: rule_reference_type.rs:9:21",
+                    "meta": 7
+                },
+                {
+                    "inst": "*(u8 *) (r10 + -1) = r0 /* 0x3790 */",
+                    "meta": 8
+                },
+                {
+                    "inst": "r6 = 1 /* 0x3798 */",
+                    "meta": 9
+                },
+                {
+                    "inst": "*(u8 *) (r10 + -2) = r6 /* 0x37a0 */",
+                    "meta": 10
+                },
+                {
+                    "inst": "Source variable named `struct1` (of method rule_reference_type) stored in DWARF .debug_loc [DW_OP_breg r10 6 (UnitOffset(0)), StackValue, DW_OP_piece null 64, UnsignedConstant 2, StackValue, DW_OP_piece null 8]\nMemory load on source variable named `struct1` (of method rule_reference_type) at offset (0) via [DW_OP_breg r10 6 (UnitOffset(0)), StackValue, DW_OP_piece null 64, UnsignedConstant 2, StackValue, DW_OP_piece null 8]",
+                    "meta": 11
+                },
+                {
+                    "inst": "r1 = r10 /* 0x37a8 */",
+                    "meta": 12
+                },
+                {
+                    "inst": "r1 = r1 +  -2 /* 0x37b0 */",
+                    "meta": 13
+                },
+                {
+                    "inst": "Source variable named `substruct` (of method rule_reference_type) stored in DWARF .debug_loc [DW_OP_fbreg +6]\nSource line info: rule_reference_type.rs:14:29",
+                    "meta": 14
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0x37b8 */ /*call_id=185*/ /*inlined_function_name=debugger_tests::certora::spec::rule_reference_type::create_clone*/ /*inlined_function_size=6*/",
+                    "meta": 15
+                },
+                {
+                    "inst": "r10 = r10 +  4096"
+                },
+                {
+                    "inst": "(_sp_0 (function body in source: rule_reference_type.rs:21:1)\nSource variable named `substruct` (of method create_clone) stored in DWARF .debug_loc [DW_OP_reg r1]",
+                    "meta": 16
+                },
+                {
+                    "inst": "r0 = r1 /* 0x11a8 */",
+                    "meta": 17
+                },
+                {
+                    "inst": "Source variable named `substruct` (of method create_clone) stored in DWARF .debug_loc [DW_OP_reg r0]\nSource line info: rule_reference_type.rs:24:2",
+                    "meta": 18
+                },
+                {
+                    "inst": ")_fn_0",
+                    "meta": 19
+                },
+                {
+                    "inst": "r10 = r10 -  4096"
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0x37b8 */ /*call_id=185*/ /*inlined_function_name=debugger_tests::certora::spec::rule_reference_type::create_clone*/ /*inlined_function_size=6*/",
+                    "meta": 15
+                },
+                {
+                    "inst": "r7 = r0 /* 0x37c0 */",
+                    "meta": 20
+                },
+                {
+                    "inst": "Source variable named `create_same_clone` (of method rule_reference_type) stored in DWARF .debug_loc [DW_OP_reg r7, DW_OP_piece null 64, UnsignedConstant 2, StackValue, DW_OP_piece null 8]\n(_fn_10_log (Inlined callee: call site at log.rs:15:5, function body in source: structs.rs:83:1)\nSource variable named `tag` (of method log) has no DWARF information (optimized out)\nSource variable named `self` (of method log) has no DWARF information (optimized out)\nSource variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64]\nSource variable named `logger` (of method log) has no DWARF information (optimized out)\n(_fn_11_log_scope_start (Inlined callee: call site at structs.rs:84:16, function body in source: core.rs:160:1)\nSource variable named `scope` (of method log_scope_start) has no DWARF information (optimized out)\nSource variable named `scope` (of method log_scope_start) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64]\nSource variable named `self` (of method log_scope_start) has no DWARF information (optimized out)\nSource line info: core.rs:162:13",
+                    "meta": 21
+                },
+                {
+                    "inst": "r1 = 41824 /*set_global*/ /* 0x37c8 */",
+                    "meta": 22
+                },
+                {
+                    "inst": "r2 = 7 /* 0x37d8 */",
+                    "meta": 23
+                },
+                {
+                    "inst": "call CVT_calltrace_scope_start  /* 0x37e0 */",
+                    "meta": 24
+                },
+                {
+                    "inst": ")_fn_11\n(_fn_11_cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct> (Inlined callee: call site at structs.rs:85:9, function body in source: log.rs:8:1)\nSource variable named `val` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out)\nSource variable named `tag` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out)\nSource variable named `tag` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64]\nSource variable named `logger` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out)\nSource line info: log.rs:97:9",
+                    "meta": 25
+                },
+                {
+                    "inst": "r8 = *(u8 *) (r10 + -1) /* 0x37e8 */",
+                    "meta": 26
+                },
+                {
+                    "inst": "",
+                    "meta": 27
+                },
+                {
+                    "inst": "r9 = *(u8 *) (r10 + -2) /* 0x37f0 */",
+                    "meta": 28
+                },
+                {
+                    "inst": "(_fn_15_log (Inlined callee: call site at log.rs:97:9, function body in source: structs.rs:74:1)\nSource variable named `tag` (of method log) has no DWARF information (optimized out)\nSource variable named `self` (of method log) has no DWARF information (optimized out)\nSource variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64]\nSource variable named `logger` (of method log) has no DWARF information (optimized out)\n(_fn_16_log_scope_start (Inlined callee: call site at structs.rs:75:16, function body in source: core.rs:160:1)\nSource variable named `scope` (of method log_scope_start) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64]\nSource variable named `self` (of method log_scope_start) has no DWARF information (optimized out)\nSource variable named `scope` (of method log_scope_start) has no DWARF information (optimized out)\nSource line info: core.rs:162:13",
+                    "meta": 29
+                },
+                {
+                    "inst": "r1 = 40677 /*set_global*/ /* 0x37f8 */",
+                    "meta": 30
+                },
+                {
+                    "inst": "r2 = 10 /* 0x3808 */",
+                    "meta": 31
+                },
+                {
+                    "inst": "call CVT_calltrace_scope_start  /* 0x3810 */",
+                    "meta": 32
+                },
+                {
+                    "inst": ")_fn_16\n(_fn_16_cvlr_log_with<u8> (Inlined callee: call site at structs.rs:76:9, function body in source: log.rs:8:1)\nSource variable named `tag` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64]\nSource variable named `logger` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `val` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource line info: core.rs:92:13",
+                    "meta": 33
+                },
+                {
+                    "inst": "r1 = 40650 /*set_global*/ /* 0x3818 */",
+                    "meta": 34
+                },
+                {
+                    "inst": "r2 = 14 /* 0x3828 */",
+                    "meta": 35
+                },
+                {
+                    "inst": "r3 = r9 /* 0x3830 */",
+                    "meta": 36
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x3838 */",
+                    "meta": 37
+                },
+                {
+                    "inst": ")_fn_16\n(_fn_16_cvlr_log_with<u8> (Inlined callee: call site at structs.rs:77:9, function body in source: log.rs:8:1)\nSource variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 13, StackValue, DW_OP_piece null 64]\nSource variable named `logger` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `val` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `tag` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource line info: core.rs:92:13",
+                    "meta": 38
+                },
+                {
+                    "inst": "r1 = 40664 /*set_global*/ /* 0x3840 */",
+                    "meta": 39
+                },
+                {
+                    "inst": "r2 = 13 /* 0x3850 */",
+                    "meta": 40
+                },
+                {
+                    "inst": "r3 = r8 /* 0x3858 */",
+                    "meta": 41
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x3860 */",
+                    "meta": 42
+                },
+                {
+                    "inst": ")_fn_16\n(_fn_16_log_scope_end (Inlined callee: call site at structs.rs:78:16, function body in source: core.rs:167:1)\nSource variable named `scope` (of method log_scope_end) has no DWARF information (optimized out)\nSource variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64]\nSource variable named `self` (of method log_scope_end) has no DWARF information (optimized out)\nSource line info: core.rs:169:13",
+                    "meta": 43
+                },
+                {
+                    "inst": "r1 = 40677 /*set_global*/ /* 0x3868 */",
+                    "meta": 44
+                },
+                {
+                    "inst": "r2 = 10 /* 0x3878 */",
+                    "meta": 45
+                },
+                {
+                    "inst": "call CVT_calltrace_scope_end  /* 0x3880 */",
+                    "meta": 46
+                },
+                {
+                    "inst": ")_fn_16\n)_fn_15\n)_fn_11\n(_fn_11_cvlr_log_with<u8> (Inlined callee: call site at structs.rs:86:9, function body in source: log.rs:8:1)\nSource variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64]\nSource variable named `logger` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `val` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `tag` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource line info: core.rs:92:13",
+                    "meta": 47
+                },
+                {
+                    "inst": "r1 = 40687 /*set_global*/ /* 0x3888 */",
+                    "meta": 48
+                },
+                {
+                    "inst": "r2 = 14 /* 0x3898 */",
+                    "meta": 49
+                },
+                {
+                    "inst": "r3 = 2 /* 0x38a0 */",
+                    "meta": 50
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x38a8 */",
+                    "meta": 51
+                },
+                {
+                    "inst": ")_fn_11\n(_fn_11_log_scope_end (Inlined callee: call site at structs.rs:87:16, function body in source: core.rs:167:1)\nSource variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64]\nSource variable named `self` (of method log_scope_end) has no DWARF information (optimized out)\nSource variable named `scope` (of method log_scope_end) has no DWARF information (optimized out)\nSource line info: core.rs:169:13",
+                    "meta": 52
+                },
+                {
+                    "inst": "r1 = 41824 /*set_global*/ /* 0x38b0 */",
+                    "meta": 53
+                },
+                {
+                    "inst": "Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64]",
+                    "meta": 54
+                },
+                {
+                    "inst": "r2 = 7 /* 0x38c0 */",
+                    "meta": 55
+                },
+                {
+                    "inst": "call CVT_calltrace_scope_end  /* 0x38c8 */",
+                    "meta": 56
+                },
+                {
+                    "inst": "Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64]\n)_fn_11\nSource variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64]\n)_fn_10\n(_fn_10_log (Inlined callee: call site at log.rs:15:5, function body in source: structs.rs:83:1)\nSource variable named `tag` (of method log) has no DWARF information (optimized out)\nSource variable named `self` (of method log) has no DWARF information (optimized out)\nSource variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64]\nSource variable named `logger` (of method log) has no DWARF information (optimized out)\n(_fn_11_log_scope_start (Inlined callee: call site at structs.rs:84:16, function body in source: core.rs:160:1)\nSource variable named `self` (of method log_scope_start) has no DWARF information (optimized out)\nSource variable named `scope` (of method log_scope_start) has no DWARF information (optimized out)\nSource variable named `scope` (of method log_scope_start) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64]\nSource line info: core.rs:162:13",
+                    "meta": 57
+                },
+                {
+                    "inst": "r1 = 41831 /*set_global*/ /* 0x38d0 */",
+                    "meta": 58
+                },
+                {
+                    "inst": "r2 = 17 /* 0x38e0 */",
+                    "meta": 59
+                },
+                {
+                    "inst": "call CVT_calltrace_scope_start  /* 0x38e8 */",
+                    "meta": 60
+                },
+                {
+                    "inst": ")_fn_11\n(_fn_11_cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct> (Inlined callee: call site at structs.rs:85:9, function body in source: log.rs:8:1)\nSource variable named `tag` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64]\nSource variable named `logger` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out)\nSource variable named `val` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out)\nSource variable named `tag` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out)\nSource line info: log.rs:97:9",
+                    "meta": 61
+                },
+                {
+                    "inst": "r8 = *(u8 *) (r7 + 1) /* 0x38f0 */",
+                    "meta": 62
+                },
+                {
+                    "inst": "r9 = *(u8 *) (r7 + 0) /* 0x38f8 */",
+                    "meta": 63
+                },
+                {
+                    "inst": "(_fn_15_log (Inlined callee: call site at log.rs:97:9, function body in source: structs.rs:74:1)\nSource variable named `self` (of method log) has no DWARF information (optimized out)\nSource variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64]\nSource variable named `logger` (of method log) has no DWARF information (optimized out)\nSource variable named `tag` (of method log) has no DWARF information (optimized out)\n(_fn_16_log_scope_start (Inlined callee: call site at structs.rs:75:16, function body in source: core.rs:160:1)\nSource variable named `scope` (of method log_scope_start) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64]\nSource variable named `self` (of method log_scope_start) has no DWARF information (optimized out)\nSource variable named `scope` (of method log_scope_start) has no DWARF information (optimized out)\nSource line info: core.rs:162:13",
+                    "meta": 64
+                },
+                {
+                    "inst": "r1 = 40677 /*set_global*/ /* 0x3900 */",
+                    "meta": 65
+                },
+                {
+                    "inst": "r2 = 10 /* 0x3910 */",
+                    "meta": 66
+                },
+                {
+                    "inst": "call CVT_calltrace_scope_start  /* 0x3918 */",
+                    "meta": 67
+                },
+                {
+                    "inst": ")_fn_16\n(_fn_16_cvlr_log_with<u8> (Inlined callee: call site at structs.rs:76:9, function body in source: log.rs:8:1)\nSource variable named `logger` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `val` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `tag` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64]\nSource line info: core.rs:92:13",
+                    "meta": 68
+                },
+                {
+                    "inst": "r1 = 40650 /*set_global*/ /* 0x3920 */",
+                    "meta": 69
+                },
+                {
+                    "inst": "Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64]",
+                    "meta": 70
+                },
+                {
+                    "inst": "r2 = 14 /* 0x3930 */",
+                    "meta": 71
+                },
+                {
+                    "inst": "r3 = r9 /* 0x3938 */",
+                    "meta": 72
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x3940 */",
+                    "meta": 73
+                },
+                {
+                    "inst": "Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64]\n)_fn_16\n(_fn_16_cvlr_log_with<u8> (Inlined callee: call site at structs.rs:77:9, function body in source: log.rs:8:1)\nSource variable named `logger` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `val` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `tag` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 13, StackValue, DW_OP_piece null 64]\nSource line info: core.rs:92:13",
+                    "meta": 74
+                },
+                {
+                    "inst": "r1 = 40664 /*set_global*/ /* 0x3948 */",
+                    "meta": 75
+                },
+                {
+                    "inst": "Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 13, StackValue, DW_OP_piece null 64]",
+                    "meta": 76
+                },
+                {
+                    "inst": "r2 = 13 /* 0x3958 */",
+                    "meta": 77
+                },
+                {
+                    "inst": "r3 = r8 /* 0x3960 */",
+                    "meta": 78
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x3968 */",
+                    "meta": 79
+                },
+                {
+                    "inst": "Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 13, StackValue, DW_OP_piece null 64]\n)_fn_16\n(_fn_16_log_scope_end (Inlined callee: call site at structs.rs:78:16, function body in source: core.rs:167:1)\nSource variable named `self` (of method log_scope_end) has no DWARF information (optimized out)\nSource variable named `scope` (of method log_scope_end) has no DWARF information (optimized out)\nSource variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64]\nSource line info: core.rs:169:13",
+                    "meta": 80
+                },
+                {
+                    "inst": "r1 = 40677 /*set_global*/ /* 0x3970 */",
+                    "meta": 81
+                },
+                {
+                    "inst": "Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64]",
+                    "meta": 82
+                },
+                {
+                    "inst": "r2 = 10 /* 0x3980 */",
+                    "meta": 83
+                },
+                {
+                    "inst": "call CVT_calltrace_scope_end  /* 0x3988 */",
+                    "meta": 84
+                },
+                {
+                    "inst": "Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64]\n)_fn_16\nSource variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64]\n)_fn_15\nSource variable named `tag` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64]\n)_fn_11\n(_fn_11_cvlr_log_with<u8> (Inlined callee: call site at structs.rs:86:9, function body in source: log.rs:8:1)\nSource variable named `val` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `tag` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64]\nSource variable named `logger` (of method cvlr_log_with<u8>) has no DWARF information (optimized out)\nSource line info: core.rs:92:13",
+                    "meta": 85
+                },
+                {
+                    "inst": "r1 = 40687 /*set_global*/ /* 0x3990 */",
+                    "meta": 86
+                },
+                {
+                    "inst": "Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64]",
+                    "meta": 70
+                },
+                {
+                    "inst": "r2 = 14 /* 0x39a0 */",
+                    "meta": 87
+                },
+                {
+                    "inst": "r3 = 2 /* 0x39a8 */",
+                    "meta": 88
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x39b0 */",
+                    "meta": 89
+                },
+                {
+                    "inst": "Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64]\n)_fn_11\n(_fn_11_log_scope_end (Inlined callee: call site at structs.rs:87:16, function body in source: core.rs:167:1)\nSource variable named `self` (of method log_scope_end) has no DWARF information (optimized out)\nSource variable named `scope` (of method log_scope_end) has no DWARF information (optimized out)\nSource variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64]\nSource line info: core.rs:169:13",
+                    "meta": 90
+                },
+                {
+                    "inst": "r1 = 41831 /*set_global*/ /* 0x39b8 */",
+                    "meta": 91
+                },
+                {
+                    "inst": "Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64]",
+                    "meta": 92
+                },
+                {
+                    "inst": "r2 = 17 /* 0x39c8 */",
+                    "meta": 93
+                },
+                {
+                    "inst": "call CVT_calltrace_scope_end  /* 0x39d0 */",
+                    "meta": 94
+                },
+                {
+                    "inst": "Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64]\n)_fn_11\nSource variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64]\n)_fn_10\n(_fn_8_ne<debugger_tests::certora::spec::structs::ParentStruct, debugger_tests::certora::spec::structs::ParentStruct> (Inlined callee: call site at rule_reference_type.rs:17:18, function body in source: cmp.rs:263:1)\nSource variable named `self` (of method ne<debugger_tests::certora::spec::structs::ParentStruct, debugger_tests::certora::spec::structs::ParentStruct>) has no DWARF information (optimized out)\nSource variable named `other` (of method ne<debugger_tests::certora::spec::structs::ParentStruct, debugger_tests::certora::spec::structs::ParentStruct>) has no DWARF information (optimized out)\n(_fn_9_eq (Inlined callee: call site at cmp.rs:264:15, function body in source: structs.rs:61:1)\nSource variable named `self` (of method eq) has no DWARF information (optimized out)\nSource variable named `other` (of method eq) has no DWARF information (optimized out)\n(_fn_10_eq<debugger_tests::certora::spec::structs::SubStruct, debugger_tests::certora::spec::structs::SubStruct> (Inlined callee: call site at structs.rs:63:5, function body in source: cmp.rs:1679:1)\nSource variable named `self` (of method eq<debugger_tests::certora::spec::structs::SubStruct, debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out)\nSource variable named `other` (of method eq<debugger_tests::certora::spec::structs::SubStruct, debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out)\n(_fn_11_eq (Inlined callee: call site at cmp.rs:1680:13, function body in source: structs.rs:67:1)\nSource variable named `self` (of method eq) has no DWARF information (optimized out)\nSource variable named `other` (of method eq) has no DWARF information (optimized out)\nSource variable named `other` (of method eq) stored in DWARF .debug_loc [DW_OP_reg r7]\nSource line info: structs.rs:67:10",
+                    "meta": 95
+                },
+                {
+                    "inst": "r1 = *(u8 *) (r7 + 0) /* 0x39d8 */ /*loaded_as_number_for_pta*/",
+                    "meta": 96
+                },
+                {
+                    "inst": "Source variable named `self` (of method eq) stored in DWARF .debug_loc [DW_OP_breg r10 6 (UnitOffset(0)), StackValue]\nMemory load on source variable named `other` (of method eq) at offset (0) via [DW_OP_reg r7]",
+                    "meta": 97
+                },
+                {
+                    "inst": "r2 = *(u8 *) (r10 + -2) /* 0x39e0 */ /*loaded_as_number_for_pta*/",
+                    "meta": 98
+                },
+                {
+                    "inst": "Memory load on source variable named `self` (of method eq) at offset (0) via [DW_OP_breg r10 6 (UnitOffset(0)), StackValue]",
+                    "meta": 99
+                },
+                {
+                    "inst": "assume(r2 == r1) ",
+                    "meta": 100
+                },
+                {
+                    "inst": "",
+                    "meta": 101
+                },
+                {
+                    "inst": "r1 = *(u8 *) (r7 + 1) /* 0x39f0 */",
+                    "meta": 102
+                },
+                {
+                    "inst": "Memory load on source variable named `other` (of method eq) at offset (1) via [DW_OP_reg r7]",
+                    "meta": 103
+                },
+                {
+                    "inst": "r2 = *(u8 *) (r10 + -1) /* 0x39f8 */",
+                    "meta": 104
+                },
+                {
+                    "inst": "Memory load on source variable named `self` (of method eq) at offset (1) via [DW_OP_breg r10 6 (UnitOffset(0)), StackValue]\n)_fn_11\n)_fn_10\nSource line info: structs.rs:61:10",
+                    "meta": 105
+                },
+                {
+                    "inst": "r6 = select(r2 != r1, r6, 0) "
+                },
+                {
+                    "inst": ")_fn_9\n)_fn_8",
+                    "meta": 106
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_reference_type) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 107
+                },
+                {
+                    "inst": "r1 = 41785 /*set_global*/ /* 0x3a10 */",
+                    "meta": 108
+                },
+                {
+                    "inst": "r2 = 39 /* 0x3a20 */",
+                    "meta": 109
+                },
+                {
+                    "inst": "r3 = 17 /* 0x3a28 */",
+                    "meta": 110
+                },
+                {
+                    "inst": "Source line info: core.rs:40:9",
+                    "meta": 111
+                },
+                {
+                    "inst": "r1 = r6 /* 0x3a38 */",
+                    "meta": 112
+                },
+                {
+                    "inst": "assert(r1 != 0)  /* 0x3a40 */",
+                    "meta": 113
+                },
+                {
+                    "inst": "call abort  /*OUT-COI*/",
+                    "meta": 114
+                },
+                {
+                    "inst": "goto fresh_2184 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2183",
+            "predecessors": [],
+            "successors": [
+                "fresh_2184"
+            ],
+            "instructions": [
+                {
+                    "inst": "goto fresh_2184 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2184",
+            "predecessors": [
+                "1736_283",
+                "fresh_2183"
+            ],
+            "successors": [],
+            "instructions": [
+                {
+                    "inst": "exit "
+                }
+            ]
+        }
+    ],
+    "metas": {
+        "0": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_reference_type.rs:8:1), Source line info: core.rs:155:13]"
+        },
+        "1": {
+            "set_global": "",
+            "sbf_bytecode_address": 14176
+        },
+        "2": {
+            "sbf_bytecode_address": 14192
+        },
+        "3": {
+            "sbf_bytecode_address": 14200
+        },
+        "4": {
+            "mangled_name": "CVT_rule_location",
+            "sbf_bytecode_address": 14208
+        },
+        "5": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<u8> (Inlined callee: call site at rule_reference_type.rs:11:23, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "6": {
+            "mangled_name": "CVT_nondet_u8",
+            "sbf_bytecode_address": 14216
+        },
+        "7": {
+            "sbf_debug_edge_annotation": "[)_fn_5, Source line info: rule_reference_type.rs:9:21]"
+        },
+        "8": {
+            "src_segment": "SourceSegment(range=rule_reference_type.rs:9:21, content=SubStruct{\n)",
+            "sbf_bytecode_address": 14224
+        },
+        "9": {
+            "sbf_bytecode_address": 14232
+        },
+        "10": {
+            "sbf_bytecode_address": 14240
+        },
+        "11": {
+            "sbf_debug_edge_annotation": "[Source variable named `struct1` (of method rule_reference_type) stored in DWARF .debug_loc [DW_OP_breg r10 6 (UnitOffset(0)), StackValue, DW_OP_piece null 64, UnsignedConstant 2, StackValue, DW_OP_piece null 8], Memory load on source variable named `struct1` (of method rule_reference_type) at offset (0) via [DW_OP_breg r10 6 (UnitOffset(0)), StackValue, DW_OP_piece null 64, UnsignedConstant 2, StackValue, DW_OP_piece null 8]]"
+        },
+        "12": {
+            "sbf_bytecode_address": 14248
+        },
+        "13": {
+            "sbf_bytecode_address": 14256
+        },
+        "14": {
+            "sbf_debug_edge_annotation": "[Source variable named `substruct` (of method rule_reference_type) stored in DWARF .debug_loc [DW_OP_fbreg +6], Source line info: rule_reference_type.rs:14:29]"
+        },
+        "15": {
+            "mangled_name": "_ZN14debugger_tests7certora4spec19rule_reference_type12create_clone17h8d4425a3c9fc12ddE",
+            "src_segment": "SourceSegment(range=rule_reference_type.rs:14:29, content=create_clone(&substruct);\n)",
+            "sbf_bytecode_address": 14264,
+            "call_id": 185,
+            "inlined_function_name": "debugger_tests::certora::spec::rule_reference_type::create_clone",
+            "inlined_function_size": 6
+        },
+        "16": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_reference_type.rs:21:1), Source variable named `substruct` (of method create_clone) stored in DWARF .debug_loc [DW_OP_reg r1]]"
+        },
+        "17": {
+            "sbf_bytecode_address": 4520
+        },
+        "18": {
+            "sbf_debug_edge_annotation": "[Source variable named `substruct` (of method create_clone) stored in DWARF .debug_loc [DW_OP_reg r0], Source line info: rule_reference_type.rs:24:2]"
+        },
+        "19": {
+            "sbf_debug_edge_annotation": "[)_fn_0]"
+        },
+        "20": {
+            "sbf_bytecode_address": 14272
+        },
+        "21": {
+            "sbf_debug_edge_annotation": "[Source variable named `create_same_clone` (of method rule_reference_type) stored in DWARF .debug_loc [DW_OP_reg r7, DW_OP_piece null 64, UnsignedConstant 2, StackValue, DW_OP_piece null 8], (_fn_10_log (Inlined callee: call site at log.rs:15:5, function body in source: structs.rs:83:1), Source variable named `tag` (of method log) has no DWARF information (optimized out), Source variable named `self` (of method log) has no DWARF information (optimized out), Source variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64], Source variable named `logger` (of method log) has no DWARF information (optimized out), (_fn_11_log_scope_start (Inlined callee: call site at structs.rs:84:16, function body in source: core.rs:160:1), Source variable named `scope` (of method log_scope_start) has no DWARF information (optimized out), Source variable named `scope` (of method log_scope_start) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64], Source variable named `self` (of method log_scope_start) has no DWARF information (optimized out), Source line info: core.rs:162:13]"
+        },
+        "22": {
+            "set_global": "",
+            "sbf_bytecode_address": 14280
+        },
+        "23": {
+            "sbf_bytecode_address": 14296
+        },
+        "24": {
+            "mangled_name": "CVT_calltrace_scope_start",
+            "sbf_bytecode_address": 14304
+        },
+        "25": {
+            "sbf_debug_edge_annotation": "[)_fn_11, (_fn_11_cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct> (Inlined callee: call site at structs.rs:85:9, function body in source: log.rs:8:1), Source variable named `val` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out), Source variable named `tag` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out), Source variable named `tag` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], Source variable named `logger` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out), Source line info: log.rs:97:9]"
+        },
+        "26": {
+            "sbf_bytecode_address": 14312
+        },
+        "27": {
+            "sbf_debug_edge_annotation": "[)_fn_11, )_fn_10, Memory load on source variable named `substruct` (of method rule_reference_type) at offset (1) via [DW_OP_fbreg +6], (_fn_10_log (Inlined callee: call site at log.rs:15:5, function body in source: structs.rs:83:1), (_fn_11_cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct> (Inlined callee: call site at structs.rs:85:9, function body in source: log.rs:8:1)]"
+        },
+        "28": {
+            "sbf_bytecode_address": 14320
+        },
+        "29": {
+            "sbf_debug_edge_annotation": "[)_fn_11, )_fn_10, Memory load on source variable named `substruct` (of method rule_reference_type) at offset (0) via [DW_OP_fbreg +6], Memory load on source variable named `struct1` (of method rule_reference_type) at offset (0) via [DW_OP_breg r10 6 (UnitOffset(0)), StackValue, DW_OP_piece null 64, UnsignedConstant 2, StackValue, DW_OP_piece null 8], (_fn_10_log (Inlined callee: call site at log.rs:15:5, function body in source: structs.rs:83:1), (_fn_11_cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct> (Inlined callee: call site at structs.rs:85:9, function body in source: log.rs:8:1), (_fn_15_log (Inlined callee: call site at log.rs:97:9, function body in source: structs.rs:74:1), Source variable named `tag` (of method log) has no DWARF information (optimized out), Source variable named `self` (of method log) has no DWARF information (optimized out), Source variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], Source variable named `logger` (of method log) has no DWARF information (optimized out), (_fn_16_log_scope_start (Inlined callee: call site at structs.rs:75:16, function body in source: core.rs:160:1), Source variable named `scope` (of method log_scope_start) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], Source variable named `self` (of method log_scope_start) has no DWARF information (optimized out), Source variable named `scope` (of method log_scope_start) has no DWARF information (optimized out), Source line info: core.rs:162:13]"
+        },
+        "30": {
+            "set_global": "",
+            "sbf_bytecode_address": 14328
+        },
+        "31": {
+            "sbf_bytecode_address": 14344
+        },
+        "32": {
+            "mangled_name": "CVT_calltrace_scope_start",
+            "sbf_bytecode_address": 14352
+        },
+        "33": {
+            "sbf_debug_edge_annotation": "[)_fn_16, (_fn_16_cvlr_log_with<u8> (Inlined callee: call site at structs.rs:76:9, function body in source: log.rs:8:1), Source variable named `tag` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64], Source variable named `logger` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `val` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source line info: core.rs:92:13]"
+        },
+        "34": {
+            "set_global": "",
+            "sbf_bytecode_address": 14360
+        },
+        "35": {
+            "sbf_bytecode_address": 14376
+        },
+        "36": {
+            "sbf_bytecode_address": 14384
+        },
+        "37": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 14392
+        },
+        "38": {
+            "sbf_debug_edge_annotation": "[)_fn_16, (_fn_16_cvlr_log_with<u8> (Inlined callee: call site at structs.rs:77:9, function body in source: log.rs:8:1), Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 13, StackValue, DW_OP_piece null 64], Source variable named `logger` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `val` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `tag` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source line info: core.rs:92:13]"
+        },
+        "39": {
+            "set_global": "",
+            "sbf_bytecode_address": 14400
+        },
+        "40": {
+            "sbf_bytecode_address": 14416
+        },
+        "41": {
+            "sbf_bytecode_address": 14424
+        },
+        "42": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 14432
+        },
+        "43": {
+            "sbf_debug_edge_annotation": "[)_fn_16, (_fn_16_log_scope_end (Inlined callee: call site at structs.rs:78:16, function body in source: core.rs:167:1), Source variable named `scope` (of method log_scope_end) has no DWARF information (optimized out), Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], Source variable named `self` (of method log_scope_end) has no DWARF information (optimized out), Source line info: core.rs:169:13]"
+        },
+        "44": {
+            "set_global": "",
+            "sbf_bytecode_address": 14440
+        },
+        "45": {
+            "sbf_bytecode_address": 14456
+        },
+        "46": {
+            "mangled_name": "CVT_calltrace_scope_end",
+            "sbf_bytecode_address": 14464
+        },
+        "47": {
+            "sbf_debug_edge_annotation": "[)_fn_16, )_fn_15, )_fn_11, (_fn_11_cvlr_log_with<u8> (Inlined callee: call site at structs.rs:86:9, function body in source: log.rs:8:1), Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64], Source variable named `logger` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `val` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `tag` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source line info: core.rs:92:13]"
+        },
+        "48": {
+            "set_global": "",
+            "sbf_bytecode_address": 14472
+        },
+        "49": {
+            "sbf_bytecode_address": 14488
+        },
+        "50": {
+            "sbf_bytecode_address": 14496
+        },
+        "51": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 14504
+        },
+        "52": {
+            "sbf_debug_edge_annotation": "[)_fn_11, (_fn_11_log_scope_end (Inlined callee: call site at structs.rs:87:16, function body in source: core.rs:167:1), Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64], Source variable named `self` (of method log_scope_end) has no DWARF information (optimized out), Source variable named `scope` (of method log_scope_end) has no DWARF information (optimized out), Source line info: core.rs:169:13]"
+        },
+        "53": {
+            "set_global": "",
+            "sbf_bytecode_address": 14512
+        },
+        "54": {
+            "sbf_debug_edge_annotation": "[Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64], )_fn_11, Source variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64], (_fn_11_log_scope_end (Inlined callee: call site at structs.rs:87:16, function body in source: core.rs:167:1)]"
+        },
+        "55": {
+            "sbf_bytecode_address": 14528
+        },
+        "56": {
+            "mangled_name": "CVT_calltrace_scope_end",
+            "sbf_bytecode_address": 14536
+        },
+        "57": {
+            "sbf_debug_edge_annotation": "[Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64], )_fn_11, Source variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 7, StackValue, DW_OP_piece null 64], )_fn_10, (_fn_10_log (Inlined callee: call site at log.rs:15:5, function body in source: structs.rs:83:1), Source variable named `tag` (of method log) has no DWARF information (optimized out), Source variable named `self` (of method log) has no DWARF information (optimized out), Source variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64], Source variable named `logger` (of method log) has no DWARF information (optimized out), (_fn_11_log_scope_start (Inlined callee: call site at structs.rs:84:16, function body in source: core.rs:160:1), Source variable named `self` (of method log_scope_start) has no DWARF information (optimized out), Source variable named `scope` (of method log_scope_start) has no DWARF information (optimized out), Source variable named `scope` (of method log_scope_start) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64], Source line info: core.rs:162:13]"
+        },
+        "58": {
+            "set_global": "",
+            "sbf_bytecode_address": 14544
+        },
+        "59": {
+            "sbf_bytecode_address": 14560
+        },
+        "60": {
+            "mangled_name": "CVT_calltrace_scope_start",
+            "sbf_bytecode_address": 14568
+        },
+        "61": {
+            "sbf_debug_edge_annotation": "[)_fn_11, (_fn_11_cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct> (Inlined callee: call site at structs.rs:85:9, function body in source: log.rs:8:1), Source variable named `tag` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], Source variable named `logger` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out), Source variable named `val` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out), Source variable named `tag` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out), Source line info: log.rs:97:9]"
+        },
+        "62": {
+            "sbf_bytecode_address": 14576
+        },
+        "63": {
+            "sbf_bytecode_address": 14584
+        },
+        "64": {
+            "sbf_debug_edge_annotation": "[)_fn_11, )_fn_10, Memory load on source variable named `create_same_clone` (of method rule_reference_type) at offset (0) via [DW_OP_reg r7, DW_OP_piece null 64, UnsignedConstant 2, StackValue, DW_OP_piece null 8], (_fn_10_log (Inlined callee: call site at log.rs:15:5, function body in source: structs.rs:83:1), (_fn_11_cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct> (Inlined callee: call site at structs.rs:85:9, function body in source: log.rs:8:1), (_fn_15_log (Inlined callee: call site at log.rs:97:9, function body in source: structs.rs:74:1), Source variable named `self` (of method log) has no DWARF information (optimized out), Source variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], Source variable named `logger` (of method log) has no DWARF information (optimized out), Source variable named `tag` (of method log) has no DWARF information (optimized out), (_fn_16_log_scope_start (Inlined callee: call site at structs.rs:75:16, function body in source: core.rs:160:1), Source variable named `scope` (of method log_scope_start) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], Source variable named `self` (of method log_scope_start) has no DWARF information (optimized out), Source variable named `scope` (of method log_scope_start) has no DWARF information (optimized out), Source line info: core.rs:162:13]"
+        },
+        "65": {
+            "set_global": "",
+            "sbf_bytecode_address": 14592
+        },
+        "66": {
+            "sbf_bytecode_address": 14608
+        },
+        "67": {
+            "mangled_name": "CVT_calltrace_scope_start",
+            "sbf_bytecode_address": 14616
+        },
+        "68": {
+            "sbf_debug_edge_annotation": "[)_fn_16, (_fn_16_cvlr_log_with<u8> (Inlined callee: call site at structs.rs:76:9, function body in source: log.rs:8:1), Source variable named `logger` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `val` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `tag` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64], Source line info: core.rs:92:13]"
+        },
+        "69": {
+            "set_global": "",
+            "sbf_bytecode_address": 14624
+        },
+        "70": {
+            "sbf_debug_edge_annotation": "[Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64]]"
+        },
+        "71": {
+            "sbf_bytecode_address": 14640
+        },
+        "72": {
+            "sbf_bytecode_address": 14648
+        },
+        "73": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 14656
+        },
+        "74": {
+            "sbf_debug_edge_annotation": "[Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64], )_fn_16, (_fn_16_cvlr_log_with<u8> (Inlined callee: call site at structs.rs:77:9, function body in source: log.rs:8:1), Source variable named `logger` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `val` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `tag` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 13, StackValue, DW_OP_piece null 64], Source line info: core.rs:92:13]"
+        },
+        "75": {
+            "set_global": "",
+            "sbf_bytecode_address": 14664
+        },
+        "76": {
+            "sbf_debug_edge_annotation": "[Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 13, StackValue, DW_OP_piece null 64]]"
+        },
+        "77": {
+            "sbf_bytecode_address": 14680
+        },
+        "78": {
+            "sbf_bytecode_address": 14688
+        },
+        "79": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 14696
+        },
+        "80": {
+            "sbf_debug_edge_annotation": "[Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 13, StackValue, DW_OP_piece null 64], )_fn_16, (_fn_16_log_scope_end (Inlined callee: call site at structs.rs:78:16, function body in source: core.rs:167:1), Source variable named `self` (of method log_scope_end) has no DWARF information (optimized out), Source variable named `scope` (of method log_scope_end) has no DWARF information (optimized out), Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], Source line info: core.rs:169:13]"
+        },
+        "81": {
+            "set_global": "",
+            "sbf_bytecode_address": 14704
+        },
+        "82": {
+            "sbf_debug_edge_annotation": "[Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], )_fn_16, Source variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], )_fn_15, Source variable named `tag` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], (_fn_15_log (Inlined callee: call site at log.rs:97:9, function body in source: structs.rs:74:1), (_fn_16_log_scope_end (Inlined callee: call site at structs.rs:78:16, function body in source: core.rs:167:1)]"
+        },
+        "83": {
+            "sbf_bytecode_address": 14720
+        },
+        "84": {
+            "mangled_name": "CVT_calltrace_scope_end",
+            "sbf_bytecode_address": 14728
+        },
+        "85": {
+            "sbf_debug_edge_annotation": "[Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], )_fn_16, Source variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], )_fn_15, Source variable named `tag` (of method cvlr_log_with<&debugger_tests::certora::spec::structs::SubStruct>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 10, StackValue, DW_OP_piece null 64], )_fn_11, (_fn_11_cvlr_log_with<u8> (Inlined callee: call site at structs.rs:86:9, function body in source: log.rs:8:1), Source variable named `val` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `tag` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64], Source variable named `logger` (of method cvlr_log_with<u8>) has no DWARF information (optimized out), Source line info: core.rs:92:13]"
+        },
+        "86": {
+            "set_global": "",
+            "sbf_bytecode_address": 14736
+        },
+        "87": {
+            "sbf_bytecode_address": 14752
+        },
+        "88": {
+            "sbf_bytecode_address": 14760
+        },
+        "89": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 14768
+        },
+        "90": {
+            "sbf_debug_edge_annotation": "[Source variable named `tag` (of method cvlr_log_with<u8>) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 14, StackValue, DW_OP_piece null 64], )_fn_11, (_fn_11_log_scope_end (Inlined callee: call site at structs.rs:87:16, function body in source: core.rs:167:1), Source variable named `self` (of method log_scope_end) has no DWARF information (optimized out), Source variable named `scope` (of method log_scope_end) has no DWARF information (optimized out), Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64], Source line info: core.rs:169:13]"
+        },
+        "91": {
+            "set_global": "",
+            "sbf_bytecode_address": 14776
+        },
+        "92": {
+            "sbf_debug_edge_annotation": "[Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64], )_fn_11, Source variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_reg r1, DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64], (_fn_11_log_scope_end (Inlined callee: call site at structs.rs:87:16, function body in source: core.rs:167:1)]"
+        },
+        "93": {
+            "sbf_bytecode_address": 14792
+        },
+        "94": {
+            "mangled_name": "CVT_calltrace_scope_end",
+            "sbf_bytecode_address": 14800
+        },
+        "95": {
+            "sbf_debug_edge_annotation": "[Source variable named `scope` (of method log_scope_end) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64], )_fn_11, Source variable named `tag` (of method log) stored in DWARF .debug_loc [DW_OP_piece null 64, UnsignedConstant 17, StackValue, DW_OP_piece null 64], )_fn_10, (_fn_8_ne<debugger_tests::certora::spec::structs::ParentStruct, debugger_tests::certora::spec::structs::ParentStruct> (Inlined callee: call site at rule_reference_type.rs:17:18, function body in source: cmp.rs:263:1), Source variable named `self` (of method ne<debugger_tests::certora::spec::structs::ParentStruct, debugger_tests::certora::spec::structs::ParentStruct>) has no DWARF information (optimized out), Source variable named `other` (of method ne<debugger_tests::certora::spec::structs::ParentStruct, debugger_tests::certora::spec::structs::ParentStruct>) has no DWARF information (optimized out), (_fn_9_eq (Inlined callee: call site at cmp.rs:264:15, function body in source: structs.rs:61:1), Source variable named `self` (of method eq) has no DWARF information (optimized out), Source variable named `other` (of method eq) has no DWARF information (optimized out), (_fn_10_eq<debugger_tests::certora::spec::structs::SubStruct, debugger_tests::certora::spec::structs::SubStruct> (Inlined callee: call site at structs.rs:63:5, function body in source: cmp.rs:1679:1), Source variable named `self` (of method eq<debugger_tests::certora::spec::structs::SubStruct, debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out), Source variable named `other` (of method eq<debugger_tests::certora::spec::structs::SubStruct, debugger_tests::certora::spec::structs::SubStruct>) has no DWARF information (optimized out), (_fn_11_eq (Inlined callee: call site at cmp.rs:1680:13, function body in source: structs.rs:67:1), Source variable named `self` (of method eq) has no DWARF information (optimized out), Source variable named `other` (of method eq) has no DWARF information (optimized out), Source variable named `other` (of method eq) stored in DWARF .debug_loc [DW_OP_reg r7], Source line info: structs.rs:67:10]"
+        },
+        "96": {
+            "src_segment": "SourceSegment(range=structs.rs:67:10, content=PartialEq)]\n)",
+            "sbf_bytecode_address": 14808,
+            "loaded_as_number_for_pta": true
+        },
+        "97": {
+            "sbf_debug_edge_annotation": "[Source variable named `self` (of method eq) stored in DWARF .debug_loc [DW_OP_breg r10 6 (UnitOffset(0)), StackValue], Memory load on source variable named `other` (of method eq) at offset (0) via [DW_OP_reg r7], )_fn_11, )_fn_10, )_fn_9, )_fn_8, Memory load on source variable named `create_same_clone` (of method rule_reference_type) at offset (0) via [DW_OP_reg r7, DW_OP_piece null 64, UnsignedConstant 2, StackValue, DW_OP_piece null 8], (_fn_8_ne<debugger_tests::certora::spec::structs::ParentStruct, debugger_tests::certora::spec::structs::ParentStruct> (Inlined callee: call site at rule_reference_type.rs:17:18, function body in source: cmp.rs:263:1), (_fn_9_eq (Inlined callee: call site at cmp.rs:264:15, function body in source: structs.rs:61:1), (_fn_10_eq<debugger_tests::certora::spec::structs::SubStruct, debugger_tests::certora::spec::structs::SubStruct> (Inlined callee: call site at structs.rs:63:5, function body in source: cmp.rs:1679:1), (_fn_11_eq (Inlined callee: call site at cmp.rs:1680:13, function body in source: structs.rs:67:1)]"
+        },
+        "98": {
+            "sbf_bytecode_address": 14816,
+            "loaded_as_number_for_pta": true
+        },
+        "99": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `self` (of method eq) at offset (0) via [DW_OP_breg r10 6 (UnitOffset(0)), StackValue], )_fn_11, )_fn_10, )_fn_9, )_fn_8, Memory load on source variable named `substruct` (of method rule_reference_type) at offset (0) via [DW_OP_fbreg +6], Memory load on source variable named `struct1` (of method rule_reference_type) at offset (0) via [DW_OP_breg r10 6 (UnitOffset(0)), StackValue, DW_OP_piece null 64, UnsignedConstant 2, StackValue, DW_OP_piece null 8], (_fn_8_ne<debugger_tests::certora::spec::structs::ParentStruct, debugger_tests::certora::spec::structs::ParentStruct> (Inlined callee: call site at rule_reference_type.rs:17:18, function body in source: cmp.rs:263:1), (_fn_9_eq (Inlined callee: call site at cmp.rs:264:15, function body in source: structs.rs:61:1), (_fn_10_eq<debugger_tests::certora::spec::structs::SubStruct, debugger_tests::certora::spec::structs::SubStruct> (Inlined callee: call site at structs.rs:63:5, function body in source: cmp.rs:1679:1), (_fn_11_eq (Inlined callee: call site at cmp.rs:1680:13, function body in source: structs.rs:67:1)]"
+        },
+        "100": {
+            "lowered_assume": true
+        },
+        "101": {
+            "sbf_debug_edge_annotation": "[]"
+        },
+        "102": {
+            "sbf_bytecode_address": 14832
+        },
+        "103": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `other` (of method eq) at offset (1) via [DW_OP_reg r7]]"
+        },
+        "104": {
+            "sbf_bytecode_address": 14840
+        },
+        "105": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `self` (of method eq) at offset (1) via [DW_OP_breg r10 6 (UnitOffset(0)), StackValue], )_fn_11, )_fn_10, )_fn_9, )_fn_8, Memory load on source variable named `substruct` (of method rule_reference_type) at offset (1) via [DW_OP_fbreg +6], (_fn_8_ne<debugger_tests::certora::spec::structs::ParentStruct, debugger_tests::certora::spec::structs::ParentStruct> (Inlined callee: call site at rule_reference_type.rs:17:18, function body in source: cmp.rs:263:1), (_fn_9_eq (Inlined callee: call site at cmp.rs:264:15, function body in source: structs.rs:61:1), Source line info: structs.rs:61:10]"
+        },
+        "106": {
+            "sbf_debug_edge_annotation": "[)_fn_9, )_fn_8]"
+        },
+        "107": {
+            "sbf_debug_edge_annotation": "[Source variable named `c_` (of method rule_reference_type) has no DWARF information (optimized out), Source line info: log.rs:18:9]"
+        },
+        "108": {
+            "set_global": "",
+            "sbf_bytecode_address": 14864
+        },
+        "109": {
+            "sbf_bytecode_address": 14880
+        },
+        "110": {
+            "sbf_bytecode_address": 14888
+        },
+        "111": {
+            "sbf_debug_edge_annotation": "[Source line info: core.rs:40:9]"
+        },
+        "112": {
+            "sbf_bytecode_address": 14904
+        },
+        "113": {
+            "cvlr.range": "rule_reference_type.rs:17:1",
+            "mangled_name": "CVT_assert",
+            "user_assert": true,
+            "src_segment": "SourceSegment(range=rule_reference_type.rs:17:1, content=    cvlr_assert!(struct1 != create_same_clone);\n)",
+            "sbf_bytecode_address": 14912
+        },
+        "114": {
+            "unreachable_from_coi": true,
+            "comment": "OUT-COI"
+        }
+    }
+}

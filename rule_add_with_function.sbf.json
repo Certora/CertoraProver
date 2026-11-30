@@ -1,0 +1,323 @@
+{
+    "name": "rule_add_with_function",
+    "entry": "578_153",
+    "exit": "fresh_2137",
+    "blocks": [
+        {
+            "label": "578_153",
+            "predecessors": [],
+            "successors": [
+                "fresh_2137"
+            ],
+            "instructions": [
+                {
+                    "inst": "(_sp_0 (function body in source: rule_add_with_function.rs:4:1)\nSource line info: core.rs:155:13",
+                    "meta": 0
+                },
+                {
+                    "inst": "r1 = 40737 /*set_global*/ /* 0x1330 */",
+                    "meta": 1
+                },
+                {
+                    "inst": "r2 = 42 /* 0x1340 */",
+                    "meta": 2
+                },
+                {
+                    "inst": "r3 = 3 /* 0x1348 */",
+                    "meta": 3
+                },
+                {
+                    "inst": "call CVT_rule_location  /* 0x1350 */",
+                    "meta": 4
+                },
+                {
+                    "inst": "(_fn_5_nondet<u64> (Inlined callee: call site at rule_add_with_function.rs:5:19, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 5
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x1358 */",
+                    "meta": 6
+                },
+                {
+                    "inst": "r7 = r0 /* 0x1360 */",
+                    "meta": 7
+                },
+                {
+                    "inst": ")_fn_5\nSource variable named `input_a` (of method rule_add_with_function) stored in DWARF .debug_loc [DW_OP_reg r7]\n(_fn_6_nondet<u64> (Inlined callee: call site at rule_add_with_function.rs:6:19, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 8
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x1368 */",
+                    "meta": 9
+                },
+                {
+                    "inst": "r6 = r0 /* 0x1370 */",
+                    "meta": 10
+                },
+                {
+                    "inst": ")_fn_6\nSource variable named `input_b` (of method rule_add_with_function) stored in DWARF .debug_loc [DW_OP_reg r6]\nSource line info: core.rs:78:13",
+                    "meta": 11
+                },
+                {
+                    "inst": "r1 = 40779 /*set_global*/ /* 0x1378 */",
+                    "meta": 12
+                },
+                {
+                    "inst": "r2 = 49 /* 0x1388 */",
+                    "meta": 13
+                },
+                {
+                    "inst": "call CVT_calltrace_print_tag  /* 0x1390 */",
+                    "meta": 14
+                },
+                {
+                    "inst": "(_fn_7_faulty_add (Inlined callee: call site at rule_add_with_function.rs:7:29, function body in source: rule_add_with_function.rs:11:1)\nSource variable named `res` (of method faulty_add) has no DWARF information (optimized out)\nSource variable named `faulty_add_param1` (of method faulty_add) has no DWARF information (optimized out)\nSource variable named `faulty_add_param1` (of method faulty_add) stored in DWARF .debug_loc [DW_OP_reg r7]\nSource variable named `faulty_add_param2` (of method faulty_add) has no DWARF information (optimized out)\nSource variable named `faulty_add_param2` (of method faulty_add) stored in DWARF .debug_loc [DW_OP_reg r6]\nSource line info: rule_add_with_function.rs:12:15",
+                    "meta": 15
+                },
+                {
+                    "inst": "r6 = r6 +  r7 /* 0x1398 */",
+                    "meta": 16
+                },
+                {
+                    "inst": ")_fn_7\nSource variable named `faulty_add_result` (of method rule_add_with_function) stored in DWARF .debug_loc [DW_OP_reg r6]\nSource line info: core.rs:92:13",
+                    "meta": 17
+                },
+                {
+                    "inst": "r1 = 40828 /*set_global*/ /* 0x13a0 */",
+                    "meta": 18
+                },
+                {
+                    "inst": "r2 = 17 /* 0x13b0 */",
+                    "meta": 19
+                },
+                {
+                    "inst": "r3 = r6 /* 0x13b8 */",
+                    "meta": 20
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x13c0 */",
+                    "meta": 21
+                },
+                {
+                    "inst": "Source line info: rule_add_with_function.rs:8:40",
+                    "meta": 22
+                },
+                {
+                    "inst": "r6 = r6 +  1 /* 0x13c8 */",
+                    "meta": 23
+                },
+                {
+                    "inst": "Source line info: core.rs:92:13",
+                    "meta": 24
+                },
+                {
+                    "inst": "r1 = 40845 /*set_global*/ /* 0x13d0 */",
+                    "meta": 25
+                },
+                {
+                    "inst": "r2 = 21 /* 0x13e0 */",
+                    "meta": 26
+                },
+                {
+                    "inst": "r3 = r6 /* 0x13e8 */",
+                    "meta": 27
+                },
+                {
+                    "inst": "call CVT_calltrace_print_u64_1  /* 0x13f0 */",
+                    "meta": 28
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_add_with_function) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 29
+                },
+                {
+                    "inst": "r1 = 40737 /*set_global*/ /* 0x13f8 */",
+                    "meta": 30
+                },
+                {
+                    "inst": "r2 = 42 /* 0x1408 */",
+                    "meta": 31
+                },
+                {
+                    "inst": "r3 = 8 /* 0x1410 */",
+                    "meta": 32
+                },
+                {
+                    "inst": "Source line info: core.rs:40:9",
+                    "meta": 33
+                },
+                {
+                    "inst": "r1 = 0 /* 0x1420 */",
+                    "meta": 34
+                },
+                {
+                    "inst": "assert(r1 != 0)  /* 0x1428 */",
+                    "meta": 35
+                },
+                {
+                    "inst": "call abort  /*OUT-COI*/",
+                    "meta": 36
+                },
+                {
+                    "inst": "goto fresh_2137 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2136",
+            "predecessors": [],
+            "successors": [
+                "fresh_2137"
+            ],
+            "instructions": [
+                {
+                    "inst": "goto fresh_2137 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2137",
+            "predecessors": [
+                "578_153",
+                "fresh_2136"
+            ],
+            "successors": [],
+            "instructions": [
+                {
+                    "inst": "exit "
+                }
+            ]
+        }
+    ],
+    "metas": {
+        "0": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_add_with_function.rs:4:1), Source line info: core.rs:155:13]"
+        },
+        "1": {
+            "set_global": "",
+            "sbf_bytecode_address": 4912
+        },
+        "2": {
+            "sbf_bytecode_address": 4928
+        },
+        "3": {
+            "sbf_bytecode_address": 4936
+        },
+        "4": {
+            "mangled_name": "CVT_rule_location",
+            "sbf_bytecode_address": 4944
+        },
+        "5": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<u64> (Inlined callee: call site at rule_add_with_function.rs:5:19, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "6": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 4952
+        },
+        "7": {
+            "sbf_bytecode_address": 4960
+        },
+        "8": {
+            "sbf_debug_edge_annotation": "[)_fn_5, Source variable named `input_a` (of method rule_add_with_function) stored in DWARF .debug_loc [DW_OP_reg r7], (_fn_6_nondet<u64> (Inlined callee: call site at rule_add_with_function.rs:6:19, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "9": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 4968
+        },
+        "10": {
+            "sbf_bytecode_address": 4976
+        },
+        "11": {
+            "sbf_debug_edge_annotation": "[)_fn_6, Source variable named `input_b` (of method rule_add_with_function) stored in DWARF .debug_loc [DW_OP_reg r6], Source line info: core.rs:78:13]"
+        },
+        "12": {
+            "set_global": "",
+            "sbf_bytecode_address": 4984
+        },
+        "13": {
+            "sbf_bytecode_address": 5000
+        },
+        "14": {
+            "mangled_name": "CVT_calltrace_print_tag",
+            "sbf_bytecode_address": 5008
+        },
+        "15": {
+            "sbf_debug_edge_annotation": "[(_fn_7_faulty_add (Inlined callee: call site at rule_add_with_function.rs:7:29, function body in source: rule_add_with_function.rs:11:1), Source variable named `res` (of method faulty_add) has no DWARF information (optimized out), Source variable named `faulty_add_param1` (of method faulty_add) has no DWARF information (optimized out), Source variable named `faulty_add_param1` (of method faulty_add) stored in DWARF .debug_loc [DW_OP_reg r7], Source variable named `faulty_add_param2` (of method faulty_add) has no DWARF information (optimized out), Source variable named `faulty_add_param2` (of method faulty_add) stored in DWARF .debug_loc [DW_OP_reg r6], Source line info: rule_add_with_function.rs:12:15]"
+        },
+        "16": {
+            "src_segment": "SourceSegment(range=rule_add_with_function.rs:12:15, content=faulty_add_param1 + faulty_add_param2;\n)",
+            "sbf_bytecode_address": 5016
+        },
+        "17": {
+            "sbf_debug_edge_annotation": "[)_fn_7, Source variable named `faulty_add_result` (of method rule_add_with_function) stored in DWARF .debug_loc [DW_OP_reg r6], Source line info: core.rs:92:13]"
+        },
+        "18": {
+            "set_global": "",
+            "sbf_bytecode_address": 5024
+        },
+        "19": {
+            "sbf_bytecode_address": 5040
+        },
+        "20": {
+            "sbf_bytecode_address": 5048
+        },
+        "21": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 5056
+        },
+        "22": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_add_with_function.rs:8:40]"
+        },
+        "23": {
+            "src_segment": "SourceSegment(range=rule_add_with_function.rs:8:40, content=input_a + input_b + 1);\n)",
+            "sbf_bytecode_address": 5064
+        },
+        "24": {
+            "sbf_debug_edge_annotation": "[Source line info: core.rs:92:13]"
+        },
+        "25": {
+            "set_global": "",
+            "sbf_bytecode_address": 5072
+        },
+        "26": {
+            "sbf_bytecode_address": 5088
+        },
+        "27": {
+            "sbf_bytecode_address": 5096
+        },
+        "28": {
+            "mangled_name": "CVT_calltrace_print_u64_1",
+            "sbf_bytecode_address": 5104
+        },
+        "29": {
+            "sbf_debug_edge_annotation": "[Source variable named `c_` (of method rule_add_with_function) has no DWARF information (optimized out), Source line info: log.rs:18:9]"
+        },
+        "30": {
+            "set_global": "",
+            "sbf_bytecode_address": 5112
+        },
+        "31": {
+            "sbf_bytecode_address": 5128
+        },
+        "32": {
+            "sbf_bytecode_address": 5136
+        },
+        "33": {
+            "sbf_debug_edge_annotation": "[Source line info: core.rs:40:9]"
+        },
+        "34": {
+            "sbf_bytecode_address": 5152
+        },
+        "35": {
+            "cvlr.range": "rule_add_with_function.rs:8:1",
+            "mangled_name": "CVT_assert",
+            "user_assert": true,
+            "src_segment": "SourceSegment(range=rule_add_with_function.rs:8:1, content=    cvlr_assert_eq!(faulty_add_result, input_a + input_b + 1);\n)",
+            "sbf_bytecode_address": 5160
+        },
+        "36": {
+            "unreachable_from_coi": true,
+            "comment": "OUT-COI"
+        }
+    }
+}

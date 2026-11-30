@@ -1,0 +1,827 @@
+{
+    "name": "rule_array_test3",
+    "entry": "721_174",
+    "exit": "fresh_2119",
+    "blocks": [
+        {
+            "label": "721_174",
+            "predecessors": [],
+            "successors": [
+                "fresh_1163",
+                "fresh_1164"
+            ],
+            "instructions": [
+                {
+                    "inst": "(_sp_0 (function body in source: rule_array_test3.rs:20:1)\nSource line info: core.rs:155:13",
+                    "meta": 0
+                },
+                {
+                    "inst": "r1 = 41016 /*set_global*/ /* 0x17a8 */",
+                    "meta": 1
+                },
+                {
+                    "inst": "r2 = 36 /* 0x17b8 */",
+                    "meta": 2
+                },
+                {
+                    "inst": "r3 = 19 /* 0x17c0 */",
+                    "meta": 3
+                },
+                {
+                    "inst": "call CVT_rule_location  /* 0x17c8 */",
+                    "meta": 4
+                },
+                {
+                    "inst": "r1 = 7 /* 0x17d0 */",
+                    "meta": 5
+                },
+                {
+                    "inst": "Source line info: rule_array_test3.rs:22:20",
+                    "meta": 6
+                },
+                {
+                    "inst": "*(u64 *) (r10 + -32) = r1 /* 0x17d8 */",
+                    "meta": 7
+                },
+                {
+                    "inst": "r6 = 8 /* 0x17e0 */",
+                    "meta": 8
+                },
+                {
+                    "inst": "*(u8 *) (r10 + -20) = r6 /* 0x17e8 */",
+                    "meta": 9
+                },
+                {
+                    "inst": "r7 = 10 /* 0x17f0 */",
+                    "meta": 10
+                },
+                {
+                    "inst": "*(u32 *) (r10 + -24) = r7 /* 0x17f8 */",
+                    "meta": 11
+                },
+                {
+                    "inst": "(_fn_5_nondet<u64> (Inlined callee: call site at rule_array_test3.rs:22:76, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 12
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x1800 */",
+                    "meta": 13
+                },
+                {
+                    "inst": ")_fn_5\nSource line info: rule_array_test3.rs:22:50",
+                    "meta": 14
+                },
+                {
+                    "inst": "*(u32 *) (r10 + -8) = r7 /* 0x1808 */",
+                    "meta": 15
+                },
+                {
+                    "inst": "Source line info: rule_array_test3.rs:22:19",
+                    "meta": 16
+                },
+                {
+                    "inst": "*(u64 *) (r10 + -48) = r0 /* 0x1810 */",
+                    "meta": 17
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0x1818 */ /*call_id=177*/ /*promoted_memcpy*/",
+                    "meta": 18
+                },
+                {
+                    "inst": "r1 = r10"
+                },
+                {
+                    "inst": "r1 = r1 +  -64 /*promoted_memcpy*/",
+                    "meta": 19
+                },
+                {
+                    "inst": "r2 = r10"
+                },
+                {
+                    "inst": "r2 = r2 +  -32 /*promoted_memcpy*/",
+                    "meta": 19
+                },
+                {
+                    "inst": "r3 = 16"
+                },
+                {
+                    "inst": "call sol_memcpy_  /* 0x1818 */ /*promoted_memcpy*/",
+                    "meta": 20
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0x1818 */ /*call_id=177*/ /*promoted_memcpy*/",
+                    "meta": 18
+                },
+                {
+                    "inst": "Source line info: rule_array_test3.rs:22:50",
+                    "meta": 21
+                },
+                {
+                    "inst": "*(u8 *) (r10 + -4) = r6 /* 0x1838 */",
+                    "meta": 22
+                },
+                {
+                    "inst": "Source line info: rule_array_test3.rs:22:19",
+                    "meta": 16
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0x1840 */ /*call_id=178*/ /*promoted_memcpy*/",
+                    "meta": 23
+                },
+                {
+                    "inst": "r1 = r10"
+                },
+                {
+                    "inst": "r1 = r1 +  -40 /*promoted_memcpy*/",
+                    "meta": 19
+                },
+                {
+                    "inst": "r2 = r10"
+                },
+                {
+                    "inst": "r2 = r2 +  -8 /*promoted_memcpy*/",
+                    "meta": 19
+                },
+                {
+                    "inst": "r3 = 8"
+                },
+                {
+                    "inst": "call sol_memcpy_  /* 0x1840 */ /*promoted_memcpy*/",
+                    "meta": 24
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0x1840 */ /*call_id=178*/ /*promoted_memcpy*/",
+                    "meta": 23
+                },
+                {
+                    "inst": "(_fn_5_new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]> (Inlined callee: call site at rule_array_test3.rs:22:10, function body in source: boxed.rs:216:1)\nMemory load on source variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) at offset (24) via [DW_OP_fbreg +0]\nSource variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) has no DWARF information (optimized out)\nSource variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) stored in DWARF .debug_loc [DW_OP_fbreg +0]\nSource line info: alloc.rs:102:9",
+                    "meta": 25
+                },
+                {
+                    "inst": "r1 = 32 /* 0x1850 */",
+                    "meta": 26
+                },
+                {
+                    "inst": "r2 = 8 /* 0x1858 */",
+                    "meta": 27
+                },
+                {
+                    "inst": "call __rust_alloc  /* 0x1860 */",
+                    "meta": 28
+                },
+                {
+                    "inst": "r6 = r0 /* 0x1868 */",
+                    "meta": 29
+                },
+                {
+                    "inst": "Source line info: non_null.rs:247:13",
+                    "meta": 30
+                },
+                {
+                    "inst": "assume(r6 != 0) ",
+                    "meta": 31
+                },
+                {
+                    "inst": "Source line info: boxed.rs:218:18",
+                    "meta": 32
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0x1890 */ /*call_id=179*/ /*promoted_memcpy*/",
+                    "meta": 33
+                },
+                {
+                    "inst": "r1 = r6"
+                },
+                {
+                    "inst": "r1 = r1 +  24 /*promoted_memcpy*/",
+                    "meta": 19
+                },
+                {
+                    "inst": "r2 = r10"
+                },
+                {
+                    "inst": "r2 = r2 +  -40 /*promoted_memcpy*/",
+                    "meta": 19
+                },
+                {
+                    "inst": "r3 = 8"
+                },
+                {
+                    "inst": "call sol_memcpy_  /* 0x1890 */ /*promoted_memcpy*/",
+                    "meta": 34
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0x1890 */ /*call_id=179*/ /*promoted_memcpy*/",
+                    "meta": 33
+                },
+                {
+                    "inst": "Memory load on source variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) at offset (24) via [DW_OP_fbreg +0]",
+                    "meta": 35
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0x18a0 */ /*call_id=180*/ /*promoted_memcpy*/",
+                    "meta": 36
+                },
+                {
+                    "inst": "r1 = r6"
+                },
+                {
+                    "inst": "r1 = r1 +  16 /*promoted_memcpy*/",
+                    "meta": 19
+                },
+                {
+                    "inst": "r2 = r10"
+                },
+                {
+                    "inst": "r2 = r2 +  -48 /*promoted_memcpy*/",
+                    "meta": 19
+                },
+                {
+                    "inst": "r3 = 8"
+                },
+                {
+                    "inst": "call sol_memcpy_  /* 0x18a0 */ /*promoted_memcpy*/",
+                    "meta": 37
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0x18a0 */ /*call_id=180*/ /*promoted_memcpy*/",
+                    "meta": 36
+                },
+                {
+                    "inst": "Memory load on source variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) at offset (16) via [DW_OP_fbreg +0]",
+                    "meta": 38
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0x18b0 */ /*call_id=181*/ /*promoted_memcpy*/",
+                    "meta": 39
+                },
+                {
+                    "inst": "r1 = r6"
+                },
+                {
+                    "inst": "r1 = r1 +  8 /*promoted_memcpy*/",
+                    "meta": 19
+                },
+                {
+                    "inst": "r2 = r10"
+                },
+                {
+                    "inst": "r2 = r2 +  -56 /*promoted_memcpy*/",
+                    "meta": 19
+                },
+                {
+                    "inst": "r3 = 8"
+                },
+                {
+                    "inst": "call sol_memcpy_  /* 0x18b0 */ /*promoted_memcpy*/",
+                    "meta": 40
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0x18b0 */ /*call_id=181*/ /*promoted_memcpy*/",
+                    "meta": 39
+                },
+                {
+                    "inst": "Memory load on source variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) at offset (8) via [DW_OP_fbreg +0]",
+                    "meta": 41
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0x18c0 */ /*call_id=182*/ /*promoted_memcpy*/",
+                    "meta": 42
+                },
+                {
+                    "inst": "r1 = r6"
+                },
+                {
+                    "inst": "r1 = r1 +  0 /*promoted_memcpy*/",
+                    "meta": 19
+                },
+                {
+                    "inst": "r2 = r10"
+                },
+                {
+                    "inst": "r2 = r2 +  -64 /*promoted_memcpy*/",
+                    "meta": 19
+                },
+                {
+                    "inst": "r3 = 8"
+                },
+                {
+                    "inst": "call sol_memcpy_  /* 0x18c0 */ /*promoted_memcpy*/",
+                    "meta": 43
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0x18c0 */ /*call_id=182*/ /*promoted_memcpy*/",
+                    "meta": 42
+                },
+                {
+                    "inst": "Memory load on source variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) at offset (0) via [DW_OP_fbreg +0]",
+                    "meta": 44
+                },
+                {
+                    "inst": "r7 = 0 /* 0x18d0 */",
+                    "meta": 45
+                },
+                {
+                    "inst": ")_fn_5\nSource line info: rule_array_test3.rs:25:34",
+                    "meta": 46
+                },
+                {
+                    "inst": "r1 = *(u32 *) (r6 + 24) /* 0x18d8 */ /*loaded_as_number_for_pta*/",
+                    "meta": 47
+                },
+                {
+                    "inst": "Source variable named `foo_one` (of method rule_array_test3) stored in DWARF .debug_loc [DW_OP_breg r6 16 (UnitOffset(0)), StackValue]\nSource variable named `foo_zero` (of method rule_array_test3) stored in DWARF .debug_loc [DW_OP_reg r6]\nSource variable named `two_foos` (of method rule_array_test3) stored in DWARF .debug_loc [DW_OP_reg r6]\nMemory load on source variable named `foo_one` (of method rule_array_test3) at offset (8) via [DW_OP_breg r6 16 (UnitOffset(0)), StackValue]\nMemory load on source variable named `two_foos` (of method rule_array_test3) at offset (24) via [DW_OP_reg r6]\nSource line info: rule_array_test3.rs:25:18",
+                    "meta": 48
+                },
+                {
+                    "inst": "r2 = *(u32 *) (r6 + 8) /* 0x18e0 */ /*loaded_as_number_for_pta*/",
+                    "meta": 49
+                },
+                {
+                    "inst": "Memory load on source variable named `foo_zero` (of method rule_array_test3) at offset (8) via [DW_OP_reg r6]\nMemory load on source variable named `two_foos` (of method rule_array_test3) at offset (8) via [DW_OP_reg r6]",
+                    "meta": 50
+                },
+                {
+                    "inst": "if (r2 != r1) then goto fresh_1163 else goto fresh_1164 /* 0x18e8 */",
+                    "meta": 51
+                }
+            ]
+        },
+        {
+            "label": "770_177",
+            "predecessors": [
+                "fresh_1163",
+                "fresh_1165",
+                "fresh_1166"
+            ],
+            "successors": [
+                "fresh_2119"
+            ],
+            "instructions": [
+                {
+                    "inst": "r1 = 41016 /*set_global*/ /* 0x1930 */",
+                    "meta": 52
+                },
+                {
+                    "inst": "r2 = 36 /* 0x1940 */",
+                    "meta": 53
+                },
+                {
+                    "inst": "r3 = 25 /* 0x1948 */",
+                    "meta": 54
+                },
+                {
+                    "inst": "Source line info: core.rs:40:9",
+                    "meta": 55
+                },
+                {
+                    "inst": "r7 = r7 and  1 /* 0x1958 */",
+                    "meta": 56
+                },
+                {
+                    "inst": "r1 = r7 /* 0x1960 */",
+                    "meta": 57
+                },
+                {
+                    "inst": "assert(r1 != 0)  /* 0x1968 */",
+                    "meta": 58
+                },
+                {
+                    "inst": "call abort  /*OUT-COI*/",
+                    "meta": 59
+                },
+                {
+                    "inst": "goto fresh_2119 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1163",
+            "predecessors": [
+                "721_174"
+            ],
+            "successors": [
+                "770_177"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r2 != r1) ",
+                    "meta": 31
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_array_test3) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 60
+                },
+                {
+                    "inst": "goto 770_177 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1164",
+            "predecessors": [
+                "721_174"
+            ],
+            "successors": [
+                "fresh_1165",
+                "fresh_1166"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r2 == r1) ",
+                    "meta": 31
+                },
+                {
+                    "inst": "Source line info: rule_array_test3.rs:26:40",
+                    "meta": 61
+                },
+                {
+                    "inst": "r1 = *(u8 *) (r6 + 28) /* 0x18f0 */ /*loaded_as_number_for_pta*/",
+                    "meta": 62
+                },
+                {
+                    "inst": "Memory load on source variable named `foo_one` (of method rule_array_test3) at offset (12) via [DW_OP_breg r6 16 (UnitOffset(0)), StackValue]\nMemory load on source variable named `two_foos` (of method rule_array_test3) at offset (28) via [DW_OP_reg r6]\nSource line info: rule_array_test3.rs:26:24",
+                    "meta": 63
+                },
+                {
+                    "inst": "r2 = *(u8 *) (r6 + 12) /* 0x18f8 */ /*loaded_as_number_for_pta*/",
+                    "meta": 64
+                },
+                {
+                    "inst": "Memory load on source variable named `foo_zero` (of method rule_array_test3) at offset (12) via [DW_OP_reg r6]\nMemory load on source variable named `two_foos` (of method rule_array_test3) at offset (12) via [DW_OP_reg r6]",
+                    "meta": 65
+                },
+                {
+                    "inst": "if (r2 != r1) then goto fresh_1165 else goto fresh_1166 /* 0x1900 */",
+                    "meta": 66
+                }
+            ]
+        },
+        {
+            "label": "fresh_1165",
+            "predecessors": [
+                "fresh_1164"
+            ],
+            "successors": [
+                "770_177"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r2 != r1) ",
+                    "meta": 31
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_array_test3) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 60
+                },
+                {
+                    "inst": "goto 770_177 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1166",
+            "predecessors": [
+                "fresh_1164"
+            ],
+            "successors": [
+                "770_177"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r2 == r1) ",
+                    "meta": 31
+                },
+                {
+                    "inst": "Source line info: rule_array_test3.rs:27:40",
+                    "meta": 67
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r6 + 16) /* 0x1908 */",
+                    "meta": 68
+                },
+                {
+                    "inst": "Memory load on source variable named `foo_one` (of method rule_array_test3) at offset (0) via [DW_OP_breg r6 16 (UnitOffset(0)), StackValue]\nMemory load on source variable named `two_foos` (of method rule_array_test3) at offset (16) via [DW_OP_reg r6]\nSource line info: rule_array_test3.rs:27:24",
+                    "meta": 69
+                },
+                {
+                    "inst": "r2 = *(u64 *) (r6 + 0) /* 0x1910 */",
+                    "meta": 70
+                },
+                {
+                    "inst": "Memory load on source variable named `foo_zero` (of method rule_array_test3) at offset (0) via [DW_OP_reg r6]\nMemory load on source variable named `two_foos` (of method rule_array_test3) at offset (0) via [DW_OP_reg r6]",
+                    "meta": 71
+                },
+                {
+                    "inst": "r7 = select(r2 != r1, 1, 0) "
+                },
+                {
+                    "inst": "",
+                    "meta": 72
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_array_test3) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 60
+                },
+                {
+                    "inst": "goto 770_177  /* 0x1920 */",
+                    "meta": 73
+                }
+            ]
+        },
+        {
+            "label": "fresh_2118",
+            "predecessors": [],
+            "successors": [
+                "fresh_2119"
+            ],
+            "instructions": [
+                {
+                    "inst": "goto fresh_2119 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_2119",
+            "predecessors": [
+                "770_177",
+                "fresh_2118"
+            ],
+            "successors": [],
+            "instructions": [
+                {
+                    "inst": "exit "
+                }
+            ]
+        }
+    ],
+    "metas": {
+        "0": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_array_test3.rs:20:1), Source line info: core.rs:155:13]"
+        },
+        "1": {
+            "set_global": "",
+            "sbf_bytecode_address": 6056
+        },
+        "2": {
+            "sbf_bytecode_address": 6072
+        },
+        "3": {
+            "sbf_bytecode_address": 6080
+        },
+        "4": {
+            "mangled_name": "CVT_rule_location",
+            "sbf_bytecode_address": 6088
+        },
+        "5": {
+            "sbf_bytecode_address": 6096
+        },
+        "6": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_array_test3.rs:22:20]"
+        },
+        "7": {
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:22:20, content=Foo{el1: 10, el2: 8, el3: 7}, Foo{el1: 10, el2: 8, el3: nondet()}]);\n)",
+            "sbf_bytecode_address": 6104
+        },
+        "8": {
+            "sbf_bytecode_address": 6112
+        },
+        "9": {
+            "sbf_bytecode_address": 6120
+        },
+        "10": {
+            "sbf_bytecode_address": 6128
+        },
+        "11": {
+            "sbf_bytecode_address": 6136
+        },
+        "12": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<u64> (Inlined callee: call site at rule_array_test3.rs:22:76, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "13": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 6144
+        },
+        "14": {
+            "sbf_debug_edge_annotation": "[)_fn_5, Source line info: rule_array_test3.rs:22:50]"
+        },
+        "15": {
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:22:50, content=Foo{el1: 10, el2: 8, el3: nondet()}]);\n)",
+            "sbf_bytecode_address": 6152
+        },
+        "16": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_array_test3.rs:22:19]"
+        },
+        "17": {
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:22:19, content=[Foo{el1: 10, el2: 8, el3: 7}, Foo{el1: 10, el2: 8, el3: nondet()}]);\n)",
+            "sbf_bytecode_address": 6160
+        },
+        "18": {
+            "sbf_bytecode_address": 6168,
+            "call_id": 177,
+            "promoted_memcpy": true
+        },
+        "19": {
+            "promoted_memcpy": true
+        },
+        "20": {
+            "sbf_bytecode_address": 6168,
+            "promoted_memcpy": true
+        },
+        "21": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_array_test3.rs:22:50]"
+        },
+        "22": {
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:22:50, content=Foo{el1: 10, el2: 8, el3: nondet()}]);\n)",
+            "sbf_bytecode_address": 6200
+        },
+        "23": {
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:22:19, content=[Foo{el1: 10, el2: 8, el3: 7}, Foo{el1: 10, el2: 8, el3: nondet()}]);\n)",
+            "sbf_bytecode_address": 6208,
+            "call_id": 178,
+            "promoted_memcpy": true
+        },
+        "24": {
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:22:19, content=[Foo{el1: 10, el2: 8, el3: 7}, Foo{el1: 10, el2: 8, el3: nondet()}]);\n)",
+            "sbf_bytecode_address": 6208,
+            "promoted_memcpy": true
+        },
+        "25": {
+            "sbf_debug_edge_annotation": "[(_fn_5_new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]> (Inlined callee: call site at rule_array_test3.rs:22:10, function body in source: boxed.rs:216:1), Memory load on source variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) at offset (24) via [DW_OP_fbreg +0], Source variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) has no DWARF information (optimized out), Source variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) stored in DWARF .debug_loc [DW_OP_fbreg +0], Source line info: alloc.rs:102:9]"
+        },
+        "26": {
+            "sbf_bytecode_address": 6224
+        },
+        "27": {
+            "sbf_bytecode_address": 6232
+        },
+        "28": {
+            "mangled_name": "__rust_alloc",
+            "sbf_bytecode_address": 6240,
+            "external_function_arity": 5
+        },
+        "29": {
+            "sbf_bytecode_address": 6248
+        },
+        "30": {
+            "sbf_debug_edge_annotation": "[Source line info: non_null.rs:247:13]"
+        },
+        "31": {
+            "lowered_assume": true
+        },
+        "32": {
+            "sbf_debug_edge_annotation": "[Source line info: boxed.rs:218:18]"
+        },
+        "33": {
+            "sbf_bytecode_address": 6288,
+            "call_id": 179,
+            "promoted_memcpy": true
+        },
+        "34": {
+            "sbf_bytecode_address": 6288,
+            "promoted_memcpy": true
+        },
+        "35": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) at offset (24) via [DW_OP_fbreg +0]]"
+        },
+        "36": {
+            "sbf_bytecode_address": 6304,
+            "call_id": 180,
+            "promoted_memcpy": true
+        },
+        "37": {
+            "sbf_bytecode_address": 6304,
+            "promoted_memcpy": true
+        },
+        "38": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) at offset (16) via [DW_OP_fbreg +0]]"
+        },
+        "39": {
+            "sbf_bytecode_address": 6320,
+            "call_id": 181,
+            "promoted_memcpy": true
+        },
+        "40": {
+            "sbf_bytecode_address": 6320,
+            "promoted_memcpy": true
+        },
+        "41": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) at offset (8) via [DW_OP_fbreg +0]]"
+        },
+        "42": {
+            "sbf_bytecode_address": 6336,
+            "call_id": 182,
+            "promoted_memcpy": true
+        },
+        "43": {
+            "sbf_bytecode_address": 6336,
+            "promoted_memcpy": true
+        },
+        "44": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `x` (of method new<[debugger_tests::certora::spec::rule_array_test3::Foo; 2]>) at offset (0) via [DW_OP_fbreg +0]]"
+        },
+        "45": {
+            "sbf_bytecode_address": 6352
+        },
+        "46": {
+            "sbf_debug_edge_annotation": "[)_fn_5, Source line info: rule_array_test3.rs:25:34]"
+        },
+        "47": {
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:25:34, content=foo_one.el1\n)",
+            "sbf_bytecode_address": 6360,
+            "loaded_as_number_for_pta": true
+        },
+        "48": {
+            "sbf_debug_edge_annotation": "[Source variable named `foo_one` (of method rule_array_test3) stored in DWARF .debug_loc [DW_OP_breg r6 16 (UnitOffset(0)), StackValue], Source variable named `foo_zero` (of method rule_array_test3) stored in DWARF .debug_loc [DW_OP_reg r6], Source variable named `two_foos` (of method rule_array_test3) stored in DWARF .debug_loc [DW_OP_reg r6], Memory load on source variable named `foo_one` (of method rule_array_test3) at offset (8) via [DW_OP_breg r6 16 (UnitOffset(0)), StackValue], Memory load on source variable named `two_foos` (of method rule_array_test3) at offset (24) via [DW_OP_reg r6], Source line info: rule_array_test3.rs:25:18]"
+        },
+        "49": {
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:25:18, content=foo_zero.el1 == foo_one.el1\n)",
+            "sbf_bytecode_address": 6368,
+            "loaded_as_number_for_pta": true
+        },
+        "50": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `foo_zero` (of method rule_array_test3) at offset (8) via [DW_OP_reg r6], Memory load on source variable named `two_foos` (of method rule_array_test3) at offset (8) via [DW_OP_reg r6]]"
+        },
+        "51": {
+            "sbf_bytecode_address": 6376
+        },
+        "52": {
+            "set_global": "",
+            "sbf_bytecode_address": 6448
+        },
+        "53": {
+            "sbf_bytecode_address": 6464
+        },
+        "54": {
+            "sbf_bytecode_address": 6472
+        },
+        "55": {
+            "sbf_debug_edge_annotation": "[Source line info: core.rs:40:9]"
+        },
+        "56": {
+            "sbf_bytecode_address": 6488
+        },
+        "57": {
+            "sbf_bytecode_address": 6496
+        },
+        "58": {
+            "cvlr.range": "rule_array_test3.rs:25:1",
+            "mangled_name": "CVT_assert",
+            "user_assert": true,
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:25:1, content=    cvlr_assert!(foo_zero.el1 == foo_one.el1\n)",
+            "sbf_bytecode_address": 6504
+        },
+        "59": {
+            "unreachable_from_coi": true,
+            "comment": "OUT-COI"
+        },
+        "60": {
+            "sbf_debug_edge_annotation": "[Source variable named `c_` (of method rule_array_test3) has no DWARF information (optimized out), Source line info: log.rs:18:9]"
+        },
+        "61": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_array_test3.rs:26:40]"
+        },
+        "62": {
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:26:40, content=foo_one.el2 \n)",
+            "sbf_bytecode_address": 6384,
+            "loaded_as_number_for_pta": true
+        },
+        "63": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `foo_one` (of method rule_array_test3) at offset (12) via [DW_OP_breg r6 16 (UnitOffset(0)), StackValue], Memory load on source variable named `two_foos` (of method rule_array_test3) at offset (28) via [DW_OP_reg r6], Source line info: rule_array_test3.rs:26:24]"
+        },
+        "64": {
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:26:24, content=foo_zero.el2 == foo_one.el2 \n)",
+            "sbf_bytecode_address": 6392,
+            "loaded_as_number_for_pta": true
+        },
+        "65": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `foo_zero` (of method rule_array_test3) at offset (12) via [DW_OP_reg r6], Memory load on source variable named `two_foos` (of method rule_array_test3) at offset (12) via [DW_OP_reg r6]]"
+        },
+        "66": {
+            "sbf_bytecode_address": 6400
+        },
+        "67": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_array_test3.rs:27:40]"
+        },
+        "68": {
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:27:40, content=foo_one.el3);\n)",
+            "sbf_bytecode_address": 6408
+        },
+        "69": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `foo_one` (of method rule_array_test3) at offset (0) via [DW_OP_breg r6 16 (UnitOffset(0)), StackValue], Memory load on source variable named `two_foos` (of method rule_array_test3) at offset (16) via [DW_OP_reg r6], Source line info: rule_array_test3.rs:27:24]"
+        },
+        "70": {
+            "src_segment": "SourceSegment(range=rule_array_test3.rs:27:24, content=foo_zero.el3 != foo_one.el3);\n)",
+            "sbf_bytecode_address": 6416
+        },
+        "71": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `foo_zero` (of method rule_array_test3) at offset (0) via [DW_OP_reg r6], Memory load on source variable named `two_foos` (of method rule_array_test3) at offset (0) via [DW_OP_reg r6]]"
+        },
+        "72": {
+            "sbf_debug_edge_annotation": "[]"
+        },
+        "73": {
+            "sbf_bytecode_address": 6432
+        }
+    }
+}

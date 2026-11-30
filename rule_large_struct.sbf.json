@@ -1,0 +1,975 @@
+{
+    "name": "rule_large_struct",
+    "entry": "1050_214",
+    "exit": "fresh_1762",
+    "blocks": [
+        {
+            "label": "1050_214",
+            "predecessors": [],
+            "successors": [
+                "fresh_977",
+                "fresh_978"
+            ],
+            "instructions": [
+                {
+                    "inst": "(_sp_0 (function body in source: rule_large_struct.rs:5:1)\nSource line info: core.rs:155:13",
+                    "meta": 0
+                },
+                {
+                    "inst": "r1 = 41298 /*set_global*/ /* 0x21f0 */",
+                    "meta": 1
+                },
+                {
+                    "inst": "r2 = 37 /* 0x2200 */",
+                    "meta": 2
+                },
+                {
+                    "inst": "r3 = 4 /* 0x2208 */",
+                    "meta": 3
+                },
+                {
+                    "inst": "call CVT_rule_location  /* 0x2210 */",
+                    "meta": 4
+                },
+                {
+                    "inst": "(_fn_5_nondet<debugger_tests::certora::spec::structs::LargeStruct> (Inlined callee: call site at rule_large_struct.rs:6:32, function body in source: core.rs:16:1)\n(_fn_6_nondet (Inlined callee: call site at core.rs:17:5, function body in source: structs.rs:39:1)\n(_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:41:22, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 5
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x2218 */",
+                    "meta": 6
+                },
+                {
+                    "inst": "r8 = r0 /* 0x2220 */",
+                    "meta": 7
+                },
+                {
+                    "inst": ")_fn_7\n(_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:41:35, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 8
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x2228 */",
+                    "meta": 9
+                },
+                {
+                    "inst": "r6 = r0 /* 0x2230 */",
+                    "meta": 10
+                },
+                {
+                    "inst": ")_fn_7\n(_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:41:48, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 11
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x2238 */",
+                    "meta": 12
+                },
+                {
+                    "inst": "r9 = r0 /* 0x2240 */",
+                    "meta": 13
+                },
+                {
+                    "inst": ")_fn_7\n(_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:41:67, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 14
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x2248 */",
+                    "meta": 15
+                },
+                {
+                    "inst": "r7 = r0 /* 0x2250 */",
+                    "meta": 16
+                },
+                {
+                    "inst": ")_fn_7\n(_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:41:86, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 17
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0x2258 */",
+                    "meta": 18
+                },
+                {
+                    "inst": "r1 = 7 /* 0x2260 */",
+                    "meta": 19
+                },
+                {
+                    "inst": ")_fn_7\nSource line info: structs.rs:40:9",
+                    "meta": 20
+                },
+                {
+                    "inst": "*(u64 *) (r10 + -80) = r1 /* 0x2268 */",
+                    "meta": 21
+                },
+                {
+                    "inst": "r1 = 8 /* 0x2270 */",
+                    "meta": 22
+                },
+                {
+                    "inst": "*(u64 *) (r10 + -96) = r1 /* 0x2278 */",
+                    "meta": 23
+                },
+                {
+                    "inst": "r1 = 9 /* 0x2280 */",
+                    "meta": 24
+                },
+                {
+                    "inst": "*(u64 *) (r10 + -128) = r1 /* 0x2288 */",
+                    "meta": 25
+                },
+                {
+                    "inst": "*(u64 *) (r10 + -144) = r0 /* 0x2290 */",
+                    "meta": 26
+                },
+                {
+                    "inst": "*(u64 *) (r10 + -72) = r0 /* 0x2298 */",
+                    "meta": 27
+                },
+                {
+                    "inst": "*(u64 *) (r10 + -136) = r7 /* 0x22a0 */",
+                    "meta": 28
+                },
+                {
+                    "inst": "*(u64 *) (r10 + -88) = r7 /* 0x22a8 */",
+                    "meta": 29
+                },
+                {
+                    "inst": "*(u64 *) (r10 + -104) = r9 /* 0x22b0 */",
+                    "meta": 30
+                },
+                {
+                    "inst": "*(u64 *) (r10 + -112) = r6 /* 0x22b8 */",
+                    "meta": 31
+                },
+                {
+                    "inst": "*(u64 *) (r10 + -120) = r8 /* 0x22c0 */",
+                    "meta": 32
+                },
+                {
+                    "inst": "r1 = r10 /* 0x22c8 */",
+                    "meta": 33
+                },
+                {
+                    "inst": ")_fn_6\n)_fn_5",
+                    "meta": 34
+                },
+                {
+                    "inst": "r1 = r1 +  -64 /* 0x22d0 */",
+                    "meta": 35
+                },
+                {
+                    "inst": "Source variable named `input_a` (of method rule_large_struct) stored in DWARF .debug_loc [DW_OP_fbreg +16]\nSource line info: rule_large_struct.rs:7:32",
+                    "meta": 36
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0x22e8 */ /*call_id=6*/ /*inlined_function_name=debugger_tests::certora::spec::rule_large_struct::derive_large_struct*/ /*inlined_function_size=33*/",
+                    "meta": 37
+                },
+                {
+                    "inst": "r10 = r10 +  4096"
+                },
+                {
+                    "inst": "(_sp_0 (function body in source: rule_large_struct.rs:20:1)\nSource variable named `input_a` (of method derive_large_struct) stored in DWARF .debug_loc [DW_OP_reg r2]",
+                    "meta": 38
+                },
+                {
+                    "inst": "Source variable named `input_a` (of method derive_large_struct) stored in DWARF .debug_loc [DW_OP_reg r6]",
+                    "meta": 39
+                },
+                {
+                    "inst": "r7 = r1 /* 0xd78 */",
+                    "meta": 40
+                },
+                {
+                    "inst": "(_fn_5_nondet<u64> (Inlined callee: call site at rule_large_struct.rs:22:12, function body in source: core.rs:16:1)\nSource line info: scalars.rs:59:22",
+                    "meta": 41
+                },
+                {
+                    "inst": "call CVT_nondet_u64  /* 0xd80 */",
+                    "meta": 42
+                },
+                {
+                    "inst": ")_fn_5\n(_fn_5_clone (Inlined callee: call site at rule_large_struct.rs:23:19, function body in source: structs.rs:12:1)\nSource variable named `self` (of method clone) has no DWARF information (optimized out)\nSource variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_reg r6]\n(_fn_7_clone (Inlined callee: call site at structs.rs:20:5, function body in source: clone.rs:219:1)\nSource variable named `self` (of method clone) has no DWARF information (optimized out)\nSource variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_breg r6 48 (UnitOffset(0)), StackValue]\nSource line info: clone.rs:220:25",
+                    "meta": 43
+                },
+                {
+                    "inst": "call CVT_save_scratch_registers  /* 0xdb8 */ /*call_id=7*/ /*promoted_memcpy*/",
+                    "meta": 44
+                },
+                {
+                    "inst": "r1 = r10"
+                },
+                {
+                    "inst": "r1 = r1 +  -4160 /*promoted_memcpy*/",
+                    "meta": 45
+                },
+                {
+                    "inst": "r2 = r10"
+                },
+                {
+                    "inst": "r2 = r2 +  -4224 /*promoted_memcpy*/",
+                    "meta": 45
+                },
+                {
+                    "inst": "r3 = 56"
+                },
+                {
+                    "inst": "call sol_memcpy_  /* 0xdb8 */ /*promoted_memcpy*/",
+                    "meta": 46
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0xdb8 */ /*call_id=7*/ /*promoted_memcpy*/",
+                    "meta": 44
+                },
+                {
+                    "inst": ")_fn_7\nMemory load on source variable named `self` (of method clone) at offset (48) via [DW_OP_reg r6]\n(_fn_7_clone (Inlined callee: call site at structs.rs:19:5, function body in source: clone.rs:219:1)\nSource variable named `self` (of method clone) has no DWARF information (optimized out)\nSource variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_breg r6 40 (UnitOffset(0)), StackValue]",
+                    "meta": 47
+                },
+                {
+                    "inst": ")_fn_7\nMemory load on source variable named `self` (of method clone) at offset (40) via [DW_OP_reg r6]\n(_fn_7_clone (Inlined callee: call site at structs.rs:18:5, function body in source: clone.rs:219:1)\nSource variable named `self` (of method clone) has no DWARF information (optimized out)\nSource variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_breg r6 32 (UnitOffset(0)), StackValue]",
+                    "meta": 48
+                },
+                {
+                    "inst": ")_fn_7\nMemory load on source variable named `self` (of method clone) at offset (32) via [DW_OP_reg r6]\n(_fn_7_clone (Inlined callee: call site at structs.rs:17:5, function body in source: clone.rs:219:1)\nSource variable named `self` (of method clone) has no DWARF information (optimized out)\nSource variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_breg r6 24 (UnitOffset(0)), StackValue]",
+                    "meta": 49
+                },
+                {
+                    "inst": ")_fn_7\nMemory load on source variable named `self` (of method clone) at offset (24) via [DW_OP_reg r6]\n(_fn_7_clone (Inlined callee: call site at structs.rs:16:5, function body in source: clone.rs:219:1)\nSource variable named `self` (of method clone) has no DWARF information (optimized out)\nSource variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_breg r6 16 (UnitOffset(0)), StackValue]",
+                    "meta": 50
+                },
+                {
+                    "inst": ")_fn_7\nMemory load on source variable named `self` (of method clone) at offset (16) via [DW_OP_reg r6]\n(_fn_7_clone (Inlined callee: call site at structs.rs:15:5, function body in source: clone.rs:219:1)\nSource variable named `self` (of method clone) has no DWARF information (optimized out)\nSource variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_breg r6 8 (UnitOffset(0)), StackValue]",
+                    "meta": 51
+                },
+                {
+                    "inst": ")_fn_7\nMemory load on source variable named `self` (of method clone) at offset (8) via [DW_OP_reg r6]\n(_fn_7_clone (Inlined callee: call site at structs.rs:14:5, function body in source: clone.rs:219:1)\nSource variable named `self` (of method clone) has no DWARF information (optimized out)\nSource variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_reg r6]",
+                    "meta": 52
+                },
+                {
+                    "inst": ")_fn_7\n)_fn_5\nSource line info: rule_large_struct.rs:21:5",
+                    "meta": 53
+                },
+                {
+                    "inst": "*(u64 *) (r7 + 56) = r0 /* 0xdf8 */",
+                    "meta": 54
+                },
+                {
+                    "inst": "Source line info: rule_large_struct.rs:25:2",
+                    "meta": 55
+                },
+                {
+                    "inst": ")_fn_0",
+                    "meta": 56
+                },
+                {
+                    "inst": "r10 = r10 -  4096"
+                },
+                {
+                    "inst": "call CVT_restore_scratch_registers  /* 0x22e8 */ /*call_id=6*/ /*inlined_function_name=debugger_tests::certora::spec::rule_large_struct::derive_large_struct*/ /*inlined_function_size=33*/",
+                    "meta": 37
+                },
+                {
+                    "inst": "r7 = 0 /* 0x22f0 */",
+                    "meta": 57
+                },
+                {
+                    "inst": "Source variable named `input_b` (of method rule_large_struct) stored in DWARF .debug_loc [DW_OP_fbreg +80]\nSource line info: rule_large_struct.rs:8:31",
+                    "meta": 58
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r10 + -64) /* 0x22f8 */ /*loaded_as_number_for_pta*/",
+                    "meta": 59
+                },
+                {
+                    "inst": "Memory load on source variable named `input_b` (of method rule_large_struct) at offset (0) via [DW_OP_fbreg +80]\nSource line info: rule_large_struct.rs:8:18",
+                    "meta": 60
+                },
+                {
+                    "inst": "assume(r1 == 9) ",
+                    "meta": 61
+                },
+                {
+                    "inst": "",
+                    "meta": 62
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r10 + -56) /* 0x2308 */ /*loaded_as_number_for_pta*/",
+                    "meta": 63
+                },
+                {
+                    "inst": "Memory load on source variable named `input_b` (of method rule_large_struct) at offset (8) via [DW_OP_fbreg +80]\nSource line info: rule_large_struct.rs:8:18",
+                    "meta": 64
+                },
+                {
+                    "inst": "if (r8 != r1) then goto fresh_977 else goto fresh_978 /* 0x2310 */",
+                    "meta": 65
+                }
+            ]
+        },
+        {
+            "label": "1103_215",
+            "predecessors": [
+                "fresh_977",
+                "fresh_979",
+                "fresh_981",
+                "fresh_985",
+                "fresh_986"
+            ],
+            "successors": [
+                "fresh_1762"
+            ],
+            "instructions": [
+                {
+                    "inst": "r1 = 41298 /*set_global*/ /* 0x2398 */",
+                    "meta": 66
+                },
+                {
+                    "inst": "r2 = 37 /* 0x23a8 */",
+                    "meta": 67
+                },
+                {
+                    "inst": "r3 = 8 /* 0x23b0 */",
+                    "meta": 68
+                },
+                {
+                    "inst": "Source line info: core.rs:40:9",
+                    "meta": 69
+                },
+                {
+                    "inst": "r7 = r7 and  1 /* 0x23c0 */",
+                    "meta": 70
+                },
+                {
+                    "inst": "r1 = r7 /* 0x23c8 */",
+                    "meta": 71
+                },
+                {
+                    "inst": "assert(r1 != 0)  /* 0x23d0 */",
+                    "meta": 72
+                },
+                {
+                    "inst": "call abort  /*OUT-COI*/",
+                    "meta": 73
+                },
+                {
+                    "inst": "goto fresh_1762 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_977",
+            "predecessors": [
+                "1050_214"
+            ],
+            "successors": [
+                "1103_215"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r8 != r1) ",
+                    "meta": 61
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_large_struct) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 74
+                },
+                {
+                    "inst": "goto 1103_215 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_978",
+            "predecessors": [
+                "1050_214"
+            ],
+            "successors": [
+                "fresh_979",
+                "fresh_980"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r8 == r1) ",
+                    "meta": 61
+                },
+                {
+                    "inst": "",
+                    "meta": 62
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r10 + -48) /* 0x2318 */ /*loaded_as_number_for_pta*/",
+                    "meta": 75
+                },
+                {
+                    "inst": "Memory load on source variable named `input_b` (of method rule_large_struct) at offset (16) via [DW_OP_fbreg +80]\nSource line info: rule_large_struct.rs:8:18",
+                    "meta": 76
+                },
+                {
+                    "inst": "if (r6 != r1) then goto fresh_979 else goto fresh_980 /* 0x2320 */",
+                    "meta": 77
+                }
+            ]
+        },
+        {
+            "label": "fresh_979",
+            "predecessors": [
+                "fresh_978"
+            ],
+            "successors": [
+                "1103_215"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r6 != r1) ",
+                    "meta": 61
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_large_struct) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 74
+                },
+                {
+                    "inst": "goto 1103_215 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_980",
+            "predecessors": [
+                "fresh_978"
+            ],
+            "successors": [
+                "fresh_981",
+                "fresh_982"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r6 == r1) ",
+                    "meta": 61
+                },
+                {
+                    "inst": "",
+                    "meta": 62
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r10 + -40) /* 0x2328 */ /*loaded_as_number_for_pta*/",
+                    "meta": 78
+                },
+                {
+                    "inst": "Memory load on source variable named `input_b` (of method rule_large_struct) at offset (24) via [DW_OP_fbreg +80]\nSource line info: rule_large_struct.rs:8:18",
+                    "meta": 79
+                },
+                {
+                    "inst": "if (r9 != r1) then goto fresh_981 else goto fresh_982 /* 0x2330 */",
+                    "meta": 80
+                }
+            ]
+        },
+        {
+            "label": "fresh_981",
+            "predecessors": [
+                "fresh_980"
+            ],
+            "successors": [
+                "1103_215"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r9 != r1) ",
+                    "meta": 61
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_large_struct) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 74
+                },
+                {
+                    "inst": "goto 1103_215 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_982",
+            "predecessors": [
+                "fresh_980"
+            ],
+            "successors": [
+                "fresh_985",
+                "fresh_986"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r9 == r1) ",
+                    "meta": 61
+                },
+                {
+                    "inst": "",
+                    "meta": 62
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r10 + -32) /* 0x2338 */ /*loaded_as_number_for_pta*/",
+                    "meta": 81
+                },
+                {
+                    "inst": "Memory load on source variable named `input_b` (of method rule_large_struct) at offset (32) via [DW_OP_fbreg +80]\nSource line info: rule_large_struct.rs:8:18",
+                    "meta": 82
+                },
+                {
+                    "inst": "assume(r1 == 8) ",
+                    "meta": 61
+                },
+                {
+                    "inst": "",
+                    "meta": 62
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r10 + -24) /* 0x2348 */ /*loaded_as_number_for_pta*/",
+                    "meta": 83
+                },
+                {
+                    "inst": "Memory load on source variable named `input_b` (of method rule_large_struct) at offset (40) via [DW_OP_fbreg +80]\nSource line info: rule_large_struct.rs:8:18",
+                    "meta": 84
+                },
+                {
+                    "inst": "r2 = *(u64 *) (r10 + -136) /* 0x2350 */ /*loaded_as_number_for_pta*/",
+                    "meta": 85
+                },
+                {
+                    "inst": "if (r2 != r1) then goto fresh_985 else goto fresh_986 /* 0x2358 */",
+                    "meta": 86
+                }
+            ]
+        },
+        {
+            "label": "fresh_985",
+            "predecessors": [
+                "fresh_982"
+            ],
+            "successors": [
+                "1103_215"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r2 != r1) ",
+                    "meta": 61
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_large_struct) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 74
+                },
+                {
+                    "inst": "goto 1103_215 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_986",
+            "predecessors": [
+                "fresh_982"
+            ],
+            "successors": [
+                "1103_215"
+            ],
+            "instructions": [
+                {
+                    "inst": "assume(r2 == r1) ",
+                    "meta": 61
+                },
+                {
+                    "inst": "",
+                    "meta": 62
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r10 + -16) /* 0x2360 */ /*loaded_as_number_for_pta*/",
+                    "meta": 87
+                },
+                {
+                    "inst": "Memory load on source variable named `input_b` (of method rule_large_struct) at offset (48) via [DW_OP_fbreg +80]\nSource line info: rule_large_struct.rs:8:18",
+                    "meta": 88
+                },
+                {
+                    "inst": "assume(r1 == 7) ",
+                    "meta": 61
+                },
+                {
+                    "inst": "",
+                    "meta": 62
+                },
+                {
+                    "inst": "Source line info: rule_large_struct.rs:15:22",
+                    "meta": 89
+                },
+                {
+                    "inst": "r1 = *(u64 *) (r10 + -8) /* 0x2378 */",
+                    "meta": 90
+                },
+                {
+                    "inst": "Memory load on source variable named `input_b` (of method rule_large_struct) at offset (56) via [DW_OP_fbreg +80]\nSource line info: rule_large_struct.rs:15:9",
+                    "meta": 91
+                },
+                {
+                    "inst": "r2 = *(u64 *) (r10 + -144) /* 0x2380 */",
+                    "meta": 92
+                },
+                {
+                    "inst": "r7 = select(r2 != r1, 1, 0) "
+                },
+                {
+                    "inst": "",
+                    "meta": 62
+                },
+                {
+                    "inst": "Source variable named `c_` (of method rule_large_struct) has no DWARF information (optimized out)\nSource line info: log.rs:18:9",
+                    "meta": 74
+                },
+                {
+                    "inst": "goto 1103_215  /* 0x2388 */",
+                    "meta": 93
+                }
+            ]
+        },
+        {
+            "label": "fresh_1761",
+            "predecessors": [],
+            "successors": [
+                "fresh_1762"
+            ],
+            "instructions": [
+                {
+                    "inst": "goto fresh_1762 "
+                }
+            ]
+        },
+        {
+            "label": "fresh_1762",
+            "predecessors": [
+                "1103_215",
+                "fresh_1761"
+            ],
+            "successors": [],
+            "instructions": [
+                {
+                    "inst": "exit "
+                }
+            ]
+        }
+    ],
+    "metas": {
+        "0": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_large_struct.rs:5:1), Source line info: core.rs:155:13]"
+        },
+        "1": {
+            "set_global": "",
+            "sbf_bytecode_address": 8688
+        },
+        "2": {
+            "sbf_bytecode_address": 8704
+        },
+        "3": {
+            "sbf_bytecode_address": 8712
+        },
+        "4": {
+            "mangled_name": "CVT_rule_location",
+            "sbf_bytecode_address": 8720
+        },
+        "5": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<debugger_tests::certora::spec::structs::LargeStruct> (Inlined callee: call site at rule_large_struct.rs:6:32, function body in source: core.rs:16:1), (_fn_6_nondet (Inlined callee: call site at core.rs:17:5, function body in source: structs.rs:39:1), (_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:41:22, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "6": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 8728
+        },
+        "7": {
+            "sbf_bytecode_address": 8736
+        },
+        "8": {
+            "sbf_debug_edge_annotation": "[)_fn_7, (_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:41:35, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "9": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 8744
+        },
+        "10": {
+            "sbf_bytecode_address": 8752
+        },
+        "11": {
+            "sbf_debug_edge_annotation": "[)_fn_7, (_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:41:48, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "12": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 8760
+        },
+        "13": {
+            "sbf_bytecode_address": 8768
+        },
+        "14": {
+            "sbf_debug_edge_annotation": "[)_fn_7, (_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:41:67, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "15": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 8776
+        },
+        "16": {
+            "sbf_bytecode_address": 8784
+        },
+        "17": {
+            "sbf_debug_edge_annotation": "[)_fn_7, (_fn_7_nondet<u64> (Inlined callee: call site at structs.rs:41:86, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "18": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 8792
+        },
+        "19": {
+            "sbf_bytecode_address": 8800
+        },
+        "20": {
+            "sbf_debug_edge_annotation": "[)_fn_7, Source line info: structs.rs:40:9]"
+        },
+        "21": {
+            "src_segment": "SourceSegment(range=structs.rs:40:9, content=LargeStruct {\n)",
+            "sbf_bytecode_address": 8808
+        },
+        "22": {
+            "sbf_bytecode_address": 8816
+        },
+        "23": {
+            "sbf_bytecode_address": 8824
+        },
+        "24": {
+            "sbf_bytecode_address": 8832
+        },
+        "25": {
+            "sbf_bytecode_address": 8840
+        },
+        "26": {
+            "sbf_bytecode_address": 8848
+        },
+        "27": {
+            "sbf_bytecode_address": 8856
+        },
+        "28": {
+            "sbf_bytecode_address": 8864
+        },
+        "29": {
+            "sbf_bytecode_address": 8872
+        },
+        "30": {
+            "sbf_bytecode_address": 8880
+        },
+        "31": {
+            "sbf_bytecode_address": 8888
+        },
+        "32": {
+            "sbf_bytecode_address": 8896
+        },
+        "33": {
+            "sbf_bytecode_address": 8904
+        },
+        "34": {
+            "sbf_debug_edge_annotation": "[)_fn_6, )_fn_5]"
+        },
+        "35": {
+            "sbf_bytecode_address": 8912
+        },
+        "36": {
+            "sbf_debug_edge_annotation": "[Source variable named `input_a` (of method rule_large_struct) stored in DWARF .debug_loc [DW_OP_fbreg +16], Source line info: rule_large_struct.rs:7:32]"
+        },
+        "37": {
+            "mangled_name": "_ZN14debugger_tests7certora4spec17rule_large_struct19derive_large_struct17hf10ccc158ff4c814E",
+            "src_segment": "SourceSegment(range=rule_large_struct.rs:7:32, content=derive_large_struct(&input_a);\n)",
+            "sbf_bytecode_address": 8936,
+            "call_id": 6,
+            "inlined_function_name": "debugger_tests::certora::spec::rule_large_struct::derive_large_struct",
+            "inlined_function_size": 33
+        },
+        "38": {
+            "sbf_debug_edge_annotation": "[(_sp_0 (function body in source: rule_large_struct.rs:20:1), Source variable named `input_a` (of method derive_large_struct) stored in DWARF .debug_loc [DW_OP_reg r2]]"
+        },
+        "39": {
+            "sbf_debug_edge_annotation": "[Source variable named `input_a` (of method derive_large_struct) stored in DWARF .debug_loc [DW_OP_reg r6]]"
+        },
+        "40": {
+            "sbf_bytecode_address": 3448
+        },
+        "41": {
+            "sbf_debug_edge_annotation": "[(_fn_5_nondet<u64> (Inlined callee: call site at rule_large_struct.rs:22:12, function body in source: core.rs:16:1), Source line info: scalars.rs:59:22]"
+        },
+        "42": {
+            "mangled_name": "CVT_nondet_u64",
+            "sbf_bytecode_address": 3456
+        },
+        "43": {
+            "sbf_debug_edge_annotation": "[)_fn_5, (_fn_5_clone (Inlined callee: call site at rule_large_struct.rs:23:19, function body in source: structs.rs:12:1), Source variable named `self` (of method clone) has no DWARF information (optimized out), Source variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_reg r6], (_fn_7_clone (Inlined callee: call site at structs.rs:20:5, function body in source: clone.rs:219:1), Source variable named `self` (of method clone) has no DWARF information (optimized out), Source variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_breg r6 48 (UnitOffset(0)), StackValue], Source line info: clone.rs:220:25]"
+        },
+        "44": {
+            "sbf_bytecode_address": 3512,
+            "call_id": 7,
+            "promoted_memcpy": true
+        },
+        "45": {
+            "promoted_memcpy": true
+        },
+        "46": {
+            "sbf_bytecode_address": 3512,
+            "promoted_memcpy": true
+        },
+        "47": {
+            "sbf_debug_edge_annotation": "[)_fn_7, Memory load on source variable named `self` (of method clone) at offset (48) via [DW_OP_reg r6], )_fn_5, Memory load on source variable named `input_a` (of method derive_large_struct) at offset (48) via [DW_OP_reg r6], (_fn_5_clone (Inlined callee: call site at rule_large_struct.rs:23:19, function body in source: structs.rs:12:1), (_fn_7_clone (Inlined callee: call site at structs.rs:19:5, function body in source: clone.rs:219:1), Source variable named `self` (of method clone) has no DWARF information (optimized out), Source variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_breg r6 40 (UnitOffset(0)), StackValue]]"
+        },
+        "48": {
+            "sbf_debug_edge_annotation": "[)_fn_7, Memory load on source variable named `self` (of method clone) at offset (40) via [DW_OP_reg r6], )_fn_5, Memory load on source variable named `input_a` (of method derive_large_struct) at offset (40) via [DW_OP_reg r6], (_fn_5_clone (Inlined callee: call site at rule_large_struct.rs:23:19, function body in source: structs.rs:12:1), (_fn_7_clone (Inlined callee: call site at structs.rs:18:5, function body in source: clone.rs:219:1), Source variable named `self` (of method clone) has no DWARF information (optimized out), Source variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_breg r6 32 (UnitOffset(0)), StackValue]]"
+        },
+        "49": {
+            "sbf_debug_edge_annotation": "[)_fn_7, Memory load on source variable named `self` (of method clone) at offset (32) via [DW_OP_reg r6], )_fn_5, Memory load on source variable named `input_a` (of method derive_large_struct) at offset (32) via [DW_OP_reg r6], (_fn_5_clone (Inlined callee: call site at rule_large_struct.rs:23:19, function body in source: structs.rs:12:1), (_fn_7_clone (Inlined callee: call site at structs.rs:17:5, function body in source: clone.rs:219:1), Source variable named `self` (of method clone) has no DWARF information (optimized out), Source variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_breg r6 24 (UnitOffset(0)), StackValue]]"
+        },
+        "50": {
+            "sbf_debug_edge_annotation": "[)_fn_7, Memory load on source variable named `self` (of method clone) at offset (24) via [DW_OP_reg r6], )_fn_5, Memory load on source variable named `input_a` (of method derive_large_struct) at offset (24) via [DW_OP_reg r6], (_fn_5_clone (Inlined callee: call site at rule_large_struct.rs:23:19, function body in source: structs.rs:12:1), (_fn_7_clone (Inlined callee: call site at structs.rs:16:5, function body in source: clone.rs:219:1), Source variable named `self` (of method clone) has no DWARF information (optimized out), Source variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_breg r6 16 (UnitOffset(0)), StackValue]]"
+        },
+        "51": {
+            "sbf_debug_edge_annotation": "[)_fn_7, Memory load on source variable named `self` (of method clone) at offset (16) via [DW_OP_reg r6], )_fn_5, Memory load on source variable named `input_a` (of method derive_large_struct) at offset (16) via [DW_OP_reg r6], (_fn_5_clone (Inlined callee: call site at rule_large_struct.rs:23:19, function body in source: structs.rs:12:1), (_fn_7_clone (Inlined callee: call site at structs.rs:15:5, function body in source: clone.rs:219:1), Source variable named `self` (of method clone) has no DWARF information (optimized out), Source variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_breg r6 8 (UnitOffset(0)), StackValue]]"
+        },
+        "52": {
+            "sbf_debug_edge_annotation": "[)_fn_7, Memory load on source variable named `self` (of method clone) at offset (8) via [DW_OP_reg r6], )_fn_5, Memory load on source variable named `input_a` (of method derive_large_struct) at offset (8) via [DW_OP_reg r6], (_fn_5_clone (Inlined callee: call site at rule_large_struct.rs:23:19, function body in source: structs.rs:12:1), (_fn_7_clone (Inlined callee: call site at structs.rs:14:5, function body in source: clone.rs:219:1), Source variable named `self` (of method clone) has no DWARF information (optimized out), Source variable named `self` (of method clone) stored in DWARF .debug_loc [DW_OP_reg r6]]"
+        },
+        "53": {
+            "sbf_debug_edge_annotation": "[)_fn_7, )_fn_5, Source line info: rule_large_struct.rs:21:5]"
+        },
+        "54": {
+            "sbf_bytecode_address": 3576
+        },
+        "55": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_large_struct.rs:25:2]"
+        },
+        "56": {
+            "sbf_debug_edge_annotation": "[)_fn_0]"
+        },
+        "57": {
+            "sbf_bytecode_address": 8944
+        },
+        "58": {
+            "sbf_debug_edge_annotation": "[Source variable named `input_b` (of method rule_large_struct) stored in DWARF .debug_loc [DW_OP_fbreg +80], Source line info: rule_large_struct.rs:8:31]"
+        },
+        "59": {
+            "src_segment": "SourceSegment(range=rule_large_struct.rs:8:31, content=input_b.a && \n)",
+            "sbf_bytecode_address": 8952,
+            "loaded_as_number_for_pta": true
+        },
+        "60": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `input_b` (of method rule_large_struct) at offset (0) via [DW_OP_fbreg +80], Source line info: rule_large_struct.rs:8:18]"
+        },
+        "61": {
+            "lowered_assume": true
+        },
+        "62": {
+            "sbf_debug_edge_annotation": "[]"
+        },
+        "63": {
+            "sbf_bytecode_address": 8968,
+            "loaded_as_number_for_pta": true
+        },
+        "64": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `input_b` (of method rule_large_struct) at offset (8) via [DW_OP_fbreg +80], Source line info: rule_large_struct.rs:8:18]"
+        },
+        "65": {
+            "src_segment": "SourceSegment(range=rule_large_struct.rs:8:18, content=input_a.a == input_b.a && \n)",
+            "sbf_bytecode_address": 8976
+        },
+        "66": {
+            "set_global": "",
+            "sbf_bytecode_address": 9112
+        },
+        "67": {
+            "sbf_bytecode_address": 9128
+        },
+        "68": {
+            "sbf_bytecode_address": 9136
+        },
+        "69": {
+            "sbf_debug_edge_annotation": "[Source line info: core.rs:40:9]"
+        },
+        "70": {
+            "sbf_bytecode_address": 9152
+        },
+        "71": {
+            "sbf_bytecode_address": 9160
+        },
+        "72": {
+            "cvlr.range": "rule_large_struct.rs:8:1",
+            "mangled_name": "CVT_assert",
+            "user_assert": true,
+            "src_segment": "SourceSegment(range=rule_large_struct.rs:8:1, content=    cvlr_assert!(input_a.a == input_b.a && \n)",
+            "sbf_bytecode_address": 9168
+        },
+        "73": {
+            "unreachable_from_coi": true,
+            "comment": "OUT-COI"
+        },
+        "74": {
+            "sbf_debug_edge_annotation": "[Source variable named `c_` (of method rule_large_struct) has no DWARF information (optimized out), Source line info: log.rs:18:9]"
+        },
+        "75": {
+            "sbf_bytecode_address": 8984,
+            "loaded_as_number_for_pta": true
+        },
+        "76": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `input_b` (of method rule_large_struct) at offset (16) via [DW_OP_fbreg +80], Source line info: rule_large_struct.rs:8:18]"
+        },
+        "77": {
+            "src_segment": "SourceSegment(range=rule_large_struct.rs:8:18, content=input_a.a == input_b.a && \n)",
+            "sbf_bytecode_address": 8992
+        },
+        "78": {
+            "sbf_bytecode_address": 9000,
+            "loaded_as_number_for_pta": true
+        },
+        "79": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `input_b` (of method rule_large_struct) at offset (24) via [DW_OP_fbreg +80], Source line info: rule_large_struct.rs:8:18]"
+        },
+        "80": {
+            "src_segment": "SourceSegment(range=rule_large_struct.rs:8:18, content=input_a.a == input_b.a && \n)",
+            "sbf_bytecode_address": 9008
+        },
+        "81": {
+            "sbf_bytecode_address": 9016,
+            "loaded_as_number_for_pta": true
+        },
+        "82": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `input_b` (of method rule_large_struct) at offset (32) via [DW_OP_fbreg +80], Source line info: rule_large_struct.rs:8:18]"
+        },
+        "83": {
+            "sbf_bytecode_address": 9032,
+            "loaded_as_number_for_pta": true
+        },
+        "84": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `input_b` (of method rule_large_struct) at offset (40) via [DW_OP_fbreg +80], Source line info: rule_large_struct.rs:8:18]"
+        },
+        "85": {
+            "src_segment": "SourceSegment(range=rule_large_struct.rs:8:18, content=input_a.a == input_b.a && \n)",
+            "sbf_bytecode_address": 9040,
+            "loaded_as_number_for_pta": true
+        },
+        "86": {
+            "sbf_bytecode_address": 9048
+        },
+        "87": {
+            "sbf_bytecode_address": 9056,
+            "loaded_as_number_for_pta": true
+        },
+        "88": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `input_b` (of method rule_large_struct) at offset (48) via [DW_OP_fbreg +80], Source line info: rule_large_struct.rs:8:18]"
+        },
+        "89": {
+            "sbf_debug_edge_annotation": "[Source line info: rule_large_struct.rs:15:22]"
+        },
+        "90": {
+            "src_segment": "SourceSegment(range=rule_large_struct.rs:15:22, content=input_b.h // fails only here!\n)",
+            "sbf_bytecode_address": 9080
+        },
+        "91": {
+            "sbf_debug_edge_annotation": "[Memory load on source variable named `input_b` (of method rule_large_struct) at offset (56) via [DW_OP_fbreg +80], Source line info: rule_large_struct.rs:15:9]"
+        },
+        "92": {
+            "src_segment": "SourceSegment(range=rule_large_struct.rs:15:9, content=input_a.h != input_b.h // fails only here!\n)",
+            "sbf_bytecode_address": 9088
+        },
+        "93": {
+            "sbf_bytecode_address": 9096
+        }
+    }
+}
