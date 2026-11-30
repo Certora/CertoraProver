@@ -193,6 +193,56 @@ class NPDomainTest {
     }
 
     @Test
+    fun `contradiction between registers survives an update of an unrelated register`() {
+        /*
+             assume(r1 == r2)
+             r3 += 1
+             assume(r1 != r2)
+         */
+        val cfg = SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                assume(CondOp.EQ(r1, r2))
+                BinOp.ADD(r3, 1)
+                assume(CondOp.NE(r1, r2))
+            }
+        }
+
+        val scalarAnalysis = GenericScalarAnalysis(cfg, globals, memSummaries, sbfTypesFac, domFac)
+        val regTypes = AnalysisRegisterTypes(scalarAnalysis)
+
+        val vFac = VariableFactory()
+        val b = cfg.getBlock(Label.Address(0))
+        check(b != null)
+        val newAbsVal = top.analyze(b, vFac, regTypes, false)
+        Assertions.assertEquals(true, newAbsVal.isBottom())
+    }
+
+    @Test
+    fun `update of a constrained register is not a contradiction`() {
+        /*
+             assume(r1 == r2)
+             r1 += 1
+             assume(r1 != r2)
+         */
+        val cfg = SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                assume(CondOp.EQ(r1, r2))
+                BinOp.ADD(r1, 1)
+                assume(CondOp.NE(r1, r2))
+            }
+        }
+
+        val scalarAnalysis = GenericScalarAnalysis(cfg, globals, memSummaries, sbfTypesFac, domFac)
+        val regTypes = AnalysisRegisterTypes(scalarAnalysis)
+
+        val vFac = VariableFactory()
+        val b = cfg.getBlock(Label.Address(0))
+        check(b != null)
+        val newAbsVal = top.analyze(b, vFac, regTypes, false)
+        Assertions.assertEquals(false, newAbsVal.isBottom())
+    }
+
+    @Test
     fun test06() {
         /*
              assume(r4 == 0)

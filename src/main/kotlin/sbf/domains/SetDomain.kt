@@ -40,6 +40,8 @@ abstract class SetDomain<E: Comparable<E>>: Iterable<E> {
     }
 
     abstract fun size(): Int
+    /** Logarithmic, unlike [Iterable.contains] **/
+    open fun contains(e: E): Boolean = set.contains(e)
     abstract fun add(e: E): SetDomain<E>
     abstract fun addAll(elements: Collection<E>): SetDomain<E>
     abstract fun remove(e: E): SetDomain<E>
@@ -101,6 +103,11 @@ class SetUnionDomain<E: Comparable<E>>(override val set: TreapSet<E>, val isTopS
     override fun iterator(): Iterator<E> {
         check(!isTop()) {"cannot call iterator() on top set"}
         return set.iterator()
+    }
+
+    override fun contains(e: E): Boolean {
+        check(!isTop()) {"cannot call contains() on top set"}
+        return set.contains(e)
     }
 
     override fun lessOrEqual(other: SetDomain<E>): Boolean {
