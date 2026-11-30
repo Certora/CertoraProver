@@ -17,6 +17,7 @@
 
 package vc.data.parser
 
+import allocator.Allocator
 import com.certora.collect.*
 import config.Config
 import datastructures.stdcollections.*
@@ -32,6 +33,7 @@ import vc.data.*
 import vc.data.parser.infix.TACInfixExprParser
 import vc.data.parser.infix.TacInfixLexer
 import vc.data.tacexprutil.subs
+import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.FileInputStream
 import java.io.FileWriter
@@ -83,6 +85,16 @@ data class CupOutput(val programCupOutput: ProgramCupOutput, val symbolTable: TA
 }
 
 
+/**
+ * Starts a text dump's first line: a comment (the lexer skips it) holding the allocator's counters when the dump was
+ * written. Names in the dump carry numbers drawn from those counters; a reload raises the counters to these values so the
+ * names it makes from then on cannot collide with names already in the dump.
+ */
+private const val ALLOCATOR_HEADER = "// Allocator "
+
+/** Longest allocator header we read; it is a few dozen counters. */
+private const val ALLOCATOR_HEADER_MAX_LENGTH = 1 shl 16
+
 fun serializeTAC(tacProgram: TACProgram<*>, filename: String) {
     val (fileWriter, actualFileName) = ArtifactFileUtils.getWriterAndActualFileName(filename)
     val symbolTable = tacProgram.symbolTable
@@ -126,6 +138,7 @@ fun serializeTAC(tacProgram: TACProgram<*>, filename: String) {
     }
 
     fileWriter.use { w ->
+        w.appendLine(ALLOCATOR_HEADER + inlinedTACJson.encodeToString(Allocator.Counters.serializer(), Allocator.counters()))
         writeTACSymbolTable(w, symbolTable, bifs, metas)
         writeProgram(w, code, blocks, metas)
         writeAxiom(w, symbolTable, ufAxioms)
@@ -307,8 +320,10 @@ fun <T> DeserializeTacStream(inputStream: InputStream, sourceName: String?, cons
     blockGraph: BlockGraph,
     symbolTable: TACSymbolTable,
     axioms: UfAxioms) -> T) : T {
+    val reader = inputStream.bufferedReader()
+    val counters = readAllocatorHeader(reader)
     val csf = java_cup.runtime.ComplexSymbolFactory()
-    val tacjfLexLexer = TacLexer(csf, inputStream.reader())
+    val tacjfLexLexer = TacLexer(csf, reader)
     val tacParser = ParserTAC(tacjfLexLexer, csf)
     tacParser.setFileName(sourceName.orEmpty())
 
@@ -323,12 +338,57 @@ fun <T> DeserializeTacStream(inputStream: InputStream, sourceName: String?, cons
         mapOf()
     )
 
+    if (counters != null) {
+        Allocator.restore(counters)
+    } else {
+        Allocator.freshNumbersAbove(parsedObject.symbolTable.tagged.maxOfOrNull { largestNumberIn(it.namePrefix) } ?: 0)
+    }
     val parsedBlocks = parsedObject.processCmds(symbolTableParsed, mapOfMetaMaps)
     val graph = parsedObject.programCupOutput.graph.toMap()
     //make the graph sorted, for some reason it makes the splitting fail the test
     val sortedGraph = graph.keys.toList().sorted().associateTo(MutableBlockGraph()) { it to graph[it]!!.toList().sorted().toTreapSet() }
     return constructor(parsedBlocks,sortedGraph,symbolTableParsed, parsedObject.axioms)
 
+}
+
+/**
+ * The allocator counters in [reader]'s header line, or null if it has none; [reader] is left at its start, so the lexer
+ * still sees the header (as a comment) and reports the same line numbers.
+ */
+private fun readAllocatorHeader(reader: BufferedReader): Allocator.Counters? {
+    reader.mark(ALLOCATOR_HEADER_MAX_LENGTH)
+    val prefix = buildString {
+        repeat(ALLOCATOR_HEADER.length) { reader.read().takeIf { it >= 0 }?.let { append(it.toChar()) } }
+    }
+    val counters = if (prefix == ALLOCATOR_HEADER) {
+        inlinedTACJson.decodeFromString(Allocator.Counters.serializer(), reader.readLine())
+    } else {
+        null
+    }
+    reader.reset()
+    return counters
+}
+
+/**
+ * The largest number in [name], or 0. For a dump without an allocator header (an older dump, or a file written by
+ * hand or by another tool): the fresh-number counter is raised above every number in its var names. This covers
+ * [Allocator.getFreshNumber] only, not [Allocator.getFreshId] (`H<N>`, `temp<N>`, call indices, block ids) or
+ * `havocdSha<N>`. It also takes numbers that are not fresh numbers (`uint256`, digits inside hex constants), which
+ * only makes later fresh numbers larger than needed.
+ */
+fun largestNumberIn(name: String): Int {
+    var best = 0
+    var start = -1
+    for (i in 0..name.length) {
+        val isDigit = i < name.length && name[i].isDigit()
+        if (isDigit && start < 0) {
+            start = i
+        } else if (!isDigit && start >= 0) {
+            name.substring(start, i).toIntOrNull()?.let { best = maxOf(best, it) }
+            start = -1
+        }
+    }
+    return best
 }
 
 fun jsonToMetaMap(json: String) = ReadableTACJson.decodeFromString(mapOfMetaMapSerializer, json)

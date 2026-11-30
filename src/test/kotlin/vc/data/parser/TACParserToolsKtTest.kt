@@ -17,6 +17,7 @@
 
 package vc.data.parser
 
+import allocator.Allocator
 import analysis.storage.BytesKeyHash
 import analysis.storage.StorageAnalysis
 import analysis.storage.StorageAnalysisResult
@@ -148,6 +149,56 @@ internal class TACParserToolsKtTest: WithTACSource {
 
 
 
+
+    /** A one-command dump declaring [name], after [header]. */
+    private fun reload(header: String, name: String) = CoreTACProgram.fromStream(
+        listOf(
+            header + "TACSymbolTable {",
+            "\tUserDefined {",
+            "\t}",
+            "\tBuiltinFunctions {",
+            "\t}",
+            "\tUninterpretedFunctions {",
+            "\t}",
+            "\t$name:bool",
+            "}",
+            "Program {",
+            "\tBlock 0_0_0_0_0_0 Succ [] {",
+            "\t\tAssignHavocCmd $name",
+            "\t}",
+            "}",
+            "Axioms {",
+            "}",
+            "Metas {}",
+        ).joinToString("\n").byteInputStream(),
+        "test"
+    )
+
+    @Test
+    fun reloadRestoresAllocatorHeader() {
+        val now = Allocator.counters()
+        val callId = (now.freshIds[Allocator.Id.CALL_ID.name] ?: 1) + 1000
+        val header = inlinedTACJson.encodeToString(
+            now.copy(freshNumber = now.freshNumber + 1000, freshIds = mapOf(Allocator.Id.CALL_ID.name to callId, "NoSuchId" to 5))
+        )
+        reload("// Allocator $header\n", "x")
+        Assertions.assertTrue(Allocator.getFreshNumber() > now.freshNumber + 1000)
+        Assertions.assertTrue(Allocator.getFreshId(Allocator.Id.CALL_ID) >= callId)
+    }
+
+    @Test
+    fun reloadWithoutHeaderStartsFreshNumbersAboveNames() {
+        val n = Allocator.counters().freshNumber + 1000
+        reload("", "tacTmp!unfold$n!${n + 1}")
+        Assertions.assertTrue(Allocator.getFreshNumber() > n + 1)
+    }
+
+    @Test
+    fun largestNumberInName() {
+        Assertions.assertEquals(7785, largestNumberIn("tacTmp!unfold7784!7785"))
+        Assertions.assertEquals(0, largestNumberIn("x"))
+        Assertions.assertEquals(12, largestNumberIn("a99999999999b12"))
+    }
 
     @Test
     fun testQuotesInsideStringInJson() {

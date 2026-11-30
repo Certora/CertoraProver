@@ -20,6 +20,7 @@ package allocator
 import caching.WithMemento
 import tac.NBId
 import tac.StartBlock
+import utils.KSerializable
 import java.io.Serializable
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
@@ -182,6 +183,11 @@ object Allocator : WithMemento<Allocator.Memento> {
         return freshNumber.incrementAndGet()
     }
 
+    /** Fresh numbers from now on are above [n] (never moves the counter back). */
+    fun freshNumbersAbove(n: Int) {
+        restoreAtomic(freshNumber, n)
+    }
+
     fun getAndIncStorageCounter(): Int {
         return origStorageCounter.incrementAndGet()
     }
@@ -217,6 +223,46 @@ object Allocator : WithMemento<Allocator.Memento> {
             Memento(
                         havocdShaId, freshNumber, synchronized(freshIds) { freshIds.toMap() }, origStorageCounter, origTransientStorageCounter
             )
+
+    /** The counters' values, for text TAC dumps; ids are by name, so a dump outlives a renamed or removed [Id]. */
+    @KSerializable
+    data class Counters(
+        val havocdShaId: Int,
+        val freshNumber: Int,
+        val freshIds: Map<String, Int>,
+        val origStorageCounter: Int,
+        val origTransientStorageCounter: Int,
+    ) {
+        /** [freshIds] of the ids this build knows. */
+        @Suppress("ImportStdCollections")
+        fun knownFreshIds(): Map<Id, Int> {
+            val byName = Id.entries.associateBy { it.name }
+            return freshIds.entries.mapNotNull { (name, n) -> byName[name]?.let { it to n } }.toMap()
+        }
+    }
+
+    @Suppress("ImportStdCollections")
+    fun counters(): Counters =
+        Counters(
+            havocdShaId.get(),
+            freshNumber.get(),
+            synchronized(freshIds) { freshIds.entries.associate { (id, n) -> id.name to n } },
+            origStorageCounter.get(),
+            origTransientStorageCounter.get(),
+        )
+
+    /** Raises every counter to at least its value in [c] (never lowers one); ids this build doesn't know are skipped. */
+    fun restore(c: Counters) {
+        restore(
+            Memento(
+                AtomicInteger(c.havocdShaId),
+                AtomicInteger(c.freshNumber),
+                c.knownFreshIds(),
+                AtomicInteger(c.origStorageCounter),
+                AtomicInteger(c.origTransientStorageCounter),
+            )
+        )
+    }
 
     /**
      * src - the atomic integer we want to update
