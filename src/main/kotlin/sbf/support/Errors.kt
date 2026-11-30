@@ -312,6 +312,33 @@ private fun smashedStackUserInfo(extraSpace: Int) = UserErrorInfo(
     code = 6000,
 )
 
+class FrameOverlapsStackArguments private constructor(
+    val userInfo: UserErrorInfo,
+    val locInst: LocatedSbfInstruction,
+    val devMsg: String,
+) : SolanaError(FormattedErrorMessage(locInst, devMsg, userInfo).toString()) {
+    constructor(function: String, lowestAccess: FrameAccess) : this(
+        userInfo = frameOverlapsStackArgumentsUserInfo(function, -lowestAccess.offset),
+        locInst = lowestAccess.locInst,
+        devMsg = "${lowestAccess.locInst.inst}",
+    )
+}
+
+private fun frameOverlapsStackArgumentsUserInfo(function: String, frameBytes: Long): UserErrorInfo {
+    val stackSizeOption = "-${SolanaConfig.StackFrameSize.name}"
+    return UserErrorInfo(
+        msg = "Function \"$function\" uses at least $frameBytes bytes of stack, more than the " +
+            "$SBF_COMPILED_STACK_FRAME_SIZE-byte frame it was compiled for, and it passes arguments on the stack",
+        note = "A call with more than five arguments stores the extra ones at the bottom of the compiled frame, " +
+            "from r10 - $SBF_COMPILED_STACK_FRAME_SIZE up. The locals of this function extend below that, so the " +
+            "compiled program overwrites some of its own locals with those arguments. This is undefined behavior " +
+            "on-chain, and \"$stackSizeOption\" cannot model it.",
+        help = "Reduce the stack usage of this function to at most $SBF_COMPILED_STACK_FRAME_SIZE bytes, " +
+            "for example by moving large locals to the heap with Box or by splitting the function.",
+        code = 6002,
+    )
+}
+
 class HeapExhausted private constructor(
     val userInfo: UserErrorInfo,
 ) : SolanaError(FormattedErrorMessage(locInst = null, devMsg = "", userInfo).toString()) {

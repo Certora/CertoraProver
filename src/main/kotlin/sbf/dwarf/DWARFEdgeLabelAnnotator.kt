@@ -98,7 +98,6 @@ private const val MAX_SIZE_FOR_FRAME_BASE = 16L
 private const val FRAME_SIZE_UNIT = 4096L
 /** The bottom of a frame that passes arguments past the fifth to its calls holds them in at most this many bytes. */
 private const val OUTGOING_ARGUMENTS_AREA = 256L
-private val STACKREG = Value.Reg(SbfRegister.R10)
 
 class DWARFEdgeLabelAnnotator(
     private val debugInformation: DebugSymbols,
@@ -114,23 +113,19 @@ class DWARFEdgeLabelAnnotator(
     private val frameBasePointerOffset: Long? by lazy {
         val accesses = input.getBlocks().values.flatMap { b ->
             b.getInstructions().filterIsInstance<SbfInstruction.Mem>()
-                .filter { it.access.base == STACKREG }
+                .filter { it.access.base == STACK_REG }
                 .map { it.access.offset.toLong() }
         }
         // the stack store right before each instruction's address, if any
         val storeBefore = input.getBlocks().values.flatMap { b ->
             b.getInstructions().zipWithNext().mapNotNull { (prev, inst) ->
-                val store = (prev as? SbfInstruction.Mem)?.takeIf { !it.isLoad && it.access.base == STACKREG }
+                val store = (prev as? SbfInstruction.Mem)?.takeIf { !it.isLoad && it.access.base == STACK_REG }
                     ?: return@mapNotNull null
                 insToAddr[inst]?.let { it to (store.access.offset.toLong() to store.access.width.toInt()) }
             }
         }.toMap()
         val methods = listOf<DwarfMethod>(debugNodeOfSubProgram) + debugNodeOfSubProgram.inlined_methods
-        // a call with more than five arguments passes the frame in `r5`
-        val passesStackArguments = input.getBlocks().values.any { b ->
-            b.getInstructions().any { it is SbfInstruction.Bin && it.op == BinOp.MOV && it.dst.r == SbfRegister.R5 && it.v == STACKREG }
-        }
-        estimateFrameBase(accesses, storeBefore::get, methods.flatMap { it.getVars() }, passesStackArguments)
+        estimateFrameBase(accesses, storeBefore::get, methods.flatMap { it.getVars() }, input.passesStackArguments())
     }
 
     private fun getCallStackAtLocationSortedByDepth(curr: ULong): CallStack {
@@ -649,7 +644,7 @@ data class CallStackLevel private constructor(val scopes: Set<DwarfMethod>, val 
             return emptySet()
         }
         // DWARF's r10 is the frame base, below the instruction's r10
-        val frameBase = if (currIns.access.base == STACKREG) {
+        val frameBase = if (currIns.access.base == STACK_REG) {
             frameBasePointer ?: return emptySet()
         } else {
             0L
@@ -730,7 +725,7 @@ fun estimateFrameBase(
             when (val op = location.operations.singleOrNull()) {
                 is DWARFOperation.FrameOffset -> InFrame(k, op.offset, size, location.range)
                 is DWARFOperation.RegisterOffset ->
-                    InFrame(k, op.offset, size, location.range).takeIf { op.register.toInt() == STACKREG.r.value.toInt() }
+                    InFrame(k, op.offset, size, location.range).takeIf { op.register.toInt() == STACK_REG.r.value.toInt() }
                 else -> null
             }
         }

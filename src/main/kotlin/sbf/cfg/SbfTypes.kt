@@ -49,6 +49,11 @@ const val NUM_OF_SBF_REGISTERS = 11
 // The code region includes the bytecode and the .rodata section
 const val SBF_CODE_START = 0x1_0000_0000
 val SBF_STACK_FRAME_SIZE = SolanaConfig.StackFrameSize.get().toLong()
+/**
+ * The frame size the SBF backend compiles static-frame programs for, whatever `-solanaStackSize` says.
+ * A call with more than five arguments stores the extra ones at the bottom of this frame.
+ */
+const val SBF_COMPILED_STACK_FRAME_SIZE = 4096L
 const val SBF_STACK_START = 0x2_0000_0000
 const val SBF_INPUT_START = 0x4_0000_0000
 const val SBF_HEAP_START = 0x3_0000_0000

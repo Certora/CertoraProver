@@ -46,6 +46,7 @@ internal enum class EncodingFailureKind {
     POINTER_ANALYSIS,
     NO_ASSERTION,
     SMASHED_STACK,
+    FRAME_OVERLAPS_STACK_ARGUMENTS,
     HEAP_EXHAUSTED,
     UNSUPPORTED_CALL,
 }
@@ -77,6 +78,12 @@ private const val SMASHED_STACK_PREAMBLE =
     "The Solana front end could not encode the listed rules because the stack frame was too small. " +
         "This is not an internal prover crash. " +
         "Resubmitting this draft fails the same way until the stack size or the program changes."
+
+private const val FRAME_OVERLAPS_STACK_ARGUMENTS_PREAMBLE =
+    "The Solana front end could not encode the listed rules because a function needs a larger stack frame " +
+        "than it was compiled for and passes arguments on the stack. " +
+        "This is not an internal prover crash. " +
+        "Resubmitting this draft fails the same way until the program changes; a larger stack size does not help."
 
 private const val HEAP_EXHAUSTED_PREAMBLE =
     "The Solana front end could not encode the listed rules because their heap allocations exceeded the heap bound. " +
@@ -152,6 +159,14 @@ internal fun encodingFailureOrNull(ruleName: String, error: SolanaError): Encodi
             error.devMsg,
             error.locInst?.getSourceLocationInSourcesDir(),
         )
+        is FrameOverlapsStackArguments -> retained(
+            ruleName,
+            EncodingFailureKind.FRAME_OVERLAPS_STACK_ARGUMENTS,
+            error.userInfo,
+            error.locInst,
+            error.devMsg,
+            error.locInst.getSourceLocationInSourcesDir(),
+        )
         is HeapExhausted -> retained(
             ruleName,
             EncodingFailureKind.HEAP_EXHAUSTED,
@@ -205,6 +220,7 @@ private fun groupBySite(failures: List<EncodingFailure>): List<List<EncodingFail
 private fun EncodingFailure.siteKey(): SiteKey {
     val messageInKey = when (kind) {
         EncodingFailureKind.SMASHED_STACK,
+        EncodingFailureKind.FRAME_OVERLAPS_STACK_ARGUMENTS,
         EncodingFailureKind.HEAP_EXHAUSTED,
         EncodingFailureKind.UNSUPPORTED_CALL -> userMessage
         EncodingFailureKind.POINTER_ANALYSIS, EncodingFailureKind.NO_ASSERTION -> null
@@ -282,6 +298,7 @@ private fun EncodingFailureKind.preamble(): String {
         EncodingFailureKind.POINTER_ANALYSIS -> POINTER_ANALYSIS_PREAMBLE
         EncodingFailureKind.NO_ASSERTION -> NO_ASSERTION_PREAMBLE
         EncodingFailureKind.SMASHED_STACK -> SMASHED_STACK_PREAMBLE
+        EncodingFailureKind.FRAME_OVERLAPS_STACK_ARGUMENTS -> FRAME_OVERLAPS_STACK_ARGUMENTS_PREAMBLE
         EncodingFailureKind.HEAP_EXHAUSTED -> HEAP_EXHAUSTED_PREAMBLE
         EncodingFailureKind.UNSUPPORTED_CALL -> UNSUPPORTED_CALL_PREAMBLE
     }

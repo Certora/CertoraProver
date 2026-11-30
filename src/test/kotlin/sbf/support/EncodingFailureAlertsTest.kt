@@ -21,6 +21,9 @@ import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import report.TreeViewLocation
+import sbf.cfg.*
+import sbf.disassembler.Label
+import sbf.disassembler.SbfRegister
 import sbf.tac.heapAllocator
 import utils.Range
 import utils.SourcePosition
@@ -395,6 +398,30 @@ class EncodingFailureAlertsTest {
                 "Please increase the heap bound with option \"-solanaHeapSize N\", where N is at least 65536."
         ))
         Assertions.assertNull(alerts[0].jumpToDefinition)
+    }
+
+    @Test
+    fun `a frame that overlaps its stack arguments is reported without suggesting a larger stack`() {
+        val load = SbfInstruction.Mem(Deref(8, Value.Reg(SbfRegister.R10), -4200), Value.Reg(SbfRegister.R1), isLoad = true)
+        val error = FrameOverlapsStackArguments("handler", FrameAccess(LocatedSbfInstruction(Label.Address(0), 0, load), -4200))
+
+        val alerts = encodingFailureAlerts(listOfNotNull(encodingFailureOrNull("rule_handler", error)))
+
+        Assertions.assertEquals(1, alerts.size)
+        Assertions.assertEquals(
+            "[6002] Function \"handler\" uses at least 4200 bytes of stack, more than the 4096-byte frame " +
+                "it was compiled for, and it passes arguments on the stack (rule_handler)",
+            alerts[0].message,
+        )
+        Assertions.assertTrue(alerts[0].hint.startsWith(
+            "The Solana front end could not encode the listed rules because a function needs a larger stack frame " +
+                "than it was compiled for and passes arguments on the stack. "
+        ))
+        Assertions.assertTrue(alerts[0].hint.endsWith(
+            "Prover help, not a confirmed fix:\n" +
+                "Reduce the stack usage of this function to at most 4096 bytes, " +
+                "for example by moving large locals to the heap with Box or by splitting the function."
+        ))
     }
 
     private fun failure(

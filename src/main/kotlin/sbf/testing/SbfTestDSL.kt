@@ -325,5 +325,11 @@ object SbfTestDSL {
         operator fun String.invoke() {
             SbfInstruction.Call(name = this).push()
         }
+
+        fun callx(callee: Any) {
+            val reg = callee.builderValue
+            check(reg is BuilderValue.Reg) { "callx expects a register, got $callee" }
+            SbfInstruction.CallReg(reg.v).push()
+        }
     }
 }

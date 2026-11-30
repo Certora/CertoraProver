@@ -28,6 +28,7 @@ import report.CVTAlertSeverity
 import report.CVTAlertType
 import sbf.SolanaConfig
 import sbf.domains.MemorySummaries
+import sbf.support.FrameOverlapsStackArguments
 import utils.*
 import java.io.File
 
@@ -55,6 +56,30 @@ fun inline(entry: String, newEntry: String, prog: SbfCallGraph, memSummaries: Me
 
 fun inline(entry: String, prog: SbfCallGraph, memSummaries: MemorySummaries, inlineConfig: InlinerConfig) =
     inline(entry, entry, prog, memSummaries, inlineConfig)
+
+/**
+ * Throws [FrameOverlapsStackArguments] if a static-frame function that [inline] would inline from [entry] uses
+ * stack below its compiled frame and passes arguments on the stack. See [lowestAccessOverlappingStackArguments].
+ *
+ * Each function is checked once on its own code, so this must run on [prog] before it is inlined.
+ */
+fun checkFramesOverlappingStackArguments(entry: String, prog: SbfCallGraph, inlineConfig: InlinerConfig) {
+    if (prog.getGlobals().elf.useDynamicFrames()) {
+        return
+    }
+    val callGraph = prog.getCallGraph()
+    val visited = mutableSetOf<String>()
+    val worklist = arrayListOf(entry)
+    while (worklist.isNotEmpty()) {
+        val name = worklist.removeLast()
+        if (!visited.add(name) || inlineConfig.getInlineSpec(name) is InlineSpec.NeverInline) {
+            continue
+        }
+        val cfg = prog.getCFG(name) ?: continue
+        cfg.lowestAccessOverlappingStackArguments()?.let { throw FrameOverlapsStackArguments(name, it) }
+        worklist.addAll(callGraph[name].orEmpty())
+    }
+}
 
 /**
  * This class reduces the API of `SbfCallGraph` to avoid calling methods that might use obsolete information

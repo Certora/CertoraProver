@@ -231,6 +231,7 @@ private fun solanaRuleToTAC(
     // 1. Inline all internal calls starting from `target` as root
     val inlinedProg = timeIt(target, "inlining") {
         val root = rule.ruleIdentifier.toElfFunctionName()
+        checkFramesOverlappingStackArguments(root, prog, inliningConfig)
         inline(root, target, prog, memSummaries, inliningConfig)
     }
 
