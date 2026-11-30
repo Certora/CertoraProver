@@ -238,19 +238,6 @@ class BoundedModelChecker(
                         } else if (TACMeta.CVL_GHOST in lhs.meta) {
                             lhs.meta[TACMeta.CVL_DISPLAY_NAME]?.let { ghostWrites.add(it) } ?: error("expected there to be a display name for the ghost. cmd is $cmd. Has only ${lhs.meta}")
                         }
-
-                        val rhss = cmd.getFreeVarsOfRhs()
-                        rhss.forEach { rhs ->
-                            if (TACMeta.STORAGE_KEY in rhs.meta) {
-                                rhs.meta[TACMeta.STABLE_STORAGE_FAMILY]?.let { storageReads.add(it) } ?: run {
-                                    storageAnalysisFailure.set(true)
-                                }
-                            } else if (TACMeta.TRANSIENT_STORAGE_KEY in rhs.meta) {
-                                readsFromTransientStorage.set(true)
-                            } else if (TACMeta.CVL_GHOST in rhs.meta) {
-                                rhs.meta[TACMeta.CVL_DISPLAY_NAME]?.let { ghostReads.add(it) } ?: error("expected there to be a display name for the ghost. cmd is $cmd. Has only ${rhs.meta}")
-                            }
-                        }
                     }
                     is TACCmd.Simple.AnnotationCmd -> {
                         if(cmd.annot.v is SnippetCmd.CVLSnippetCmd.SumGhostRead) {
@@ -262,6 +249,25 @@ class BoundedModelChecker(
                     }
 
                     else -> Unit
+                }
+
+                // Reads are the operands of every command, not only of assignments: copy propagation can leave a
+                // storage read only in, e.g., an assume (a hook's `require` on the loaded value).
+                val reads = when (val cmd = lcmd.cmd) {
+                    is TACCmd.Simple.AnnotationCmd -> emptySet()
+                    is TACCmd.Simple.WordStore -> cmd.getFreeVarsOfRhs() - cmd.base
+                    else -> cmd.getFreeVarsOfRhs()
+                }
+                reads.forEach { rhs ->
+                    if (TACMeta.STORAGE_KEY in rhs.meta) {
+                        rhs.meta[TACMeta.STABLE_STORAGE_FAMILY]?.let { storageReads.add(it) } ?: run {
+                            storageAnalysisFailure.set(true)
+                        }
+                    } else if (TACMeta.TRANSIENT_STORAGE_KEY in rhs.meta) {
+                        readsFromTransientStorage.set(true)
+                    } else if (TACMeta.CVL_GHOST in rhs.meta) {
+                        rhs.meta[TACMeta.CVL_DISPLAY_NAME]?.let { ghostReads.add(it) } ?: error("expected there to be a display name for the ghost. cmd is ${lcmd.cmd}. Has only ${rhs.meta}")
+                    }
                 }
             }
 

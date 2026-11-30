@@ -21,9 +21,11 @@ import instrumentation.transformers.AssignmentInliner.Companion.inlineAssignment
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import vc.data.TACBuilderAuxiliaries
+import vc.data.TACCmd
 import vc.data.TACProgramBuilder
 import vc.data.TACProgramBuilder.BuiltTACProgram
 import vc.data.TACProgramBuilder.Companion.testProgString
+import vc.data.TACSymbol
 import vc.data.asTACSymbol
 
 class AssignmentInlinerTest : TACBuilderAuxiliaries() {
@@ -153,6 +155,60 @@ class AssignmentInlinerTest : TACBuilderAuxiliaries() {
             bMap1.byteStore(loc = 7.asTACSymbol(), value = b)
         }
         runAndCompare(originalProg, expectedProg)
+    }
+
+    @Test
+    fun assumesAndAsserts() {
+        val originalProg = TACProgramBuilder {
+            x assign y
+            assume(x)
+            assumeNot(x)
+            assumeExp(LAnd(xS, zS))
+            assert(x)
+        }
+        val expectedProg = TACProgramBuilder {
+            x assign y
+            assume(y)
+            assumeNot(y)
+            assumeExp(LAnd(yS, zS))
+            assert(y)
+        }
+        runAndCompare(originalProg, expectedProg)
+    }
+
+    @Test
+    fun jumpCondition() {
+        fun prog(cond: TACSymbol.Var) = TACProgramBuilder {
+            x assign y
+            jumpCond(cond)
+            jump { nop }
+            jump { nop }
+        }
+        runAndCompare(prog(x), prog(y))
+    }
+
+    /** `bMap2` is the destination of the copy, so it is updated in place and can't be replaced by `bMap1`. */
+    @Test
+    fun longCopyDestination() {
+        fun prog(src: TACSymbol.Var) = TACProgramBuilder {
+            bMap2 assign bMap1
+            bMap3 assign bMap1
+            addCmd(TACCmd.Simple.ByteLongCopy(a, b, c, srcBase = src, dstBase = bMap2))
+            d assign bMap2[0x20]
+        }
+        runAndCompare(prog(src = bMap3), prog(src = bMap1))
+    }
+
+    /** storage accesses keep their `loc`, whose meta becomes the access-path annotation quantifier grounding uses */
+    @Test
+    fun storageAccessesUntouched() {
+        val wMap = wordMapVar("wMap")
+        val originalProg = TACProgramBuilder {
+            b assign a
+            c assign wMap[b]
+            wMap[b] assign c
+        }
+        runAndCompare(originalProg, originalProg)
     }
 
     /**
