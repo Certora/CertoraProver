@@ -157,6 +157,16 @@ class PatchingProgramWrapper(private val code: CoreTACProgram) {
     }
 
     /**
+     * Cuts the edge from [src] to [dst]; whatever is left unreachable is erased along with the rest. The caller makes
+     * sure that the last command of [src] agrees, e.g., a summary that names its successors is replaced first.
+     */
+    fun removeEdge(src: NBId, dst: NBId) {
+        val all = currentSuccs(src)
+        require(dst in all) { "$dst is not a successor of $src" }
+        setSuccs(src, all - dst)
+    }
+
+    /**
      * Turns block [b] into a sink: [cmds] (typically an `assume false`) is all that is left of it, and its successors
      * are cut, so whatever only [b] reached becomes unreachable and is erased along with the rest. When [toCode] is
      * asked to cut after the last asserts, a sink with no assert is itself erased, and the jumps into it become
