@@ -24,6 +24,7 @@ import sbf.callgraph.*
 import sbf.cfg.*
 import sbf.SolanaConfig
 import sbf.support.*
+import utils.*
 import org.jetbrains.annotations.TestOnly
 
 /**
@@ -1467,15 +1468,16 @@ class ScalarDomain<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>> private con
 
                         // Refine if reading from a read-only global variable
                         if (baseType is SbfType.PointerType.Global) {
-                            val globals = globalState.globals
-                            baseType.global?.let { gv ->
-                                val derefAddr = gv.address + offset.toLong()
-                                if (globals.elf.isReadOnlyGlobalVariable(derefAddr)) {
-                                    globals.elf.getAsConstantNum(derefAddr, width.toLong())?.let {
-                                        setRegister(lhs, ScalarValue(sbfTypeFac.toNum(it)))
-                                    }
+                            val elf = globalState.globals.elf
+                            baseType.offset.add(offset.toLong()).toLongList()
+                                .takeIf { it.isNotEmpty() }
+                                ?.monadicMap { derefAddr ->
+                                    derefAddr.takeIf { elf.isReadOnlyGlobalVariable(it, width.toLong()) }
+                                        ?.let { elf.getAsConstantNum(it, width.toLong()) }
                                 }
-                            }
+                                ?.map { ScalarValue(sbfTypeFac.toNum(it)) }
+                                ?.reduce { acc, v -> acc.join(v) }
+                                ?.let { setRegister(lhs, it) }
                         }
                     }
                 }

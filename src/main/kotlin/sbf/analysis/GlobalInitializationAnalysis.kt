@@ -29,23 +29,29 @@ import utils.*
 
 /**
  * This class contains the information needed to emit TAC code that initializes the content of the global variable [gv]
- * - [largestOffset] is the maximum byte plus one accessed from [gv].
- *   Note that [gv] might have also a field `size` but this field is only present if the global variable is in the symbol table.
- *   As a result, we do not rely on that and instead infer size from the uses of [gv] in the program.
- * - [stride] is the gcd of all offsets from global reads.
+ * - [largestOffset] is the number of bytes of [gv], from its start, that are initialized.
+ *   It is inferred from the uses of [gv] in the program (see [readOnlyInitializer] and [writableInitializer]).
+ * - [stride] is the distance between the offsets of two consecutive stored values, each of which holds [stride] bytes.
+ *   TAC byte maps hold one value per address, and a load returns that value whatever its width, so every load of [gv]
+ *   has width [stride]. A [stride] of 0 stores nothing.
+ * - [accesses] are the instructions where [gv] is accessed. They are needed so that we can ask the memory splitter
+ *   which TAC byte map holds [gv]. All of them access the same byte map, but the memory splitter may know nothing
+ *   about an access that it considers unreachable.
  * - [values] is the list of signed 64-bit values.
  *   Each value represents the content of `*(gv+(i*[stride]))` where `i` is the index of the value in [values]
- * - [locInst] is an instruction where [gv] is accessed. The instruction is needed so that we can ask pointer analysis which
- *   memory region [gv] points to, and from there to extract the corresponding TAC byte map.
- * - [reg] is the register that holds the address of [gv] at [locInst]. For a load it is the base register;
- *   for a `memcmp` it is either R1 or R2 depending on which operand points to [gv].
  */
 data class GlobalVarInitializer(val gv: SbfGlobalVariable,
                                 val largestOffset: Short,
                                 val stride: Short,
-                                val locInst: LocatedSbfInstruction,
-                                val reg: SbfRegister,
+                                val accesses: List<GlobalAccess>,
                                 val values: List<Long>)
+
+/**
+ * An instruction [locInst] that accesses a global variable through the pointer held in [reg].
+ * For a load, [reg] is the base register; for a `memcmp`, it is either R1 or R2 depending on which operand points to
+ * the global variable.
+ */
+data class GlobalAccess(val locInst: LocatedSbfInstruction, val reg: SbfRegister)
 
 
 
@@ -89,6 +95,18 @@ fun readGlobalVarValues(
 
 
 /**
+ * A load `*(reg + [immOffset])` of [width] bytes from [gv], where `reg` is the register of [access].
+ * [relOffsets] are the possible offsets of the load relative to the start of [gv], or null if they are not statically known.
+ */
+private data class GlobalRead(
+    val gv: SbfGlobalVariable,
+    val access: GlobalAccess,
+    val width: Short,
+    val immOffset: Short,
+    val relOffsets: List<Long>?
+)
+
+/**
  * It extracts information about the initialization of some global variables.
  * This info (`GlobalVarInitializer`) will be used during TAC encoding to emit TAC code.
  *
@@ -102,21 +120,11 @@ fun <TNum: INumValue<TNum>, TOffset: IOffset<TOffset>> runGlobalInitializationAn
     elf: IElfFileView
 ): List<GlobalVarInitializer>  {
 
-    /**
-     * If [reg] at [locInst] contains the address of a global variable then it returns the global variable
-     **/
-    fun getGlobalVariable(locInst: LocatedSbfInstruction,
-                                  reg: Value.Reg,
-                                  scalarAnalysis: IRegisterTypes<TNum, TOffset>): SbfGlobalVariable? {
-        return when(val type = scalarAnalysis.typeAtInstruction(locInst, reg.r)) {
-            is SbfType.PointerType.Global -> type.global
-            else -> null
-        }
-    }
+    fun getGlobalPointer(locInst: LocatedSbfInstruction, reg: Value.Reg) =
+        scalarAnalysis.typeAtInstruction(locInst, reg.r) as? SbfType.PointerType.Global<TNum, TOffset>
 
-    val globalInit: MutableMap<SbfGlobalVariable, GlobalVarInitializer> = mutableMapOf()
-    val globalUses: MutableMap<SbfGlobalVariable, List<LocatedSbfInstruction>> = mutableMapOf()
-    val globalUsedInMemcmp: MutableSet<GlobalVarInitializer> = mutableSetOf()
+    val globalReads: MutableList<GlobalRead> = mutableListOf()
+    val memcmpAccesses: MutableMap<SbfGlobalVariable, MutableList<GlobalAccess>> = mutableMapOf()
 
     for (b in cfg.getBlocks().values) {
         for (locInst in b.getLocatedInstructions()) {
@@ -124,16 +132,13 @@ fun <TNum: INumValue<TNum>, TOffset: IOffset<TOffset>> runGlobalInitializationAn
             when  {
                 inst is SbfInstruction.Mem && inst.isLoad -> {
                     val (width, base, offset) = inst.access
-                    // 1. check that the load accesses a global variable
-                    val gv = getGlobalVariable(locInst, base.reg, scalarAnalysis) ?: continue
-                    val curOffset = (offset + width).toShort()
-                    val maxOffset = globalInit.getOrPut(gv) { GlobalVarInitializer(gv, curOffset, 0, locInst, base.reg.r, listOf()) }.largestOffset
-                    // 2. update maximum accessed offset so far and stride for the global variable
-                    if (curOffset > maxOffset) {
-                        globalInit[gv] = GlobalVarInitializer(gv, curOffset, gcd(maxOffset, curOffset), locInst, base.reg.r, listOf())
-                    }
-                    // Record all global uses so that we can later check some conditions
-                    globalUses[gv] = globalUses.getOrDefault(gv, listOf()) + listOf(locInst)
+                    val ptr = getGlobalPointer(locInst, base.reg) ?: continue
+                    val gv = ptr.global ?: continue
+                    // The offset of a global pointer is an absolute address
+                    val relOffsets = ptr.offset.add(offset.toLong()).toLongList()
+                        .takeIf { it.isNotEmpty() }
+                        ?.map { it - gv.address }
+                    globalReads.add(GlobalRead(gv, GlobalAccess(locInst, base.reg.r), width, offset, relOffsets))
                 }
                 inst is SbfInstruction.Call && inst.name == SolanaFunction.SOL_MEMCMP.syscall.name -> {
                     // We only lower global variables that might contain pubkeys
@@ -143,8 +148,8 @@ fun <TNum: INumValue<TNum>, TOffset: IOffset<TOffset>> runGlobalInitializationAn
                         continue
                     }
                     for (reg in listOf(SbfRegister.R1, SbfRegister.R2)) {
-                        val gv = getGlobalVariable(locInst, Value.Reg(reg), scalarAnalysis) ?: continue
-                        globalUsedInMemcmp.add(GlobalVarInitializer(gv, 32, 8, locInst, reg, listOf()))
+                        val gv = getGlobalPointer(locInst, Value.Reg(reg))?.global ?: continue
+                        memcmpAccesses.getOrPut(gv) { mutableListOf() }.add(GlobalAccess(locInst, reg))
                     }
                 }
                 else -> {}
@@ -152,28 +157,111 @@ fun <TNum: INumValue<TNum>, TOffset: IOffset<TOffset>> runGlobalInitializationAn
         }
     }
 
-    return globalInit.values
-        .filter { gvInit ->
-            val uses = globalUses[gvInit.gv]
-            check(uses != null)
-            val stride = gvInit.stride.toInt()
-            val maxByteAccessed = gvInit.largestOffset.toInt()
-
-            // The number of initialized bytes is not too large
-            maxByteAccessed <= SolanaConfig.TACMaxGlobalInit.get() &&
-            // at least one use of the global must be used in a condition,
-            // otherwise we are not interested in the initial value of the global
-            uses.any {
-                isUsedInCondition(it, cfg)
-            } &&
-            // all uses must be consistent with the initializer's stride, otherwise the initialization code might be unsound
-            (stride == 0 || uses.all {
-                    val inst = it.inst
-                    check(inst is SbfInstruction.Mem)
-                    inst.access.offset % stride == 0
-            })
+    val readsByGlobal = globalReads.groupBy { it.gv }
+    val loadInitializers = readsByGlobal.values
+        .mapNotNull { reads ->
+            if (elf.isReadOnlyGlobalVariable(reads.first().gv.address)) {
+                readOnlyInitializer(reads, cfg, elf)
+            } else {
+                writableInitializer(reads, cfg)
+            }
         }
-        .map { populateValues(it, elf) } + globalUsedInMemcmp.map { populateValues(it, elf) }
+        .associateBy { it.gv }
+    val memcmpInitializers = memcmpAccesses.mapValues { (gv, accesses) ->
+        GlobalVarInitializer(gv, 32, 8, accesses, listOf())
+    }
+    return (loadInitializers.keys + memcmpInitializers.keys)
+        .mapNotNull { gv ->
+            // A load that produced no initializer still reads the byte map, so it vetoes a stride other than its width.
+            takeIfLoadsMatchStride(
+                combineInitializers(listOfNotNull(loadInitializers[gv], memcmpInitializers[gv])),
+                readsByGlobal[gv].orEmpty()
+            )
+        }
+        .map { populateValues(it, elf) }
+}
+
+/**
+ * [initializer] stores one word per address. A load returns that word whatever its width, so this keeps [initializer]
+ * only when every load in [reads] has that stride.
+ */
+private fun takeIfLoadsMatchStride(
+    initializer: GlobalVarInitializer?,
+    reads: List<GlobalRead>
+): GlobalVarInitializer? = initializer?.takeIf { chosen -> reads.all { it.width == chosen.stride } }
+
+/**
+ * Return the single initializer that stores values for a global variable from its [initializers], or null if none
+ * stores values or they conflict.
+ *
+ * TAC byte maps hold one value per address, so initializers with different strides would store values of different
+ * widths at the same address. Of the initializers with the same stride, the longest one covers the others.
+ * The result keeps the accesses of all [initializers], since they all access the same byte map.
+ */
+private fun combineInitializers(initializers: List<GlobalVarInitializer>): GlobalVarInitializer? {
+    val storing = initializers.filter { it.stride > 0 }
+    return storing.map { it.stride }.uniqueOrNull()?.let {
+        storing.maxBy { it.largestOffset }.copy(accesses = initializers.flatMap { it.accesses })
+    }
+}
+
+private fun maxInitLength(readOnly: Boolean): Int {
+    val configured = if (readOnly) {
+        SolanaConfig.TACMaxGlobalInit.get()
+    } else {
+        SolanaConfig.TACMaxWritableGlobalInit.get()
+    }
+    return minOf(configured, Short.MAX_VALUE.toInt())
+}
+
+/**
+ * Return the initializer for the read-only global variable read by [reads], or null if it should not be initialized.
+ *
+ * The global variable is initialized only if its initial value matters: either some read is used in a condition,
+ * or some read is at a statically non-constant offset, which the scalar analysis does not replace with a constant.
+ * The `size` of the global variable bounds the initialization when some read is at an unknown offset.
+ * Every initialized byte must be read-only, since a pointer to the global variable may also point past its end.
+ */
+private fun readOnlyInitializer(reads: List<GlobalRead>, cfg: SbfCFG, elf: IElfFileView): GlobalVarInitializer? {
+    val gv = reads.first().gv
+    // Reads of different widths cannot all be served by values of a single width
+    val width = reads.map { it.width }.uniqueOrNull() ?: return null
+    val largestOffset = reads.monadicMap { read ->
+        read.relOffsets
+            ?.takeIf { relOffsets -> relOffsets.all { it >= 0 } }
+            ?.let { it.max() + width }
+            ?: gv.size.takeIf { read.relOffsets == null && gv.isSized() }
+    }?.max() ?: return null
+
+    val isInteresting = reads.any { it.relOffsets?.size != 1 || isUsedInCondition(it.access.locInst, cfg) }
+    return if (isInteresting &&
+        largestOffset <= maxInitLength(readOnly = true) &&
+        elf.isReadOnlyGlobalVariable(gv.address, largestOffset)) {
+        GlobalVarInitializer(gv, largestOffset.toShort(), width, reads.map { it.access }, listOf())
+    } else {
+        null
+    }
+}
+
+/**
+ * Return the initializer for the writable global variable read by [reads], or null if it should not be initialized.
+ *
+ * Rules may rely on writable globals (e.g., `static mut` mocks) that they do not initialize being nondeterministic,
+ * so they are initialized only from reads of a single width at two or more constant non-negative offsets, some read
+ * used in a condition, and only up to [SolanaConfig.TACMaxWritableGlobalInit] bytes.
+ * [GlobalVarInitializer.largestOffset] is the largest `immOffset + width` and [GlobalVarInitializer.stride] is the
+ * width. A read at an offset that is not a multiple of the width reads an address with no stored value.
+ */
+private fun writableInitializer(reads: List<GlobalRead>, cfg: SbfCFG): GlobalVarInitializer? {
+    val width = reads.map { it.width }.uniqueOrNull() ?: return null
+    val largestOffset = reads.maxOf { it.immOffset + width }
+    val isInitialized = reads.all { it.immOffset >= 0 } &&
+        reads.map { it.immOffset }.distinct().size > 1 &&
+        reads.any { isUsedInCondition(it.access.locInst, cfg) } &&
+        largestOffset <= maxInitLength(readOnly = false)
+    return runIf(isInitialized) {
+        GlobalVarInitializer(reads.first().gv, largestOffset.toShort(), width, reads.map { it.access }, listOf())
+    }
 }
 
 /** Return true if [locInst]  is used in a condition **/
@@ -210,22 +298,4 @@ private fun populateValues(
     check(gvInit.values.isEmpty()) {"populateValues expects an empty list of values"}
     val values = readGlobalVarValues(gvInit.gv.address, gvInit.largestOffset, gvInit.stride, elf)
     return gvInit.copy(values = values)
-}
-
-private fun gcd(x: Short, y: Short): Short {
-    check(x>=0) {"gcd expects non-negative numbers"}
-    check(y>=0) {"gcd expects non-negative numbers"}
-    val res = gcd(x.toInt(), y.toInt())
-    return res.toShort()
-}
-
-/** textbook implementation of gcd. Note that a and b are expected to be small numbers **/
-private fun gcd(a: Int, b: Int): Int {
-    var (x, y) = a to b
-    while (y != 0) {
-        val tmp = y
-        y = x % y
-        x = tmp
-    }
-    return x
 }

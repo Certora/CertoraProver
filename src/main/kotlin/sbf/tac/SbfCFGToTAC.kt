@@ -259,44 +259,10 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
     private fun addGlobalInitializers(): List<TACCmd.Simple> {
         val initializers = runGlobalInitializationAnalysis(cfg, types, globals.elf)
         val cmds = mutableListOf<TACCmd.Simple>()
-        for ( (gv, _, stride, locInst, reg, values) in initializers) {
-            val inst = locInst.inst
+        for ((gv, _, stride, accesses, values) in initializers) {
+            // No byte map means the memory splitter considers every access unreachable, so no read needs the values
+            val byteMap = accesses.firstNotNullOfOrNull(::globalByteMap) ?: continue
             cmds += Debug.startFunction("init_${gv.name}")
-            val byteMap = when (inst) {
-                is SbfInstruction.Mem -> {
-                    val info = mem.getTACMemory(locInst)
-                    checkNotNull(info) {"addGlobalInitializers cannot get PTA info from $inst"}
-                    check(info is TACMemSplitter.NonStackLoadOrStoreInfo) {"addGlobalInitializers expects a byte map at $inst"}
-                    val target = info.variable
-                    check(target is TACMemSplitter.ByteMapTarget.Base) {
-                        "addGlobalInitializers expects a single ByteMap, not an ite target, at $inst"
-                    }
-                    target.v
-                }
-                is SbfInstruction.Call -> {
-                    check(inst.name == SolanaFunction.SOL_MEMCMP.syscall.name)
-                    val info = mem.getTACMemoryFromMemIntrinsic(locInst)
-                    checkNotNull(info) {"addGlobalInitializers cannot get PTA info from $inst"}
-                    val opTarget = when(info) {
-                        is TACMemSplitter.NonStackMemCmpInfo -> {
-                            // memcmp when both src and destination are non-stack and thus, they are both modeled as ByteMap
-                            if (reg == SbfRegister.R1) { info.op1 } else { info.op2 }
-                        }
-                        is TACMemSplitter.MixedRegionsMemCmpInfo -> {
-                            // memcmp when one (src or destination) is non-stack and the other stack. The non-stack operand
-                            // is modeled as ByteMap.
-                            check(info.byteMapReg == reg)
-                            info.byteMap
-                        }
-                        else -> throw TACTranslationError("addGlobalInitializers expects a byte map at $inst")
-                    }
-                    check(opTarget is TACMemSplitter.ByteMapTarget.Base) {
-                        "addGlobalInitializers expects a single ByteMap, not an ite target, at $inst"
-                    }
-                    opTarget.v
-                }
-                else -> throw TACTranslationError("addGlobalInitializers: unexpected instruction $inst")
-            }
             val locVar = vFac.mkFreshIntVar()
             cmds += assign(locVar, sbfTacB.mkConst(gv.address).asSym())
             val offsets = List(values.size) { index -> PTAOffset((index * stride).toLong())  }
@@ -305,6 +271,42 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             cmds += Debug.endFunction("init_${gv.name}")
         }
         return cmds
+    }
+
+    /**
+     * Return the byte map that holds the global variable accessed by [access],
+     * or null if the memory splitter has no information about [access] because it is unreachable.
+     */
+    private fun globalByteMap(access: GlobalAccess): TACByteMapVariable? {
+        val (locInst, reg) = access
+        val target = when (val inst = locInst.inst) {
+            is SbfInstruction.Mem -> {
+                val info = mem.getTACMemory(locInst) ?: return null
+                check(info is TACMemSplitter.NonStackLoadOrStoreInfo) {"addGlobalInitializers expects a byte map at $inst"}
+                info.variable
+            }
+            is SbfInstruction.Call -> {
+                check(inst.name == SolanaFunction.SOL_MEMCMP.syscall.name)
+                when (val info = mem.getTACMemoryFromMemIntrinsic(locInst) ?: return null) {
+                    is TACMemSplitter.NonStackMemCmpInfo -> {
+                        // memcmp when both src and destination are non-stack and thus, they are both modeled as ByteMap
+                        if (reg == SbfRegister.R1) { info.op1 } else { info.op2 }
+                    }
+                    is TACMemSplitter.MixedRegionsMemCmpInfo -> {
+                        // memcmp when one (src or destination) is non-stack and the other stack. The non-stack operand
+                        // is modeled as ByteMap.
+                        check(info.byteMapReg == reg)
+                        info.byteMap
+                    }
+                    else -> throw TACTranslationError("addGlobalInitializers expects a byte map at $inst")
+                }
+            }
+            else -> throw TACTranslationError("addGlobalInitializers: unexpected instruction ${locInst.inst}")
+        }
+        check(target is TACMemSplitter.ByteMapTarget.Base) {
+            "addGlobalInitializers expects a single ByteMap, not an ite target, at ${locInst.inst}"
+        }
+        return target.v
     }
 
     @JvmName("inLongRange")

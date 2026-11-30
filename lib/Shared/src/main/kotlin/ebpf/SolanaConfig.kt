@@ -597,12 +597,20 @@ object SolanaConfig {
     ) {}
 
     val TACMaxGlobalInit = object : ConfigType.IntCmdLine(
-        64,
+        256,
         Option(
             "solanaTACMaxGlobalInit",
             true,
-            "The initialization of a global variable is part of the TAC encoding if the number of bytes being " +
-                      "initialized is less or equal that this number. [default: 64]"
+            "A read-only global is initialized when the number of bytes is at most this number. [default: 256]"
+        )
+    ) {}
+
+    val TACMaxWritableGlobalInit = object : ConfigType.IntCmdLine(
+        64,
+        Option(
+            "solanaTACMaxWritableGlobalInit",
+            true,
+            "A writable global is initialized when the number of bytes is at most this number. [default: 64]"
         )
     ) {}
 

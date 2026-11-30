@@ -81,11 +81,14 @@ interface IElfFileView {
     fun isGlobalVariable(address: ElfAddress): Boolean
     /** Return true if `isGlobalVariable(address)` returns true and the address belongs to a read-only ELF section **/
     fun isReadOnlyGlobalVariable(address: ElfAddress): Boolean
+    /** Return true if `isReadOnlyGlobalVariable` holds for each of the `[address,..., address+size-1]` bytes **/
+    fun isReadOnlyGlobalVariable(address: ElfAddress, size: Long): Boolean =
+        (address until address + size).all { isReadOnlyGlobalVariable(it) }
     /** Interpret `[address,..., address+size-1]` bytes in the ELF file as a constant string **/
     fun getAsConstantString(address: ElfAddress, size: Long): String
     /**
-     * Interpret `[address,..., address+size-1]` bytes in the ELF file as a constant number.
-     * @return null if [size] is not one of these values {1,2,4,8}.
+     * Interpret `[address,..., address+size-1]` bytes in the ELF file as an unsigned number.
+     * @return null if [size] is not one of {1, 2, 4, 8}.
      **/
     fun getAsConstantNum(address: ElfAddress, size: Long): Long?
 }
@@ -200,10 +203,11 @@ class ElfFileView(private val reader: ElfFile, private val parser: ElfParser): I
             return null
         }
         parser.seek(address)
+        // SBF loads zero-extend. readShort and readInt return signed values.
         return when(size) {
             1L   -> parser.readUnsignedByte().toLong()
-            2L   -> parser.readShort().toLong()
-            4L   -> parser.readInt().toLong()
+            2L   -> parser.readShort().toLong() and 0xFFFFL
+            4L   -> parser.readInt().toLong() and 0xFFFFFFFFL
             else -> parser.readLong()
         }
     }

@@ -19,8 +19,13 @@ package sbf
 
 import sbf.cfg.*
 import sbf.disassembler.*
+import net.fornwall.jelf.ElfFile
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 
 class SbfDisassemblerTest {
 
@@ -173,5 +178,81 @@ class SbfDisassemblerTest {
                 inst.access.base.r == SbfRegister.R10 &&
                 inst.access.offset.toInt() == -72 &&
                 inst.value == Value.Reg(SbfRegister.R1))
+    }
+
+    @Test
+    fun `elf constant loads are zero extended`() {
+        val payload = byteArrayOf(
+            0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(),
+            0x00, 0x80.toByte(), 0x00, 0x00
+        )
+        val file = Files.createTempFile("rodata", ".so").toFile()
+        try {
+            file.writeBytes(elf64WithRodata(payload))
+            file.inputStream().use { input ->
+                val reader = ElfFile.from(input)
+                val view = ElfFileView(reader, ElfParser(file, reader))
+                Assertions.assertEquals(0xFFL, view.getAsConstantNum(64, 1))
+                Assertions.assertEquals(0xFFFFL, view.getAsConstantNum(64, 2))
+                Assertions.assertEquals(0xFFFFFFFFL, view.getAsConstantNum(64, 4))
+                Assertions.assertEquals(0x8000L, view.getAsConstantNum(68, 2))
+                Assertions.assertEquals(true, view.isReadOnlyGlobalVariable(64, 2))
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    /**
+     * ELF64 whose file offsets equal virtual addresses, because [ElfFileView.getAsConstantNum] seeks to the address.
+     * `.rodata` holds [payload] at address 64.
+     */
+    private fun elf64WithRodata(payload: ByteArray): ByteArray {
+        check(payload.size == 8)
+        val shstr = "\u0000.rodata\u0000.shstrtab\u0000".toByteArray(StandardCharsets.US_ASCII)
+        val buf = ByteBuffer.allocate(288).order(ByteOrder.LITTLE_ENDIAN)
+        buf.put(0x7f.toByte())
+        buf.put("ELF".toByteArray(StandardCharsets.US_ASCII))
+        buf.put(2.toByte()) // ELFCLASS64
+        buf.put(1.toByte()) // ELFDATA2LSB
+        buf.put(1.toByte()) // version
+        buf.position(16)
+        buf.putShort(3) // ET_DYN
+        buf.putShort(247) // EM_BPF
+        buf.putInt(1)
+        buf.position(40)
+        buf.putLong(96) // e_shoff
+        buf.position(52)
+        buf.putShort(64) // e_ehsize
+        buf.position(58)
+        buf.putShort(64) // e_shentsize
+        buf.putShort(3) // e_shnum
+        buf.putShort(2) // e_shstrndx
+        buf.position(64)
+        buf.put(payload)
+        buf.position(72)
+        buf.put(shstr)
+        buf.position(160) // section 1, .rodata
+        buf.putInt(1) // sh_name
+        buf.putInt(1) // SHT_PROGBITS
+        buf.putLong(2) // SHF_ALLOC
+        buf.putLong(64) // sh_addr
+        buf.putLong(64) // sh_offset
+        buf.putLong(payload.size.toLong())
+        buf.putInt(0)
+        buf.putInt(0)
+        buf.putLong(1) // sh_addralign
+        buf.putLong(0)
+        buf.putInt(9) // section 2, .shstrtab
+        buf.putInt(3) // SHT_STRTAB
+        buf.putLong(0)
+        buf.putLong(0)
+        buf.putLong(72)
+        buf.putLong(shstr.size.toLong())
+        buf.putInt(0)
+        buf.putInt(0)
+        buf.putLong(1)
+        buf.putLong(0)
+        return buf.array()
     }
 }
