@@ -45,6 +45,7 @@ enum class LoggerTypes : LoggerName {
     TACEXPR,
     TAC_TO_LEXPR_CONVERTER,
     DECOMPILER,
+    BYTECODE,
     BMC,
     PRUNING,
     CONSTANT_PROPAGATION,
