@@ -194,8 +194,8 @@ private fun passesSanityCheck(patchedTac: CoreTACProgram, model: CounterexampleM
 /**
  * Perform the second check without destructive optimizations. First annotates the program, adding the model assignments
  * to the corresponding commands meta, subject to the filter. Furthermore, we disable destructive optimizations and dump
- * the resulting patched tac program. We then first call out to [passesSanityCheck] and, if successful, do a full check.
- * If the violation is found to be spurious, either from the sanity check or the full check, we return null.
+ * the resulting patched tac program. We then call out to [passesSanityCheck], which only logs, and do a full check,
+ * returning its result.
  */
 private suspend fun doSecondCheck(
     tac: CoreTACProgram,
@@ -204,7 +204,7 @@ private suspend fun doSecondCheck(
     subname: String,
     check: suspend (CoreTACProgram, TwoStageRound) -> CompiledRule.CompileRuleCheckResult,
     filter: (TACSymbol.Var, TACValue) -> Boolean
-): CompiledRule.CompileRuleCheckResult? {
+): CompiledRule.CompileRuleCheckResult {
     val name = "${tac.name}-${subname}"
     // do the second check without destructive optimizations
     val patchedTac = patchTAC(tac, model, visitableBlocks, filter).withDestructiveOptimizations(false).copy(name = name)
@@ -217,17 +217,7 @@ private suspend fun doSecondCheck(
         Logger.regression { "${name}: violation failed sanity check" }
     }
 
-    val secondResult = check(patchedTac, TwoStageRound.SECOND_ROUND)
-
-    return if (secondResult.result.getOrThrow().result is Verifier.JoinedResult.Failure) {
-        logger.info { "${name}: violation was confirmed, returning the second result" }
-        Logger.regression { "${name}: violation was confirmed" }
-        secondResult
-    } else {
-        logger.info { "${name}: violation could not be confirmed, it is spurious" }
-        Logger.regression { "${name}: violation was not confirmed" }
-        null
-    }
+    return check(patchedTac, TwoStageRound.SECOND_ROUND)
 }
 
 /**
@@ -338,7 +328,9 @@ suspend fun twoStageDestructiveOptimizationsCheck(
         // extract the violation and patch the tac program
         val result = firstResult.result.getOrThrow()
         var totalVerifyTime = result.verifyTime
-        fun CompiledRule.CompileRuleCheckResult?.addToVerifyTime() = this?.also { totalVerifyTime = totalVerifyTime.join(result.verifyTime) }
+        fun CompiledRule.CompileRuleCheckResult.addToVerifyTime() {
+            totalVerifyTime = totalVerifyTime.join(this.result.getOrThrow().verifyTime)
+        }
         val model =
             result.result.examplesInfo?.head?.model
                 ?: throw ViolationWithoutModelException()
@@ -347,12 +339,49 @@ suspend fun twoStageDestructiveOptimizationsCheck(
             cmds.mapNotNull { it.maybeAnnotation(TWOSTAGE_META_BLOCKORIGIN) }
         }.toSet()
 
-        val checkResult = (doSecondCheck(tac, model, visitableBlocks, "rerun-allvars", check) { _, _ -> true }).addToVerifyTime()
-            ?: (doSecondCheck(tac, model, visitableBlocks, "rerun-numvars", check) { v, _ -> v.tag != Tag.Bool }).addToVerifyTime()
-            ?: (doSecondCheck(tac, model, visitableBlocks, "rerun-boolvars", check) { v, _ -> v.tag == Tag.Bool }).addToVerifyTime()
+        // a round fixing fewer values helps only a model the last one refuted; after a timeout it is no easier, and
+        // each round can cost the whole SMT timeout
+        var timedOut = false
+        suspend fun rerun(subname: String, filter: (TACSymbol.Var, TACValue) -> Boolean) =
+            runIf(!timedOut) {
+                val second = doSecondCheck(tac, model, visitableBlocks, subname, check, filter)
+                second.addToVerifyTime()
+                val name = "${tac.name}-${subname}"
+                when (second.result.getOrThrow().result) {
+                    is Verifier.JoinedResult.Failure -> {
+                        logger.info { "${name}: violation was confirmed, returning the second result" }
+                        Logger.regression { "${name}: violation was confirmed" }
+                        second
+                    }
+                    is Verifier.JoinedResult.Timeout, is Verifier.JoinedResult.Unknown -> {
+                        logger.info { "${name}: timed out, no further rounds" }
+                        Logger.regression { "${name}: rerun timed out" }
+                        timedOut = true
+                        null
+                    }
+                    else -> {
+                        logger.info { "${name}: violation could not be confirmed, it is spurious" }
+                        Logger.regression { "${name}: violation was not confirmed" }
+                        null
+                    }
+                }
+            }
+
+        val checkResult = rerun("rerun-allvars") { _, _ -> true }
+            ?: rerun("rerun-numvars") { v, _ -> v.tag != Tag.Bool }
+            ?: rerun("rerun-boolvars") { v, _ -> v.tag == Tag.Bool }
             ?: run {
-                val msg = "The violation for $ruleDescription could not be confirmed without destructive optimizations. It is probably spurious and the call trace generation likely fails. Please run again with `-destructiveOptimizations disable`."
-                check(Config.DestructiveOptimizationsMode.get() != DestructiveOptimizationsModeEnum.TWOSTAGE_CHECKED) { msg }
+                val msg = if (timedOut) {
+                    "The violation for $ruleDescription could not be confirmed without destructive optimizations: " +
+                        "the rerun fixed to its model timed out. The call trace may be incomplete."
+                } else {
+                    "The violation for $ruleDescription could not be confirmed without destructive optimizations. " +
+                        "It is probably spurious and the call trace generation likely fails. " +
+                        "Please run again with `-destructiveOptimizations disable`."
+                }
+                check(Config.DestructiveOptimizationsMode.get() != DestructiveOptimizationsModeEnum.TWOSTAGE_CHECKED) {
+                    msg
+                }
                 logger.warn { msg }
                 sendAlert(rule, msg)
                 firstResult
