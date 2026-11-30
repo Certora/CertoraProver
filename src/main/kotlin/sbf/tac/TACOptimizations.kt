@@ -52,6 +52,16 @@ import verifier.CoreToCoreTransformer
 import verifier.SimpleMemoryOptimizer
 import datastructures.stdcollections.*
 
+/**
+ * Rewrites a bitwise or of operands with disjoint known bits into an addition, which the integer encodings model
+ * exactly. SBF splits wide shifts into such ors: the low word of a u128 `x >> k` is `(lo >> k) | (hi << (64 - k))`.
+ * Must run before any [IntervalsRewriter], including the one the verifier runs at every optimization level, which
+ * turns a shift left into a multiplication whose known low zero bits [TernarySimplifier] can no longer see.
+ */
+private val ternarySimplifier = CoreToCoreTransformer(ReportTypes.TERNARY_OPTIMIZE) {
+    TernarySimplifier.simplify(it, afterSummarization = true, forbiddenVars = emptySet())
+}
+
 fun solanaOptimize(coreTAC: CoreTACProgram, rule: EcosystemAgnosticRule): CoreTACProgram {
     val optCoreTAC = timeIt("[${rule.ruleIdentifier}]", "TAC optimizations") {
         val levelZeroOptCoreTac = levelZeroOptimizations(coreTAC, rule.isSatisfyRule)
@@ -307,4 +317,6 @@ fun levelZeroOptimizations(coreTAC: CoreTACProgram, isSatisfyRule: Boolean): Cor
         .mapIf(isSatisfyRule, CoreToCoreTransformer(ReportTypes.REWRITE_ASSERTS, ::assumeAssertsOfSatisfyRule))
         .map(CoreToCoreTransformer(ReportTypes.PATTERN_REWRITER) {
             PatternRewriter.rewrite(it, PatternRewriter::solanaPatternsList)
-        }).ref
+        })
+        .map(ternarySimplifier)
+        .ref
