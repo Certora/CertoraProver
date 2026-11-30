@@ -20,6 +20,7 @@ package analysis.opt
 import analysis.assertNotNull
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
 import vc.data.CoreTACProgram
 import vc.data.TACBuilderAuxiliaries
 import vc.data.TACCmd
@@ -119,5 +120,65 @@ class NegationNormalizerTest  : TACBuilderAuxiliaries() {
             jump(2) { nop }
         }
         runAndCompare(expected, prog)
+    }
+
+    /** The diamond simplifier's form of `if (!y) { y = true; a = b }`: `x` is not `!y` after `y` is assigned. */
+    @Test
+    fun noInliningPastReassignment() {
+        val prog = TACProgramBuilder {
+            x assign LNot(yS)
+            y assign LOr(xS, yS)
+            a assign Ite(xS, bS, aS)
+        }
+        runAndCompare(prog, prog)
+    }
+
+    @Test
+    fun noInliningPastDoubleReassignment() {
+        val prog = TACProgramBuilder {
+            x assign LNot(yS)
+            y assign True
+            y assign False
+            a assign Ite(xS, bS, cS)
+        }
+        runAndCompare(prog, prog)
+    }
+
+    @Test
+    fun noJumpConditionPastReassignment() {
+        val prog = TACProgramBuilder {
+            x assign LNot(yS)
+            havoc(y)
+            jumpCond(x)
+            jump(1) { nop }
+            jump(2) { nop }
+        }
+        runAndCompare(prog, prog)
+    }
+
+    @Test
+    fun inliningBeforeReassignmentStays() {
+        val prog = TACProgramBuilder {
+            x assign LNot(yS)
+            a assign Ite(xS, bS, cS)
+            havoc(y)
+        }
+        val expected = TACProgramBuilder {
+            x assign LNot(yS)
+            a assign Ite(yS, cS, bS)
+            havoc(y)
+        }
+        runAndCompare(expected, prog)
+    }
+
+    /** `x := !x` used to record `x` as its own negation, so a later `!x` looped forever. */
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    fun selfNegation() {
+        val prog = TACProgramBuilder {
+            x assign LNot(xS)
+            z assign LNot(xS)
+        }
+        runAndCompare(prog, prog)
     }
 }
