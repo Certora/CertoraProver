@@ -447,7 +447,6 @@ open class CompiledRule<R: SingleRule> protected constructor(val rule: R, val ta
                     constantPropagator(2, mergeBlocks = false),
                     pruner(2),
                     blockMerger,
-                    quantifierAnnotator
                 ).runOn(tacToCheck)
             }
         }

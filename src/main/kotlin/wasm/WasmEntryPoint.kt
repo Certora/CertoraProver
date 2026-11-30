@@ -427,7 +427,6 @@ object WasmEntryPoint {
                                 BlockMerger::mergeBlocks
                             )
                         )
-                        .map(CoreToCoreTransformer(ReportTypes.QUANTIFIER_POLARITY) { QuantifierAnnotator(it).annotate() })
                 }
 
                 success(
