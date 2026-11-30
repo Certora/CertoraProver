@@ -1,0 +1,54 @@
+{
+ "calls": [
+  {
+   "contract": "market",
+   "method": "op1",
+   "sighash": "00000001",
+   "sender": "admin",
+   "args": [
+    "boundVar1"
+   ],
+   "returns": []
+  },
+  {
+   "contract": "market",
+   "method": "op2",
+   "sighash": "00000002",
+   "sender": "market",
+   "args": [
+    "boundArray5",
+    "boundArray7",
+    "phantomRef8",
+    "boundVar11"
+   ],
+   "returns": []
+  },
+  {
+   "contract": "market",
+   "method": "op3",
+   "sighash": "00000003",
+   "sender": "admin",
+   "args": [
+    "phantomRef15"
+   ],
+   "returns": []
+  }
+ ],
+ "fresh": {
+  "boundVar1": "63",
+  "boundVar7": "98",
+  "boundVar11": "0x72479c32eb9a255e0f3d126bad25"
+ },
+ "aliases": {
+  "phantomRef2": "admin",
+  "phantomRef4": "address(feed)",
+  "phantomRef8": "address(receiver)",
+  "phantomRef13": "address(market)",
+  "phantomRef15": "address(market)",
+  "phantomRef17": "admin"
+ },
+ "array_lines": [
+  "address[] memory boundArray5 = new address[](0);",
+  "uint256[] memory boundArray7 = new uint256[](0);"
+ ]
+}

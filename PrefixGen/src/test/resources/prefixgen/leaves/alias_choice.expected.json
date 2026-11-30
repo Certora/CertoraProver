@@ -1,0 +1,39 @@
+{
+ "calls": [
+  {
+   "contract": "market",
+   "method": "op1",
+   "sighash": "00000001",
+   "sender": "admin",
+   "args": [
+    "boundVar1",
+    "boundVar4"
+   ],
+   "returns": []
+  },
+  {
+   "contract": "market",
+   "method": "op2",
+   "sighash": "00000002",
+   "sender": "admin",
+   "args": [
+    "phantomRef7",
+    "boundVar10",
+    "phantomRef11"
+   ],
+   "returns": []
+  }
+ ],
+ "fresh": {
+  "boundVar4": "2445",
+  "boundVar10": "0"
+ },
+ "aliases": {
+  "boundVar1": "key",
+  "phantomRef5": "admin",
+  "phantomRef7": "address(tokenB)",
+  "phantomRef11": "address(tokenB)",
+  "phantomRef13": "admin"
+ },
+ "array_lines": []
+}

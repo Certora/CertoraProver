@@ -1,0 +1,320 @@
+{
+ "Vault_0": {
+  "primary_contract": "Vault",
+  "primary_contract_address": "00000000ce4604a0000000000000000000000003",
+  "srclist": {},
+  "sdc_name": "Vault_0",
+  "library_addresses": [],
+  "sourceDir": ".",
+  "origSourceDir": ".",
+  "contracts": [
+   {
+    "name": "Vault",
+    "original_file": "src/Vault.sol",
+    "file": "src/Vault.sol",
+    "address": "00000000ce4604a0000000000000000000000003",
+    "methods": [
+     {
+      "name": "constructor",
+      "fullArgs": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "contractName": "Token",
+         "type": "Contract"
+        }
+       },
+       {
+        "location": "stack",
+        "typeDesc": {
+         "primitiveName": "address",
+         "type": "Primitive"
+        }
+       }
+      ],
+      "returns": [],
+      "sighash": "0",
+      "notpayable": true,
+      "stateMutability": "nonpayable",
+      "visibility": "public",
+      "paramNames": [
+       "_token",
+       "_owner"
+      ],
+      "isLibrary": false,
+      "contractName": "Vault"
+     },
+     {
+      "name": "shares",
+      "fullArgs": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "primitiveName": "address",
+         "type": "Primitive"
+        }
+       }
+      ],
+      "returns": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "primitiveName": "uint256",
+         "type": "Primitive"
+        }
+       }
+      ],
+      "sighash": "ce7c2ac2",
+      "notpayable": true,
+      "stateMutability": "view",
+      "visibility": "external",
+      "paramNames": [],
+      "isLibrary": false,
+      "contractName": "Vault"
+     },
+     {
+      "name": "deposit",
+      "fullArgs": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "primitiveName": "uint256",
+         "type": "Primitive"
+        }
+       }
+      ],
+      "returns": [],
+      "sighash": "b6b55f25",
+      "notpayable": true,
+      "stateMutability": "nonpayable",
+      "visibility": "external",
+      "paramNames": [
+       "amount"
+      ],
+      "isLibrary": false,
+      "contractName": "Vault"
+     },
+     {
+      "name": "token",
+      "fullArgs": [],
+      "returns": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "contractName": "Token",
+         "type": "Contract"
+        }
+       }
+      ],
+      "sighash": "fc0c546a",
+      "notpayable": true,
+      "stateMutability": "view",
+      "visibility": "external",
+      "paramNames": [],
+      "isLibrary": false,
+      "contractName": "Vault"
+     },
+     {
+      "name": "withdraw",
+      "fullArgs": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "primitiveName": "uint256",
+         "type": "Primitive"
+        }
+       }
+      ],
+      "returns": [],
+      "sighash": "2e1a7d4d",
+      "notpayable": true,
+      "stateMutability": "nonpayable",
+      "visibility": "external",
+      "paramNames": [
+       "amount"
+      ],
+      "isLibrary": false,
+      "contractName": "Vault"
+     },
+     {
+      "name": "setFee",
+      "fullArgs": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "primitiveName": "uint16",
+         "type": "Primitive"
+        }
+       }
+      ],
+      "returns": [],
+      "sighash": "8e005553",
+      "notpayable": true,
+      "stateMutability": "nonpayable",
+      "visibility": "external",
+      "paramNames": [
+       "newFeeBps"
+      ],
+      "isLibrary": false,
+      "contractName": "Vault"
+     },
+     {
+      "name": "feeBps",
+      "fullArgs": [],
+      "returns": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "primitiveName": "uint16",
+         "type": "Primitive"
+        }
+       }
+      ],
+      "sighash": "24a9d853",
+      "notpayable": true,
+      "stateMutability": "view",
+      "visibility": "external",
+      "paramNames": [],
+      "isLibrary": false,
+      "contractName": "Vault"
+     },
+     {
+      "name": "totalShares",
+      "fullArgs": [],
+      "returns": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "primitiveName": "uint256",
+         "type": "Primitive"
+        }
+       }
+      ],
+      "sighash": "3a98ef39",
+      "notpayable": true,
+      "stateMutability": "view",
+      "visibility": "external",
+      "paramNames": [],
+      "isLibrary": false,
+      "contractName": "Vault"
+     },
+     {
+      "name": "owner",
+      "fullArgs": [],
+      "returns": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "primitiveName": "address",
+         "type": "Primitive"
+        }
+       }
+      ],
+      "sighash": "8da5cb5b",
+      "notpayable": true,
+      "stateMutability": "view",
+      "visibility": "external",
+      "paramNames": [],
+      "isLibrary": false,
+      "contractName": "Vault"
+     },
+     {
+      "name": "setPaused",
+      "fullArgs": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "primitiveName": "bool",
+         "type": "Primitive"
+        }
+       }
+      ],
+      "returns": [],
+      "sighash": "16c38b3c",
+      "notpayable": true,
+      "stateMutability": "nonpayable",
+      "visibility": "external",
+      "paramNames": [
+       "on"
+      ],
+      "isLibrary": false,
+      "contractName": "Vault"
+     },
+     {
+      "name": "paused",
+      "fullArgs": [],
+      "returns": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "primitiveName": "bool",
+         "type": "Primitive"
+        }
+       }
+      ],
+      "sighash": "5c975abb",
+      "notpayable": true,
+      "stateMutability": "view",
+      "visibility": "external",
+      "paramNames": [],
+      "isLibrary": false,
+      "contractName": "Vault"
+     },
+     {
+      "name": "pause",
+      "fullArgs": [],
+      "returns": [],
+      "sighash": "8456cb59",
+      "notpayable": true,
+      "stateMutability": "nonpayable",
+      "visibility": "external",
+      "paramNames": [],
+      "isLibrary": false,
+      "contractName": "Vault"
+     },
+     {
+      "name": "sweep",
+      "fullArgs": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "type": "UserDefinedValueType",
+         "valueTypeName": "Asset",
+         "valueTypeAliasedName": {
+          "type": "Primitive",
+          "primitiveName": "address"
+         },
+         "containingContract": null,
+         "astId": 1,
+         "canonicalId": "src/Vault.sol|Asset"
+        }
+       },
+       {
+        "location": "stack",
+        "typeDesc": {
+         "type": "Primitive",
+         "primitiveName": "uint256"
+        }
+       }
+      ],
+      "returns": [],
+      "sighash": "01681a62",
+      "notpayable": true,
+      "stateMutability": "nonpayable",
+      "visibility": "external",
+      "paramNames": [
+       "a0",
+       "a1"
+      ],
+      "isLibrary": false,
+      "contractName": "Vault"
+     }
+    ],
+    "bytecode": "",
+    "srcmap": "",
+    "storageLayout": null,
+    "solidityTypes": []
+   }
+  ]
+ }
+}

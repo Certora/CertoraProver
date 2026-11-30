@@ -1,0 +1,37 @@
+{
+ "box": {
+  "path": "src/Box.sol",
+  "ty": {
+   "type": "Contract",
+   "contractName": "Box"
+  }
+ },
+ "owner": {
+  "path": null,
+  "ty": {
+   "type": "Primitive",
+   "primitiveName": "address"
+  }
+ },
+ "alice": {
+  "path": null,
+  "ty": {
+   "type": "Primitive",
+   "primitiveName": "address"
+  }
+ },
+ "bob": {
+  "path": null,
+  "ty": {
+   "type": "Primitive",
+   "primitiveName": "address"
+  }
+ },
+ "carol": {
+  "path": null,
+  "ty": {
+   "type": "Primitive",
+   "primitiveName": "address"
+  }
+ }
+}

@@ -17,6 +17,7 @@
 
 package prefixgen
 
+import bridge.ContractInstanceInSDC
 import bridge.Method
 import bridge.SingleDeployedContract
 import bridge.types.PrimitiveType
@@ -35,6 +36,7 @@ import prefixgen.FileUtils.serialize
 import prefixgen.data.*
 import prefixgen.data.TaggedFile.Companion.into
 import prefixgen.selection.SelectorGenerator
+import scene.CONSTRUCTOR
 import utils.*
 import java.io.File
 import java.io.FileOutputStream
@@ -213,28 +215,12 @@ class SequenceGenerator(
     /**
      * Find the SDC for the provided type
      */
-    private val targetContract = sdcDataFile.deserialize<Map<String, SingleDeployedContract>>().findEntry { _, sdc ->
-            sdc.primary_contract == targetContractType
-    }?.let { (_, sdc) ->
-        sdc.contracts.find { instance ->
-            instance.name == targetContractType
-        }
-    } ?: throw IllegalArgumentException("Contract type $targetContractType not found in provided SDC data")
+    private val targetContract = findTargetContract(sdcDataFile.deserialize(), targetContractType)
 
     /**
-     * Find all methods which are
-     * 1. external
-     * 2. Not view/pure
-     * 3. Have arguments we can build (via [CodeGen.buildable]
-     *
-     * This is the "vocab" for the sequences we build.
+     * The "vocab" for the sequences we build, see [vocabularyExclusion].
      */
-    private val vocab = targetContract.methods.filter {
-        (it.visibility == Method.MethodVisibility.public || it.visibility == Method.MethodVisibility.external) &&
-        !it.stateMutability.isView && !it.stateMutability.isPure && it.fullArgs.all {
-            it.location != SolcLocation.storage && it.typeDesc.buildable()
-        }
-    }
+    private val vocab = targetContract.methods.filter { vocabularyExclusion(it) == null }
 
     /**
      * Generate the selector over this universe/vocab. See [SelectorGenerator] for a discussion of this API.
@@ -256,6 +242,47 @@ class SequenceGenerator(
 
         const val inputParamName = "inputVars"
 
+        /**
+         * The instance of [targetContractType] in the SDC whose primary contract it is.
+         */
+        fun findTargetContract(
+            sdcs: Map<String, SingleDeployedContract>,
+            targetContractType: String
+        ): ContractInstanceInSDC = sdcs.findEntry { _, sdc ->
+            sdc.primary_contract == targetContractType
+        }?.let { (_, sdc) ->
+            sdc.contracts.find { instance ->
+                instance.name == targetContractType
+            }
+        } ?: throw IllegalArgumentException("Contract type $targetContractType not found in provided SDC data")
+
+        /**
+         * Why [m] is not part of the vocabulary, or null if it is. The vocabulary is all methods which are
+         * 1. external or public
+         * 2. Not the constructor (the SDC lists it among the methods, with sighash 0)
+         * 3. Not view/pure
+         * 4. Have arguments we can build (via [CodeGen.buildable]), none of them in storage
+         */
+        fun vocabularyExclusion(m: Method): VocabularyExclusion? = when {
+            m.name == CONSTRUCTOR -> VocabularyExclusion.CONSTRUCTOR
+            m.visibility != Method.MethodVisibility.public && m.visibility != Method.MethodVisibility.external ->
+                VocabularyExclusion.NOT_EXTERNAL
+            m.stateMutability.isView || m.stateMutability.isPure -> VocabularyExclusion.VIEW_OR_PURE
+            m.fullArgs.any { it.location == SolcLocation.storage } -> VocabularyExclusion.STORAGE_ARGUMENT
+            !m.fullArgs.all { it.typeDesc.buildable() } -> VocabularyExclusion.UNBUILDABLE_ARGUMENT
+            else -> null
+        }
+    }
+
+    /**
+     * The reasons a method of the target contract is left out of the vocabulary, see [vocabularyExclusion].
+     */
+    enum class VocabularyExclusion(val reason: String) {
+        CONSTRUCTOR("constructor"),
+        NOT_EXTERNAL("neither external nor public"),
+        VIEW_OR_PURE("view or pure"),
+        STORAGE_ARGUMENT("argument passed in storage"),
+        UNBUILDABLE_ARGUMENT("argument type PrefixGen cannot build")
     }
 
     /**
@@ -785,7 +812,10 @@ class SequenceGenerator(
                 // using forEach on the range has ah *hEaVy* performance cost
                 // I give up, just ignore the unused var
                 unused(i)
-                val (nxtState, e) = generateFreshPrimitive(baseType)
+                /**
+                 * Generate from the running state, so that each element gets its own fresh binding.
+                 */
+                val (nxtState, e) = stateIt.generateFreshPrimitive(baseType)
                 elems.add(e)
                 stateIt = nxtState
             }
@@ -1066,8 +1096,12 @@ class SequenceGenerator(
                 }
             }
             val senderGen = StateAccumulator::generateFreshPrimitive.curry(SolidityTypeDescription.Primitive(PrimitiveType.address))
-            val nextState = argGen.parallelBind(bindGen) { args, bind ->
-                senderGen.finish { sender, state ->
+            /**
+             * Bind the sender before allocating the return values: allocating them makes them known aliases, and a
+             * sender aliasing a return value of its own call would read it before the call declares it.
+             */
+            val nextState = argGen.parallelBind(senderGen) { args, sender ->
+                bindGen.finish { bind, state ->
                     state.push(
                         SimpleSolidityAst.FunctionCall(
                             args = args,

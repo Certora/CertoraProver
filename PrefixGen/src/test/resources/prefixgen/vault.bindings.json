@@ -1,0 +1,30 @@
+{
+ "vault": {
+  "path": "src/Vault.sol",
+  "ty": {
+   "type": "Contract",
+   "contractName": "Vault"
+  }
+ },
+ "token": {
+  "path": "src/Vault.sol",
+  "ty": {
+   "type": "Contract",
+   "contractName": "Token"
+  }
+ },
+ "owner": {
+  "path": null,
+  "ty": {
+   "type": "Primitive",
+   "primitiveName": "address"
+  }
+ },
+ "alice": {
+  "path": null,
+  "ty": {
+   "type": "Primitive",
+   "primitiveName": "address"
+  }
+ }
+}
