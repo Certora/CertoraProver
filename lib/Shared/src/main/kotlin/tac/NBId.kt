@@ -199,11 +199,11 @@ sealed class NBId : Comparable<NBId>, IBlockId, AmbiSerializable {
         it + origStartPc + stkTop + decompCopy + calleeIdx + topOfStackValue + freshCopy + this::class
     }
 
-    override fun equals(other: Any?): Boolean = if (other is NBId) {
-        compareTo(other) == 0
-    } else {
-        false
-    }
+    override fun equals(other: Any?): Boolean =
+        this === other ||
+            other is NBId && javaClass == other.javaClass &&
+            origStartPc == other.origStartPc && stkTop == other.stkTop && decompCopy == other.decompCopy &&
+            calleeIdx == other.calleeIdx && topOfStackValue == other.topOfStackValue && freshCopy == other.freshCopy
 
     fun fromDecompiler() = stkTop != 0
 
@@ -214,6 +214,7 @@ sealed class NBId : Comparable<NBId>, IBlockId, AmbiSerializable {
     }
 
     override fun compareTo(other: NBId): Int = when {
+        this === other -> 0
         this is BlockIdentifier && other is CanonBlockIdentifier -> 1
         this is CanonBlockIdentifier && other is BlockIdentifier -> -1
         // Yes, there are more concise expressions of this.  But we compare NBId's so much that this is worth it for
