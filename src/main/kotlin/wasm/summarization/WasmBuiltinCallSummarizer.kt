@@ -424,7 +424,10 @@ class WasmBuiltinCallSummarizer(private val typeContext: Map<WasmName, WasmProgr
             x mul y
         }.letVar { res ->
             val resLow = txf { res.mod(I64_MOD) }
-            val resHigh = txf { (res sDiv I64_MOD).mod(I64_MOD) }
+            // `res` is the exact signed product in 256-bit two's complement, so the high word is its bits 64..127.
+            // Take them unsigned: a signed division by 2^64 rounds toward zero, which is off by one whenever the
+            // product is negative and its low word is not zero (e.g. it gives -5 * 3 = 2^64 - 15).
+            val resHigh = txf { res.mod(I128_MOD) div I64_MOD }
             val locHigh = txf {
                 (loc.toTacSymbol().asSym() add 8.asTACExpr).mod(I32_MOD)
             }
