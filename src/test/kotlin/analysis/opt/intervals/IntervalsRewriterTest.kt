@@ -23,6 +23,7 @@ import evm.MAX_EVM_INT256
 import evm.MAX_EVM_UINT256
 import evm.twoToThe
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import utils.*
 import utils.ModZm.Companion.to2s
@@ -522,5 +523,34 @@ class IntervalsRewriterTest : TACBuilderAuxiliaries() {
             TACExpr.BinOp.BWAnd::class too 1
         )
     }
-}
 
+    /**
+     * A cast check that passes (`assert true`), as CVL compiles it, before the last assert. The last assert's
+     * `assume !x` narrows `a`, which the cast's snippet names; `a` has no definition, so nothing before the snippet
+     * knows that. The rewriter puts an assume about `a` in front of the snippet, whose annotations stay as they are.
+     * The assume matters: with `a`'s definition optimized away, it pins the value the call trace shows.
+     */
+    @Test
+    fun lastAssertNarrowsAnEarlierSnippet() {
+        val prog = TACProgramBuilder {
+            addCmd(SnippetCmd.CVLSnippetCmd.AssertCast(a, TACSymbol.True, Range.Empty()).toAnnotation())
+            assert(TACSymbol.True, "Cast safety")
+            addCmd(TACCmd.Simple.AnnotationCmd(TACMeta.SCOPE_SNIPPET_END))
+            x assign Lt(aS, 5.asTACExpr)
+            assert(x)
+        }
+        fun annotations(code: CoreTACProgram) =
+            code.analysisCache.graph.commands.map { it.cmd }.filterIsInstance<TACCmd.Simple.AnnotationCmd>().toList()
+        for (destructive in listOf(true, false)) {
+            val code = LastAssertsAsAssumes.rewrite(prog.code.withDestructiveOptimizations(destructive))
+            val res = IntervalsRewriter.rewrite(code, 1, false)
+            assertEquals(annotations(code), annotations(res))
+            val cmds = res.analysisCache.graph.commands.map { it.cmd }.toList()
+            val snippet = cmds.indexOfFirst { (it as? TACCmd.Simple.AnnotationCmd)?.annot?.v is SnippetCmd.CVLSnippetCmd.AssertCast }
+            val before = cmds.getOrNull(snippet - 1)
+            assertTrue(before is TACCmd.Simple.Assume && a in before.getFreeVarsOfRhs()) {
+                "expected an assume about $a in front of the snippet, got $before"
+            }
+        }
+    }
+}

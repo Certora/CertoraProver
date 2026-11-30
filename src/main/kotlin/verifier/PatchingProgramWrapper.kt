@@ -20,6 +20,7 @@ package verifier
 import algorithms.getReachable1
 import algorithms.topologicalOrder
 import analysis.CmdPointer
+import analysis.LTACCmdView
 import analysis.SimpleCmdsWithDecls
 import analysis.TACProgramPrinter
 import com.certora.collect.*
@@ -215,16 +216,32 @@ class PatchingProgramWrapper(private val code: CoreTACProgram) {
             }
             ?.singleOrNull()
 
-        /** annotations shouldn't really be touched, but they may be erased by "accident" (e.g. [cutAfterLastAsserts]) */
-        fun requireAnnotationsUntouched() =
-            require(replacements[start.ptr].isNullOrEmpty() && replacements[end.ptr].isNullOrEmpty())
+        /**
+         * Puts [newAnnot] in place of [annot], after the commands put in front of it. Annotations may be erased by
+         * "accident" (e.g. [cutAfterLastAsserts]), and that is undone here; and commands may be added in front of them,
+         * as the intervals rewriter does with assumes about the variables they mention. Nothing else may replace them.
+         */
+        fun restore(
+            annot: LTACCmdView<TACCmd.Simple.AnnotationCmd>,
+            newAnnot: TACCmd.Simple.AnnotationCmd = annot.cmd
+        ) {
+            val current = replacements[annot.ptr].orEmpty()
+            require(current.isEmpty() || current.last() == annot.cmd) {
+                "The assert snippet annotation $annot was replaced with $current"
+            }
+            val prefix = current.dropLast(1)
+            if (prefix.isEmpty() && newAnnot == annot.cmd) {
+                replacements -= annot.ptr
+            } else {
+                replace(annot.ptr, prefix + newAnnot)
+            }
+        }
 
         when {
             newCmds == null -> {
                 // if the assert wasn't changed, neither should the annotations.
-                requireAnnotationsUntouched()
-                replacements -= end.ptr
-                replacements -= start.ptr
+                restore(end)
+                restore(start)
             }
 
             newAssert == null -> {
@@ -237,11 +254,8 @@ class PatchingProgramWrapper(private val code: CoreTACProgram) {
 
             else -> {
                 // if it was changed, then the start annotation should change, and the end should remain as is.
-                requireAnnotationsUntouched()
-                start.cmd.mapCond(newAssert.o)
-                    ?.let { replace(start.ptr, it) }
-                    ?: run { replacements -= start.ptr }
-                replacements -= end.ptr
+                restore(start, start.cmd.mapCond(newAssert.o) ?: start.cmd)
+                restore(end)
             }
         }
     }

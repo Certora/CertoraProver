@@ -18,7 +18,9 @@
 package analysis.opt
 
 import algorithms.getReachable
+import algorithms.strictlyDominates
 import algorithms.topologicalOrder
+import analysis.CmdPointer
 import analysis.LTACCmd
 import analysis.maybeNarrow
 import com.certora.collect.*
@@ -85,14 +87,72 @@ object LastAssertsAsAssumes {
         if (toNegate.isEmpty()) {
             return code
         }
-        val expOperands by lazy {
-            buildMultiMap {
-                for ((_, cmd) in code.analysisCache.graph.commands) {
+        val g = code.analysisCache.graph
+
+        // the operands of the CVL expression behind the condition of each assert that gets a [CONDITION] annotation
+        val candidates: Map<CmdPointer, Set<TACSymbol.Var>> = if (code.destructiveOptimizations) {
+            emptyMap()
+        } else {
+            val expOperands = buildMultiMap {
+                for ((_, cmd) in g.commands) {
                     val lhs = cmd.getLhs() ?: continue
                     cmd.meta[TACMeta.CVL_EXP]?.getOperands()?.forEach { op -> (op.out as? TACSymbol.Var)?.let { add(lhs, it) } }
                 }
             }
+            toNegate
+                .filter { TACMeta.IGNORE_IN_CALLTRACE !in it.cmd.meta }
+                .associate { (ptr, assert) ->
+                    val cond = assert.o as TACSymbol.Var
+                    ptr to getReachable(cond, expOperands) - cond
+                }
         }
+
+        // the definitions of those operands only
+        val defSites = candidates.values.flatten().toSet().let { wanted ->
+            runIf(wanted.isNotEmpty()) {
+                buildMultiMap {
+                    for ((ptr, cmd) in g.commands) {
+                        cmd.getModifiedVar()?.takeIf { it in wanted }?.let { add(it, ptr) }
+                    }
+                }
+            }.orEmpty()
+        }
+
+        /**
+         * Whether every path from the root to [ptr] defines this variable, possibly by different definitions (one in
+         * each arm of a branch). The metas may name variables that the program no longer defines (a pass dropped a
+         * definition that only metas used), or defines only on some paths to [ptr] (a short-circuited operand); reading
+         * them in the annotation would be a use before a definition.
+         */
+        fun TACSymbol.Var.isDefinedAt(ptr: CmdPointer): Boolean {
+            val defs = defSites[this].orEmpty()
+            // the usual case, and the only one within [ptr]'s block: one definition on every path
+            if (defs.any { g.domination.strictlyDominates(it, ptr) }) {
+                return true
+            }
+            // otherwise walk back from [ptr]'s block: a path that enters a defining block from above passes the
+            // definition before leaving it, so it stops there, and a path that gets to the root has none
+            val defBlocks = defs.mapToSet { it.block }
+            val seen = mutableSetOf<NBId>()
+            val work = ArrayDeque<NBId>()
+            work += g.pred(ptr.block)
+            if (work.isEmpty()) {
+                return false
+            }
+            while (work.isNotEmpty()) {
+                val b = work.removeLast()
+                if (b in defBlocks || !seen.add(b)) {
+                    continue
+                }
+                val preds = g.pred(b)
+                if (preds.isEmpty()) {
+                    return false
+                }
+                work += preds
+            }
+            return true
+        }
+
         // the wrapper keeps the assert snippets in step with the asserts
         val patcher = PatchingProgramWrapper(code)
         for ((ptr, assert) in toNegate) {
@@ -100,10 +160,8 @@ object LastAssertsAsAssumes {
             patcher.replace(
                 ptr,
                 listOfNotNull(
-                    runIf(!code.destructiveOptimizations && TACMeta.IGNORE_IN_CALLTRACE !in assert.meta) {
-                        // the metas may name variables that the program no longer has
-                        val operands = (getReachable(cond, expOperands) - cond).filter { it in code.symbolTable.vars }
-                        TACCmd.Simple.AnnotationCmd(CONDITION, Condition(cond, operands))
+                    candidates[ptr]?.let { operands ->
+                        TACCmd.Simple.AnnotationCmd(CONDITION, Condition(cond, operands.filter { it.isDefinedAt(ptr) }))
                     },
                     TACCmd.Simple.AssumeNotCmd(cond),
                     assert.copy(o = TACSymbol.False)
