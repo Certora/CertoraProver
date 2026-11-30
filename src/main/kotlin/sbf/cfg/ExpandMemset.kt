@@ -35,11 +35,11 @@ import utils.*
  *   ```
  *   These are the bytes the memset writes, and the pointer analysis reconstructs or over-approximates a read of
  *   another width, as for any store.
- * - elsewhere, only under [SolanaConfig.optimisticMemset] (off by default), the memset is kept, so every byte is
- *   nondet as before, and is followed by a store of `v` repeated at each whole word of [SolanaConfig.WordSize].
- *   A non-stack load returns the whole word stored at its offset, narrowed to the load's own width. This assumes
- *   the bytes are read as words of that size, as the TAC encoding of `memcmp` does: a load at any offset that is
- *   not one of these whole words stays nondet, as do the bytes past the last whole word.
+ * - elsewhere, only under [SolanaConfig.optimisticMemset] (off by default), the memset is kept and is preceded by a
+ *   store of `v` repeated at each whole word of [SolanaConfig.WordSize]. The memset's TAC encoding writes these
+ *   words itself; the stores only give the pointer analysis a field for each, so a later store that overlaps one
+ *   of these words havocs it, even if the word is then only read byte by byte, as `memcpy` does. They precede the
+ *   memset so that the cells they havoc, such as an unaligned word that one of them overlaps, are written again.
  *
  * A memset of zero is left alone: its TAC encoding is already exact.
  */
@@ -100,7 +100,7 @@ private fun <D, TNum, TOffset> expandMemset(cfg: MutableSbfCFG, types: AnalysisR
             val wordSize = SolanaConfig.WordSize.get()
             val words = len / wordSize
             runIf(words > 0) {
-                listOf(inst) + (0 until words).map { store(wordSize, wordSize * it) }
+                (0 until words).map { store(wordSize, wordSize * it) } + inst
             }
         }
     }

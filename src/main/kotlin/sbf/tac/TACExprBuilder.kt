@@ -318,15 +318,16 @@ abstract class SbfTACBuilder(regVars: ArrayList<TACSymbol.Var>) : TACExprBase(re
         )
 
     /** Return a new (unnamed) map such that for all index in the map, its value is [value] **/
-    fun defineMap(value: Long): TACExpr =
+    fun defineMap(value: BigInteger): TACExpr = defineMap(mkConst(value).asSym())
+
+    /** Return a new (unnamed) map whose value at each index is unconstrained **/
+    fun unconstrainedMap(): TACExpr = defineMap(TACExpr.Unconstrained(Tag.Bit256))
+
+    private fun defineMap(definition: TACExpr): TACExpr =
         TACExpr.MapDefinition(
             defParams = kotlin.collections.listOf(TACKeyword.TMP(Tag.Bit256, "!idx").toUnique("!").asSym()),
             tag = Tag.ByteMap,
-            definition = if (value == 0L) {
-                mkConst(value).asSym()
-            } else {
-                TACExpr.Unconstrained(Tag.Bit256)
-            }
+            definition = definition
         )
 
     private fun typeCheck(op: BinOp, o1: TACExpr.Sym, o2: TACExpr.Sym, useMathInt: Boolean) {

@@ -252,8 +252,8 @@ object SolanaConfig {
             "solanaOptimisticMemset",
             true,
             "Optimistically assume that the bytes of a non-zero memset on non-stack memory are read as words " +
-                "of -solanaWordSize bytes, and store the repeated byte at each whole word. Also masks every " +
-                "narrow non-stack load to its width, and havocs the words a non-stack memset straddles. " +
+                "of -solanaWordSize bytes, and store the repeated byte at each offset where a whole word fits. " +
+                "Also masks every narrow non-stack load to its width. " +
                 "Not enabled by -solanaDefactoSemantics. [default: false]"
         )
     ) {}
@@ -438,7 +438,7 @@ object SolanaConfig {
         Option(
             "solanaWordSize", true,
             "Fixed word size in bytes (1, 2, 4, or 8) used for TAC encoding of memcmp instructions, " +
-                "and for the word stores of an optimistic non-stack memset. [default: 8]"
+                "and for the words of an optimistic non-stack memset. [default: 8]"
         )
     ) {
         override fun check(newValue: Int): Boolean {

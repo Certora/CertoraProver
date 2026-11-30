@@ -70,7 +70,7 @@ class ExpandMemsetTest {
         checkVerify(cfg, expectedResult = true)
     }
 
-    /** The non-stack expansion is off by default, so a heap memset of a non-zero byte stays nondet. */
+    /** By default a heap memset of a non-zero byte stays nondet. */
     @Test
     fun heapMemsetIsNotExpandedByDefault() {
         checkVerify(heapMemsetThen(len = 32) {
@@ -126,8 +126,8 @@ class ExpandMemsetTest {
     }
 
     /**
-     * A non-stack memset whose length is not a multiple of the word size: the bytes past its last whole word stay
-     * nondet, so a word load at its last byte is proved neither the bare byte nor anything else.
+     * A non-stack memset whose length is not a multiple of the word size: the cells from which a whole word does not
+     * fit stay nondet, so a word load at its last byte is proved neither the bare byte nor anything else.
      */
     @Test
     fun heapTailMayBeTheByte() {
@@ -153,7 +153,7 @@ class ExpandMemsetTest {
         }, expectedResult = true)
     }
 
-    /** A non-stack memset shorter than a word is left alone, so every byte of it stays nondet. */
+    /** No word fits in a non-stack memset shorter than a word, so every byte of it stays nondet. */
     @Test
     fun heapShortMemsetMayBeTheByte() {
         checkVerifyOptimistic(heapMemsetThen(len = 4) {
@@ -167,6 +167,112 @@ class ExpandMemsetTest {
         checkVerifyOptimistic(heapMemsetThen(len = 4) {
             r3 = r6[3]
             assert(CondOp.EQ(r3, 2))
+        }, expectedResult = false)
+    }
+
+    /**
+     * A byte store into a heap memset's aligned word havocs that word, even though `memcpy` then reads it byte by
+     * byte, so the pointer analysis sees no word load of it.
+     */
+    @Test
+    fun aByteStoreIntoAHeapMemsetWordHavocsIt() {
+        checkVerifyOptimistic(heapMemsetThen(len = 32) {
+            r6[1, 1] = 0
+            r1 = r10
+            BinOp.SUB(r1, 200)
+            r2 = r6
+            r3 = 32
+            "sol_memcpy_"()
+            r1 = r10
+            BinOp.SUB(r1, 200)
+            r3 = r1[0]
+            assert(CondOp.EQ(r3, rep2))
+        }, expectedResult = false)
+    }
+
+    /** Every offset from which a whole word fits in the region reads the word, not only the aligned ones. */
+    @Test
+    fun heapUnalignedWordsKeepTheirValue() {
+        checkVerifyOptimistic(heapMemsetThen(len = 32) {
+            r3 = r6[3]
+            assert(CondOp.EQ(r3, rep2))
+            r3 = r6[24]
+            assert(CondOp.EQ(r3, rep2))
+        }, expectedResult = true)
+    }
+
+    @Test
+    fun heapWordPastTheEndMayBeAnotherValue() {
+        checkVerifyOptimistic(heapMemsetThen(len = 32) {
+            r3 = r6[25]
+            assert(CondOp.EQ(r3, rep2))
+        }, expectedResult = false)
+    }
+
+    /** A memset longer than [SolanaConfig.TACMaxUnfoldedMemset] is copied from a map, and keeps its words too. */
+    @Test
+    fun heapLongMemsetKeepsItsValue() {
+        val cfg = heapMemsetThen(len = 32) {
+            r3 = r6[13]
+            assert(CondOp.EQ(r3, rep2))
+            r3 = r6[0, 1]
+            assert(CondOp.EQ(r3, 2))
+        }
+        ConfigScope(SolanaConfig.TACMaxUnfoldedMemset, 8).use { checkVerifyOptimistic(cfg, expectedResult = true) }
+    }
+
+    @Test
+    fun heapLongMemsetWordPastTheEndMayBeAnotherValue() {
+        val cfg = heapMemsetThen(len = 32) {
+            r3 = r6[25]
+            assert(CondOp.EQ(r3, rep2))
+        }
+        ConfigScope(SolanaConfig.TACMaxUnfoldedMemset, 8).use { checkVerifyOptimistic(cfg, expectedResult = false) }
+    }
+
+    /** `memset(r6, 2, r7)` with `8 <= r7 <= 40`: a word fits at `r6` whatever `r7` is, but not at `r6 + 1`. */
+    private fun heapMemsetOfUnknownLengthThen(read: SbfTestDSL.BlockBuilderScope.() -> Unit) =
+        SbfTestDSL.makeCFG("heapUnknownLength") {
+            bb(0) {
+                r1 = 64
+                "__rust_alloc"()
+                r6 = r0
+                "CVT_nondet_u64"()
+                r7 = r0
+                assume(CondOp.GE(r7, 8UL))
+                assume(CondOp.LE(r7, 40UL))
+                r1 = r6
+                r2 = 2
+                r3 = r7
+                "sol_memset_"()
+                read()
+                exit()
+            }
+        }
+
+    @Test
+    fun heapMemsetOfUnknownLengthKeepsItsValue() {
+        checkVerifyOptimistic(heapMemsetOfUnknownLengthThen {
+            r3 = r6[0]
+            assert(CondOp.EQ(r3, rep2))
+            r3 = r6[0, 1]
+            assert(CondOp.EQ(r3, 2))
+        }, expectedResult = true)
+    }
+
+    @Test
+    fun heapMemsetOfUnknownLengthMayEndBeforeAWord() {
+        checkVerifyOptimistic(heapMemsetOfUnknownLengthThen {
+            r3 = r6[1]
+            assert(CondOp.EQ(r3, rep2))
+        }, expectedResult = false)
+    }
+
+    @Test
+    fun heapMemsetOfUnknownLengthIsNondetByDefault() {
+        checkVerify(heapMemsetOfUnknownLengthThen {
+            r3 = r6[0]
+            assert(CondOp.EQ(r3, rep2))
         }, expectedResult = false)
     }
 
@@ -225,15 +331,15 @@ class ExpandMemsetTest {
     }
 
     /**
-     * A zero memset is not expanded, so nothing of it havocs the word the first memset pinned at `r6`, which its
-     * bytes straddle.
+     * A zero memset writes no word, so only the havoc of the cells below it stops the word the first memset pinned
+     * at `r6`, which its bytes straddle, from surviving.
      */
     @Test
     fun aStraddledWordDoesNotSurviveAZeroMemset() {
         checkVerifyOptimistic(pinnedWordThenMemsetAt1(byte = 0, len = 31), expectedResult = false)
     }
 
-    /** Likewise a memset shorter than a word, which is left alone. */
+    /** Likewise a memset shorter than a word, in which no word fits. */
     @Test
     fun aStraddledWordDoesNotSurviveAShortMemset() {
         checkVerifyOptimistic(pinnedWordThenMemsetAt1(byte = 2, len = 4), expectedResult = false)

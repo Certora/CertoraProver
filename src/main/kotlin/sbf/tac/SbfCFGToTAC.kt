@@ -1068,7 +1068,7 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
      * A non-stack byte map holds a whole cell at each index and ignores the access width, so a load narrower than a
      * word also reads the bytes above the ones it asked for. A `BPF_MEM` load zero-extends (`BPF_MEMSX` is rejected
      * by the disassembler as memory mode LEN) and a word is little-endian, so dropping those bytes leaves exactly
-     * what the machine returns. Only under [SolanaConfig.optimisticMemset], whose word stores are what make a narrow
+     * what the machine returns. Only under [SolanaConfig.optimisticMemset], whose memset words are what make a narrow
      * load of a wider cell common: elsewhere an unmasked load over-approximates an unwritten cell.
      */
     private fun maskToLoadWidth(lhs: TACSymbol.Var, width: Short) =
