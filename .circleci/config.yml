@@ -192,6 +192,7 @@ jobs:
       - run: cp build/libs/emv-0.4-jar-with-dependencies.jar emv.jar
       - run: cp Typechecker/build/libs/Typechecker-0.4-all.jar Typechecker.jar
       - run: cp ASTExtraction/build/libs/ASTExtraction-0.4-all.jar ASTExtraction.jar
+      - run: cp PrefixGen/build/libs/PrefixGen-0.4-all.jar PrefixGen.jar
       - run: cp scripts/Gimli-DWARF-JSONDump/target/release/Gimli-DWARF-JSONDump Gimli-DWARF-JSONDump
       - run:
           name: Collect build warnings
@@ -287,6 +288,7 @@ jobs:
               # upload to S3 and tag files
               # files related to main releases versions such as beta are excluded from s3 life-cycle policies
               aws s3api put-object --bucket prover-artifacts --key ${CIRCLE_TAG}/emv-${CIRCLE_TAG}.jar --body emv.jar --tagging 'delete=false'
+              aws s3api put-object --bucket prover-artifacts --key ${CIRCLE_TAG}/prefixgen-${CIRCLE_TAG}.jar --body PrefixGen.jar --tagging 'delete=false'
               aws s3api put-object --bucket tac-optimizer-artifacts --key ${CIRCLE_TAG}/tac_optimizer-${CIRCLE_TAG} --body tac_optimizer --tagging 'delete=false'
               aws s3api put-object --bucket ast-lsp-artifacts --key ${CIRCLE_TAG}/ASTExtraction-${CIRCLE_TAG}.jar --body ASTExtraction.jar --tagging 'delete=false'
               aws s3 cp Gimli-DWARF-JSONDump s3://gimli-dumper-artifacts/Gimli-DWARF-JSONDump
@@ -315,6 +317,7 @@ jobs:
               # upload to S3 and tag files
               # files related to branches are included in s3 life-cycle policies
               aws s3api put-object --bucket prover-artifacts --key ${PUBLIC_CIRCLE_BRANCH}/emv-${timestamp}.jar --body emv.jar --tagging 'delete=true'
+              aws s3api put-object --bucket prover-artifacts --key ${PUBLIC_CIRCLE_BRANCH}/prefixgen-${timestamp}.jar --body PrefixGen.jar --tagging 'delete=true'
               aws s3api put-object --bucket tac-optimizer-artifacts --key ${PUBLIC_CIRCLE_BRANCH}/tac_optimizer-${timestamp} --body tac_optimizer --tagging 'delete=true'
               aws s3api put-object --bucket ast-lsp-artifacts --key ${PUBLIC_CIRCLE_BRANCH}/ASTExtraction-${timestamp}.jar --body ASTExtraction.jar --tagging 'delete=true'
               aws s3 cp Gimli-DWARF-JSONDump s3://gimli-dumper-artifacts/Gimli-DWARF-JSONDump
