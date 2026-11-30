@@ -155,6 +155,17 @@ fun solanaSbfToTAC(elfFile: String): List<SolanaEncodeResult> {
                     }
                 }
                 failure(RuleEncodingException(target, e))
+            } catch (e: SolanaInternalError) {
+                val ruleError = CertoraException.fromException(e)
+                CVTAlertReporter.reportAlert(
+                    type = CVTAlertType.GENERAL,
+                    severity = CVTAlertSeverity.ERROR,
+                    jumpToDefinition = null,
+                    message = "An internal Prover error occurred while encoding rule $ruleIdentifier. " +
+                        "That rule was not checked. Encoding continues for the other rules.",
+                    hint = e.internalMsg,
+                )
+                failure(RuleEncodingException(target, ruleError))
             }
         }
     }
