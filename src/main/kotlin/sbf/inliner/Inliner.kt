@@ -376,7 +376,7 @@ private class Inliner(val entry: String,
                 )
                 continue
             }
-            if (callSite.isAllocFn() || callSite.isDeallocFn()) {
+            if (callSite.isAllocFn() || callSite.isDeallocFn() || callSite.isReallocFn()) {
                 continue
             }
 
@@ -460,6 +460,7 @@ private class Inliner(val entry: String,
         val statsBefore = prog.getStats()
         // Start inlining from entry point
         inlineFunction(entryCFG, arrayListOf(), prog.getRecursiveFunctions(), 0)
+        expandReallocCalls(entryCFG)
         entryCFG.simplify(prog.getGlobals())
         entryCFG.normalize()
         renameCVTCalls(entryCFG)

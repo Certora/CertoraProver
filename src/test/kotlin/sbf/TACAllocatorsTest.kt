@@ -19,6 +19,7 @@ package sbf
 
 import config.ConfigScope
 import sbf.cfg.*
+import sbf.disassembler.GlobalVariables
 import sbf.disassembler.SbfRegister
 import sbf.disassembler.Label
 import sbf.tac.TACTranslationError
@@ -27,7 +28,11 @@ import sbf.support.HeapExhausted
 import sbf.testing.SbfTestDSL
 import org.junit.jupiter.api.*
 import sbf.callgraph.CVTCore
+import sbf.callgraph.MutableSbfCallGraph
 import sbf.callgraph.SolanaFunction
+import sbf.domains.MemorySummaries
+import sbf.inliner.InlinerConfigFromFile
+import sbf.inliner.inline
 import sbf.support.UndecidedSolAllocFreeError
 
 class TACAllocatorsTest {
@@ -454,6 +459,112 @@ class TACAllocatorsTest {
                 goto(5)
             }
             bb(5) {
+                exit()
+            }
+        }
+
+        println("$cfg")
+        val tacProg = toTAC(cfg)
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    /**
+     * Inlines [entrypoint] against a `__rustc::__rust_realloc` whose body returns 0, so the result is wrong
+     * unless the call is expanded instead of inlined.
+     */
+    private fun inlineWithRealloc(entrypoint: MutableSbfCFG): SbfCFG {
+        val realloc = SbfTestDSL.makeCFG("__rustc::__rust_realloc") {
+            bb(0) {
+                r0 = 0
+                exit()
+            }
+        }
+        val prog = MutableSbfCallGraph(
+            mutableListOf(entrypoint, realloc), setOf(entrypoint.getName()), GlobalVariables(DefaultElfFileView)
+        )
+        val inlinedProg = inline(entrypoint.getName(), prog, MemorySummaries(), InlinerConfigFromFile(listOf(), listOf()))
+        return inlinedProg.getCallGraphRootSingleOrFail()
+    }
+
+    @Test
+    fun `__rust_realloc that grows allocates the new size and keeps the old bytes`() {
+        val cfg = inlineWithRealloc(SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                r1 = 16UL
+                "__rustc::__rust_alloc"()
+                r6 = r0
+                r6[0] = 7
+                r6[8] = 9
+                r1 = r6
+                r2 = 16UL
+                r3 = 8UL
+                r4 = 32UL
+                "__rustc::__rust_realloc"()
+                r7 = r0
+                r1 = 8UL
+                "__rustc::__rust_alloc"()
+                r8 = r0
+                r2 = r7[0]
+                assert(CondOp.EQ(r2, 7))
+                r2 = r7[8]
+                assert(CondOp.EQ(r2, 9))
+                BinOp.SUB(r8, r7)
+                assert(CondOp.EQ(r8, 32))
+                exit()
+            }
+        })
+
+        println("$cfg")
+        val tacProg = toTAC(cfg)
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    @Test
+    fun `__rust_realloc that shrinks allocates and copies only the new size`() {
+        val cfg = inlineWithRealloc(SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                r1 = 32UL
+                "__rust_alloc"()
+                r6 = r0
+                r6[0] = 7
+                r6[24] = 5
+                r1 = r6
+                r2 = 32UL
+                r3 = 8UL
+                r4 = 8UL
+                "__rust_realloc"()
+                r7 = r0
+                r1 = 8UL
+                "__rust_alloc"()
+                r8 = r0
+                r2 = r7[0]
+                assert(CondOp.EQ(r2, 7))
+                BinOp.SUB(r8, r7)
+                assert(CondOp.EQ(r8, 8))
+                exit()
+            }
+        })
+
+        println("$cfg")
+        val tacProg = toTAC(cfg)
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    @Test
+    fun `__rustc __rust_alloc_zeroed is an allocation`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                r1 = 32UL
+                "__rustc::__rust_alloc_zeroed"()
+                r3 = r0
+                r1 = 64UL
+                "__rustc::__rust_alloc_zeroed"()
+                r2 = r0
+                BinOp.SUB(r2, r3)
+                assert(CondOp.EQ(r2, 32))
                 exit()
             }
         }
