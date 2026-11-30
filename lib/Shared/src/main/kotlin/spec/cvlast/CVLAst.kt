@@ -2066,7 +2066,9 @@ sealed class CVLCmd : AmbiSerializable {
             val description: String?,
             override val scope: CVLScope,
             // is this assert command used as an invariant's postcondition
-            val invariantPostCond: Boolean = false
+            val invariantPostCond: Boolean = false,
+            // is this assert command the goal of a rule's vacuity check (see `GenerateRulesForVacuityCheck`)
+            val vacuityGoal: Boolean = false,
         ) : Simple(), RuleFinalCommand {
             override fun toPrintString() = "assert $exp"
             val descriptionOrDefault get() = description ?: defaultAssertDescription(exp)

@@ -306,6 +306,8 @@ object TACMeta {
     // Note that the presence of a range meta entry is no longer (but was previously) an indicator for a user
     // defined assert.
     val CVL_USER_DEFINED_ASSERT = MetaKey.Nothing("cvl.user.defined.assert")
+    // Marks a goal of a rule's vacuity check, an `assert false` it asks to reach (see [rules.sanity.VacuityGoal])
+    val VACUITY_GOAL = MetaKey.Nothing("cvl.vacuity.goal")
     // Marks assert commands the Prover generated itself, for kinds a consumer of the results must tell apart.
     val GENERATED_ASSERT_KIND = MetaKey<GeneratedAssertKind>("tac.generated.assert.kind")
     // Similarly, mark assume commands that come from a `require` in the spec file, and if they contained a user defined reason

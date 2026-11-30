@@ -145,7 +145,8 @@ object GenerateRulesForVacuityCheck : SanityRuleGenerator {
                         type = CVLType.PureCVLType.Primitive.Bool
                     )
                 ),
-                scope = rule.scope
+                scope = rule.scope,
+                vacuityGoal = true,
             )
         return listOf(
             rule.copy(

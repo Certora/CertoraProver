@@ -455,6 +455,9 @@ class RuleChecker(
             oneStateInvariant(tac, ReportTypes.PREINSTRUMENTED_RULE)
 
             val instrumentedTac = InitialCodeInstrumentation.applySummariesAndGhostHooksAndAxiomsTransformations(tac, scene, cvl, rule, summaryMonitor)
+                .letIf(rule.ruleType is SpecType.Single.GeneratedFromBasicRule.SanityRule.VacuityCheck) {
+                    VacuityGoal.otherAssertsToAssumes(it)
+                }
             CompiledRule.create(
                 codeToCheck = instrumentedTac,
                 rule = rule,
