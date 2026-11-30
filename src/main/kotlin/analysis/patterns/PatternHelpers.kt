@@ -267,7 +267,7 @@ object PatternHelpers {
     infix fun PI.anyMul(p2: PI) = (this * p2) OR (this intMul p2)
     infix fun PI.intAdd(p2: PI) = commutativeCombiner(TACExpr.Vec.IntAdd::class.java, this, p2)
     infix fun PI.anyAdd(p2: PI) = (this + p2) OR (this intAdd p2)
-    infix fun PI.intDiv(p2: PI) = commutativeCombiner(TACExpr.BinOp.IntDiv::class.java, this, p2)
+    infix fun PI.intDiv(p2: PI) = combiner(TACExpr.BinOp.IntDiv::class.java, this, p2)
 
     infix fun PI.bothDivs(p2: PI) = (this / p2) OR (this intDiv p2)
 
