@@ -408,8 +408,13 @@ object Val {
 
         For "small" Vals, we simply hash of the Val itself (which includes its tag).
 
-        For objects, the digest is set when allocating the handle, and consists of a hash of the tag plus some 256-bit
-        summary of the object's value.
+        For objects, the digest is a hash of the handle's tag and its entry in SOROBAN_OBJECT_DIGEST. The entry is set
+        when allocating the handle, and consists of a hash of the tag plus some 256-bit summary of the object's value.
+
+        A handle the program did not allocate (an argument of the entry point, a value read from storage, a call's
+        result) has an arbitrary entry. Hashing the tag outside it keeps such a handle's digest from equalling that of
+        a value of another type: without it, a write under an arbitrary Address could overwrite the entry of any Vec
+        key. Two such handles of one type may still have equal digests, as two Addresses may be one address.
 
         The only object types that currently have precise digests are the large integers (the "summary" is the integer
         value itself), and strings/symbols if they have a literal value (the "summary" is a keccak hash of the literal
@@ -419,7 +424,11 @@ object Val {
         ite(
             hasSmallValTag(getTag(v)),
             SimpleHash(1.asTACExpr, listOf(v), HashFamily.SorobanObjectDigest),
-            select(TACKeyword.SOROBAN_OBJECT_DIGEST.toVar().asSym(), v)
+            SimpleHash(
+                2.asTACExpr,
+                listOf(getTag(v), select(TACKeyword.SOROBAN_OBJECT_DIGEST.toVar().asSym(), v)),
+                HashFamily.SorobanObjectDigest
+            )
         )
     }
 
