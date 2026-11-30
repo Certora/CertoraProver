@@ -152,6 +152,8 @@ interface CTPOptimizationPass {
         val intervalsRewriter =
             make(INTERVALS_OPTIMIZE) { ctp -> IntervalsRewriter.rewrite(ctp, handleLeinoVars = false) }
 
+        val lastAssertsAsAssumes = make(LAST_ASSERTS_AS_ASSUMES, LastAssertsAsAssumes::rewrite)
+
         val definitionalEqualitySubstitution =
             make(DEFINITIONAL_EQUALITY) { ctp -> DefinitionalEqualitySubstitution.go(ctp) }
 

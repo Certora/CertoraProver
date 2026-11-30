@@ -409,6 +409,9 @@ open class CompiledRule<R: SingleRule> protected constructor(val rule: R, val ta
                     snippetRemoval,
                     initByteMaps,
                     constantPropagatorAndSimplifier(mergeBlocks = true),
+                    // as early as the asserts are settled (the trivially true ones are folded by now), so that every
+                    // pass from here on can use what failing a last assert says.
+                    lastAssertsAsAssumes,
                     // we don't fold diamonds with assumes in them, because it creates assumes with disjunctions, and
                     // `IntervalsCalculator` can't work well with those.
                     simplifyDiamonds(iterative = false, allowAssumes = false),
@@ -436,6 +439,8 @@ open class CompiledRule<R: SingleRule> protected constructor(val rule: R, val ta
                     optimizeAssignments(bmcAware = bmcMode),
                     noUnderOverflowUnderApprox,
                     ternarySimplifier,
+                    // again: the asserts folded to `true` since the first time leave new last asserts behind
+                    lastAssertsAsAssumes,
                     intervalsRewriter,
                     definitionalEqualitySubstitution,
                     patternRewriter(PatternRewriter::postIntervalsRewriterPatternList),
@@ -458,6 +463,7 @@ open class CompiledRule<R: SingleRule> protected constructor(val rule: R, val ta
                     storageHashSimplifier,
                     optimizeAssignments(bmcAware = false),
                     infeasiblePaths,
+                    lastAssertsAsAssumes,
                     intervalsRewriter,
                     bytemapOptimizer(3, bmcAware = false),
                     ternarySimplifier,

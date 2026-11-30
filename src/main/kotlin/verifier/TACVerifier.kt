@@ -18,6 +18,7 @@
 package verifier
 
 import analysis.TACProgramPrinter
+import analysis.opt.LastAssertsAsAssumes
 import analysis.opt.intervals.IntervalsRewriter
 import annotations.PollutesGlobalState
 import config.Config
@@ -338,7 +339,7 @@ class TACVerifier private constructor(
             Config.CoverageInfoMode.get() != CoverageInfoEnum.ADVANCED && Config.intervalsRewriter.get() > 0
         ) {
             IntervalsRewriter.rewrite(
-                it,
+                LastAssertsAsAssumes.rewrite(it),
                 repeat = Config.LastIntervalsRewriter.get(),
                 handleLeinoVars = false
             )

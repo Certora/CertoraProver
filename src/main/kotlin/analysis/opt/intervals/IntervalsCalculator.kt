@@ -353,31 +353,6 @@ class IntervalsCalculator(
         h.set(spot, h.get(spot) intersect i)
     }
 
-    /** asserts that cant reach any other assert */
-    private val lastAssserts =
-        if (code.destructiveOptimizations) {
-            buildSet {
-                // we traverse backwards from the leaves, only looking at a block if we know that all its successors
-                // were already checked. when hitting an assert, then anything leading that that block can't be in the result,
-                // so we mark it as bad, and propagate that backwards.
-                val badBlocks = mutableSetOf<NBId>()
-                for (b in topologicalOrder(origGraph.blockSucc)) {
-                    if (origGraph.succ(b).any { it in badBlocks }) {
-                        badBlocks += b
-                        continue
-                    }
-                    val assert = origGraph.elab(b).commands.findLast { (_, cmd) ->
-                        cmd is TACCmd.Simple.AssertCmd && cmd.o != TACSymbol.True
-                    } ?: continue
-                    badBlocks += b
-                    add(assert.ptr)
-                }
-            }
-        } else {
-            emptySet()
-        }
-
-
     /**
      * This uses local calculations to understand jump conditions and propagate the result to the destination blocks.
      * So if:
@@ -529,13 +504,6 @@ class IntervalsCalculator(
             is TACCmd.Simple.JumpiCmd ->
                 check(cmd.dst != cmd.elseDst) {
                     "Can a JumpICmd have dst == elseDst? $cmd"
-                }
-
-            is TACCmd.Simple.AssertCmd ->
-                if (ptr in lastAssserts) {
-                    // this essentially translates the assert to `assume !cond; assert false`, which leaves only
-                    // the paths violating the assert, and lets us propagate `!cond` backwards.
-                    limitTo(Spot.Expr(ptr, cmd.o), SFalse)
                 }
 
             is TACCmd.Simple.ByteLongCopy ->

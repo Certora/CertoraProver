@@ -18,6 +18,7 @@
 
 package report.calltrace.generator
 
+import analysis.opt.LastAssertsAsAssumes
 import analysis.CmdPointer
 import analysis.LTACCmd
 import analysis.TACCommandGraph
@@ -363,8 +364,13 @@ internal sealed class CallTraceGenerator(
         return HandleCmdResult.Continue
     }
 
+    /** The condition of the assert that follows, from its [LastAssertsAsAssumes.CONDITION] annotation. */
+    private var lastAssertCondition: TACSymbol.Var? = null
+
     private fun handleAssert(cmd: TACCmd.Simple.AssertCmd, currBlock: NBId, idx: Int): HandleCmdResult {
-        materializeCVLBoolCondExpInfoWithParent(cmd.o, "assert")
+        // a last assert may have been folded to `assert false`; the annotation before it says what its condition was
+        materializeCVLBoolCondExpInfoWithParent(lastAssertCondition ?: cmd.o, "assert")
+        lastAssertCondition = null
 
         Logger.regression { "Got assert command with message: ${cmd.msg}" }
 
@@ -742,6 +748,9 @@ internal sealed class CallTraceGenerator(
                     return handleCmdResult.callTrace
                 }
             }
+            check(lastAssertCondition == null) {
+                "The assert of the last-assert condition $lastAssertCondition is not in its block $currBlock"
+            }
         }
         return callTraceFailure { "did not reach a violated assert command in $ruleName" }
     }
@@ -826,6 +835,11 @@ internal sealed class CallTraceGenerator(
 
                     TACMeta.REVERT_PATH -> {
                         handleRevertPath(cmd, currBlock, cmdIdx)
+                    }
+
+                    LastAssertsAsAssumes.CONDITION -> {
+                        lastAssertCondition = (value as LastAssertsAsAssumes.Condition).cond
+                        HandleCmdResult.Continue
                     }
 
                     SummaryStack.START_EXTERNAL_SUMMARY, SummaryStack.START_INTERNAL_SUMMARY -> {

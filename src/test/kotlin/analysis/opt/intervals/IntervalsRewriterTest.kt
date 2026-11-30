@@ -17,9 +17,7 @@
 
 package analysis.opt.intervals
 
-import config.Config
-import config.ConfigScope
-import config.DestructiveOptimizationsModeEnum
+import analysis.opt.LastAssertsAsAssumes
 import evm.EVM_MOD_GROUP256
 import evm.MAX_EVM_INT256
 import evm.MAX_EVM_UINT256
@@ -340,27 +338,25 @@ class IntervalsRewriterTest : TACBuilderAuxiliaries() {
     }
 
 
+    /** `a > 50` and, for the runs failing the assert, `a >= 100`: the branch around `y` is gone. */
     @Test
     fun testLastAssert() {
-        @OptIn(Config.DestructiveOptimizationsOption::class)
-        ConfigScope(Config.DestructiveOptimizationsMode, DestructiveOptimizationsModeEnum.ENABLE).use {
-            val prog = TACProgramBuilder {
-                y assign Gt(aS, 50.asTACExpr)
-                jumpCond(y)
-                jump {
-                    jump(3) {
-                        x assign Lt(aS, 100.asTACExpr)
-                        assert(x)
-                    }
-                }
-                jump {
-                    jump(3)
+        val prog = TACProgramBuilder {
+            y assign Gt(aS, 50.asTACExpr)
+            jumpCond(y)
+            jump {
+                jump(3) {
+                    x assign Lt(aS, 100.asTACExpr)
+                    assert(x)
                 }
             }
-            prog.checkStats(
-                "erased-blocks" to 1
-            )
+            jump {
+                jump(3)
+            }
         }
+        val rewriter = IntervalsRewriter(LastAssertsAsAssumes.rewrite(prog.code.withDestructiveOptimizations(true)), false)
+        rewriter.rewrite()
+        assertEquals(1, rewriter.statsForTest()["erased-blocks"])
     }
 
 

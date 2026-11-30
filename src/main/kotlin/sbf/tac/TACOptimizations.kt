@@ -75,6 +75,8 @@ fun optimize(coreTAC: CoreTACProgram): CoreTACProgram {
             optimizeAssignments(it, FilteringFunctions.default(it))
         }.let(BlockMerger::mergeBlocks)
     })
+        // early, so that every pass from here on can use what failing a last assert says
+        .mapIf(optLevel >= 1, CoreToCoreTransformer(ReportTypes.LAST_ASSERTS_AS_ASSUMES, LastAssertsAsAssumes::rewrite))
         // we don't fold diamonds with assumes in them, because it creates assumes with disjunctions, and
         // `IntervalsCalculator` can't work well with those.
         .mapIf(optLevel >= 1, CoreToCoreTransformer(ReportTypes.OPTIMIZE_DIAMONDS) { DiamondSimplifier.simplifyDiamonds(it, iterative = true, allowAssumes = false) })
@@ -115,6 +117,8 @@ fun optimize(coreTAC: CoreTACProgram): CoreTACProgram {
         .mapIf(optLevel >= 1, CoreToCoreTransformer(ReportTypes.OPTIMIZE_OVERFLOW) {
             OverflowPatternRewriter(it).go()
         })
+        // again: the asserts folded to `true` since the first time leave new last asserts behind
+        .mapIf(optLevel >= 1, CoreToCoreTransformer(ReportTypes.LAST_ASSERTS_AS_ASSUMES, LastAssertsAsAssumes::rewrite))
         .mapIf(optLevel >= 1, CoreToCoreTransformer(ReportTypes.INTERVALS_OPTIMIZE) {
             IntervalsRewriter.rewrite(it, handleLeinoVars = false, removeRemovableAsserts = true)
         })
@@ -174,6 +178,8 @@ fun legacyOptimize(coreTAC: CoreTACProgram): CoreTACProgram {
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.OPTIMIZE, ConstantComputationInliner::rewriteConstantCalculations))
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.OPTIMIZE_BOOL_VARIABLES) { c -> BoolOptimizer(c).go() })
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.PROPAGATOR_SIMPLIFIER) { ConstantPropagatorAndSimplifier(it).rewrite() })
+            // early, so that every pass from here on can use what failing a last assert says
+            .mapIfAllowed(CoreToCoreTransformer(ReportTypes.LAST_ASSERTS_AS_ASSUMES, LastAssertsAsAssumes::rewrite))
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.NEGATION_NORMALIZER) { NegationNormalizer(it).rewrite() })
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.PATTERN_REWRITER) { PatternRewriter.rewrite(it, PatternRewriter::earlyPatternsList) })
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.GLOBAL_INLINER1) { GlobalInliner.inlineAll(it) })
@@ -202,6 +208,8 @@ fun legacyOptimize(coreTAC: CoreTACProgram): CoreTACProgram {
                 ).let(BlockMerger::mergeBlocks)
             })
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.PATH_OPTIMIZE1) { Pruner(it).prune() })
+            // again: the asserts folded to `true` since the first time leave new last asserts behind
+            .mapIfAllowed(CoreToCoreTransformer(ReportTypes.LAST_ASSERTS_AS_ASSUMES, LastAssertsAsAssumes::rewrite))
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.INTERVALS_OPTIMIZE) {
                 IntervalsRewriter.rewrite(
                     it,
