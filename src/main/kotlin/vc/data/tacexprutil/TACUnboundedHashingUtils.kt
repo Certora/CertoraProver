@@ -279,11 +279,16 @@ object TACUnboundedHashingUtils {
                 )
             } else {
                 val auxVar = TACSymbol.Var("unboundedHashViolation", Tag.Bool).toUnique()
+                val hashingBoundKind = TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.HASHING_BOUND
                 auxVarsToRegister.add(auxVar)
                 val assertCmd = if(lengthE is TACExpr.Sym.Var) {
-                    AssertCmd(auxVar, unboundedHashingAssertionMessage, MetaMap(TACMeta.HASHING_BOUND_ASSERT to lengthE.s))
+                    AssertCmd(
+                        auxVar,
+                        unboundedHashingAssertionMessage,
+                        MetaMap(TACMeta.HASHING_BOUND_ASSERT to lengthE.s) + hashingBoundKind
+                    )
                 } else {
-                    AssertCmd(auxVar, unboundedHashingAssertionMessage)
+                    AssertCmd(auxVar, unboundedHashingAssertionMessage, MetaMap(hashingBoundKind))
                 }
                 listOfNotNull(
                     leadingConstantsLabel,

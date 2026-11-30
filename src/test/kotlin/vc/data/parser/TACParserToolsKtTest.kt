@@ -209,6 +209,16 @@ internal class TACParserToolsKtTest: WithTACSource {
         Assertions.assertEquals(annot,de)
     }
 
+    @Test
+    fun generatedAssertKindRoundTrips() {
+        GeneratedAssertKind.entries.forEach { kind ->
+            val meta = MetaMap(TACMeta.GENERATED_ASSERT_KIND to kind)
+            val ser = inlinedTACJson.encodeToString(MetaMap.Serializer, meta)
+            val de = inlinedTACJson.decodeFromString(MetaMap.Serializer, ser)
+            Assertions.assertEquals(kind, de[TACMeta.GENERATED_ASSERT_KIND])
+        }
+    }
+
     //Test that a metaMap can be used as a key in a Map<MetaMap, *> (used when serializing tac files)
     @Test
     fun TestMetaMapUniqueness() {

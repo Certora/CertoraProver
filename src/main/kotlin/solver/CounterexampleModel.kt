@@ -228,6 +228,7 @@ sealed class CounterexampleModel: AmbiSerializable {
                         rule.ruleIdentifier.derivedAssertIdentifier(msg, assertId),
                         msg,
                         range,
+                        RuleCheckResult.AssertOrigin(ltac.cmd),
                     )
                 }
         }

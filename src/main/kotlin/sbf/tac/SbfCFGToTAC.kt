@@ -651,11 +651,14 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
         } else {
             tac.MetaMap()
         }
+        val generatedKind = inst.metaData.getVal(SbfMeta.GENERATED_ASSERT_KIND)?.let {
+            tac.MetaMap(TACMeta.GENERATED_ASSERT_KIND to it)
+        } ?: tac.MetaMap()
         return listOf(
             cmd,
             Calltrace.assert(inst, cmd.lhs),
             assert(cmd.lhs, inst.metaData.getVal(SbfMeta.COMMENT) ?: "assertion failed",
-                userDefined + (TACMeta.ASSERT_ID to mkFreshAssertId()))
+                userDefined + generatedKind + (TACMeta.ASSERT_ID to mkFreshAssertId()))
         )
     }
 

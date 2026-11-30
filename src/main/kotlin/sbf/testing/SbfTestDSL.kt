@@ -22,6 +22,7 @@ import sbf.disassembler.SbfRegister
 import sbf.disassembler.Label
 import datastructures.stdcollections.*
 import sbf.callgraph.CVTCore
+import vc.data.GeneratedAssertKind
 import kotlin.reflect.KProperty
 
 /**
@@ -292,6 +293,11 @@ object SbfTestDSL {
 
         fun assert(c: Condition) {
             SbfInstruction.Assert(c, MetaData(SbfMeta.USER_ASSERT())).push()
+        }
+
+        /** An assert that the Prover inserted itself, of the given [kind]. */
+        fun assert(c: Condition, kind: GeneratedAssertKind) {
+            SbfInstruction.Assert(c, MetaData(SbfMeta.GENERATED_ASSERT_KIND to kind)).push()
         }
 
         fun push(callName: String, callId: ULong) {

@@ -606,7 +606,10 @@ class WasmBuiltinCallSummarizer(private val typeContext: Map<WasmName, WasmProgr
                 simplifiedInputs: List<TACExpr>,
                 analysisCache: TACCommandGraphAnalysisCache
             ): CommandWithRequiredDecls<TACCmd.Simple> = mergeMany(
-                assert("\$memcpy undefined behavior") { memcpyNoOverlap },
+                assert(
+                    "\$memcpy undefined behavior",
+                    MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.MEMCPY_OVERLAP)
+                ) { memcpyNoOverlap },
                 doMemcpy(TACKeyword.MEMORY.toVar())
             )
         }

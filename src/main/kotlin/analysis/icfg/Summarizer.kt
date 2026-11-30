@@ -409,7 +409,8 @@ object Summarizer {
                         o = TACSymbol.False,
                         "When inlining a fallback function, the function was already found on the stack. " +
                             "Consider disabling optimistic fallback mode (${Config.OptimisticFallback.userFacingName()}), or alternatively, " +
-                            "enable ${Config.OptimisticSummaryRecursion.userFacingName()} and set ${Config.SummaryRecursionLimit.userFacingName()} to a value >= 1."
+                            "enable ${Config.OptimisticSummaryRecursion.userFacingName()} and set ${Config.SummaryRecursionLimit.userFacingName()} to a value >= 1.",
+                        MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.RECURSION_LIMIT)
                     )
                 } else {
                     TACCmd.Simple.AssumeCmd(
@@ -866,7 +867,8 @@ object Summarizer {
                         listOf(
                             TACCmd.Simple.AssertCmd(
                                 TACSymbol.False,
-                                msg
+                                msg,
+                                MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.RECURSION_LIMIT)
                             )
                         )
                     } else {
@@ -2192,7 +2194,8 @@ object Summarizer {
                                 o = TACSymbol.False,
                                 "Recursion limit (${Config.SummaryRecursionLimit.get()}) for calls to ${m.getContractAndMethod(scene)?.second?.name ?: m.sigHash}, " +
                                     "reached during compilation of summary $summaryName. " +
-                                    "You may either set ${Config.OptimisticSummaryRecursion.userFacingName()} to true, or increase ${Config.SummaryRecursionLimit.userFacingName()}."
+                                    "You may either set ${Config.OptimisticSummaryRecursion.userFacingName()} to true, or increase ${Config.SummaryRecursionLimit.userFacingName()}.",
+                                MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.RECURSION_LIMIT)
                             )
                         } else {
                             TACCmd.Simple.AssumeCmd(

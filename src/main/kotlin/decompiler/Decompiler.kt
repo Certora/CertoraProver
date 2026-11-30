@@ -1579,7 +1579,8 @@ class Decompiler private constructor(
                             Config.RecursionErrorAsAssertInAllCases.get() -> listOf(
                                 TACCmd.Simple.AssertCmd(
                                     TACSymbol.False,
-                                    "Recursion protection ${1024 - Config.RecursionLimitHeuristic.get()}"
+                                    "Recursion protection ${1024 - Config.RecursionLimitHeuristic.get()}",
+                                    MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.RECURSION_LIMIT)
                                 ),
                                 TACCmd.EVM.StopCmd
                             )
@@ -1591,7 +1592,8 @@ class Decompiler private constructor(
                         is InterpretedBlockInfo.StackSizeLimitReached -> listOf(
                             TACCmd.Simple.AssertCmd(
                                 TACSymbol.False,
-                                "EVM stack overflow at PC ${error.errorPC} (soft, limit: ${1024 - Config.RecursionLimitHeuristic.get()})"
+                                "EVM stack overflow at PC ${error.errorPC} (soft, limit: ${1024 - Config.RecursionLimitHeuristic.get()})",
+                                MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.STACK_SIZE_LIMIT)
                             ),
                             TACCmd.EVM.StopCmd
                         )
@@ -1606,7 +1608,8 @@ class Decompiler private constructor(
                         is InterpretedBlockInfo.IllegalJumpTarget -> listOf(
                             TACCmd.Simple.AssertCmd(
                                 TACSymbol.False,
-                                "EVM instruction at PC ${error.errorPC} jumps to unknown destination ${error.target.toBigInteger()}, from ${error.target.immediateSource}.  Possible unresolved function pointer."
+                                "EVM instruction at PC ${error.errorPC} jumps to unknown destination ${error.target.toBigInteger()}, from ${error.target.immediateSource}.  Possible unresolved function pointer.",
+                                MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.UNRESOLVED_JUMP)
                             ),
                             TACCmd.EVM.StopCmd
                         )

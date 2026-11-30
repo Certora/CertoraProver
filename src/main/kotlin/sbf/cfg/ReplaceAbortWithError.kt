@@ -18,6 +18,7 @@
 package sbf.cfg
 
 import datastructures.stdcollections.*
+import vc.data.GeneratedAssertKind
 import sbf.SolanaConfig
 import sbf.callgraph.AbortFunctions
 import sbf.callgraph.SolanaFunction
@@ -61,7 +62,9 @@ private fun assertFalse(functionName: String, metadata: MetaData): List<SbfInstr
         // assert(R0 == 0)
         SbfInstruction.Assert(
             Condition(CondOp.EQ, Value.Reg(SbfRegister.R0), right = Value.Imm(0UL)),
-            metadata.plus(SbfMeta.COMMENT to functionName)
+            metadata
+                .plus(SbfMeta.COMMENT to functionName)
+                .plus(SbfMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.PANIC)
         ),
         // abort: isTerminator() == true, so DCE treats subsequent instructions as unreachable
         SolanaFunction.toCallInst(SolanaFunction.ABORT, metadata)

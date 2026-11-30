@@ -24,6 +24,7 @@ import analysis.CommandWithRequiredDecls.Companion.withDecls
 import analysis.opt.*
 import config.ReportTypes
 import datastructures.stdcollections.*
+import tac.MetaMap
 import tac.Tag
 import tac.generation.*
 import utils.*
@@ -100,7 +101,10 @@ object SorobanHost : WasmHost {
             retVar: TACSymbol.Var?
         ): CommandWithRequiredDecls<TACCmd.Simple>? {
 
-            fun assertFalse(message: String) = assert(message) { false.asTACExpr }
+            fun assertFalse(message: String) = assert(
+                message,
+                MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.UNSUPPORTED_HOST_FUNCTION)
+            ) { false.asTACExpr }
 
             // Resolve the ID to a Soroban host function
             val (import, module, func) = when (val res = tryResolve(id)) {

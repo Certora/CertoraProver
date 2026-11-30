@@ -21,6 +21,7 @@ import compiler.SourceSegment
 import utils.*
 import datastructures.stdcollections.*
 import sbf.dwarf.DWARFCfgEdgeLabel
+import vc.data.GeneratedAssertKind
 
 class MetaData private constructor(private val meta: Map<MetaKey<*>, Any>) {
     constructor(): this(mutableMapOf())
@@ -106,6 +107,8 @@ object SbfMeta {
     val NARROWED_LOAD = MetaKey<Unit>("narrowed_load")
     // the assert comes from an assertion of the user, and not from one that the Prover inserted itself
     val USER_ASSERT = MetaKey<Unit>("user_assert")
+    // the kind of an assert that the Prover inserted itself, lowered to [vc.data.TACMeta.GENERATED_ASSERT_KIND]
+    val GENERATED_ASSERT_KIND = MetaKey<GeneratedAssertKind>("generated_assert_kind")
 }
 
 data class MetaKey<T>(val name: String)

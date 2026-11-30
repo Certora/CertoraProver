@@ -23,6 +23,7 @@ import datastructures.stdcollections.*
 import sbf.support.runCommand
 import log.*
 import utils.*
+import vc.data.GeneratedAssertKind
 import wasm.cfg.PC
 import wasm.impCfg.StraightLine.*
 import wasm.impCfg.WasmImpInstr.transformControl
@@ -80,8 +81,12 @@ class WasmInliner {
                 val newBlock = BlockMaker.mkBlockFromInternalUnreach(
                     funcId = ret.funcId,
                     addr = null,
-                    isAssert = Config.RecursionErrorAsAssertInAllCases.get(),
-                    message = "recursion limit"
+                    message = "recursion limit",
+                    check = if (Config.RecursionErrorAsAssertInAllCases.get()) {
+                        Control.CertoraUnreachable.Check.Assert(GeneratedAssertKind.RECURSION_LIMIT)
+                    } else {
+                        Control.CertoraUnreachable.Check.Assume
+                    }
                 )
                 ret.updateNode(pc, newBlock)
             } else {

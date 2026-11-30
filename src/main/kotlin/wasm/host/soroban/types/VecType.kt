@@ -165,7 +165,10 @@ object VecType : ArrayType() {
                     found = found or hit
                 }
                 mergeMany(
-                    Trap.assert("vec_first_index_of exceeds loop_iter") {
+                    Trap.assert(
+                        "vec_first_index_of exceeds loop_iter",
+                        meta = MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.LOOP_UNWINDING)
+                    ) {
                         size.asSym() le k.asTACExpr
                     },
                     assign(dest) { res }

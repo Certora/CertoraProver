@@ -675,7 +675,11 @@ class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int,
             listOf(
                 SnippetCmd.LoopSnippet.AssertUnwindCond(sym ,unwindingCondMsg())
                     .toAnnotation(code.destructiveOptimizations),
-                TACCmd.Simple.AssertCmd(sym, unwindingCondMsg()).mapMeta(terminusTag),
+                TACCmd.Simple.AssertCmd(
+                    sym,
+                    unwindingCondMsg(),
+                    MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.LOOP_UNWINDING)
+                ).mapMeta(terminusTag),
                 TACCmd.Simple.AnnotationCmd(TACMeta.SCOPE_SNIPPET_END)
             )
         }
