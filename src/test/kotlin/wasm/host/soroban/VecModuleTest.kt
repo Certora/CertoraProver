@@ -17,6 +17,8 @@
 
 package wasm.host.soroban
 
+import config.Config
+import config.ConfigScope
 import org.junit.jupiter.api.*
 import org.junit.jupiter.api.Assertions.*
 import wasm.*
@@ -249,5 +251,29 @@ class VecModuleTest : SorobanTestFixture() {
                 certoraAssert(Vec.get(map2, U32Val(i)) eq I32Val(v))
             }
         })
+    }
+
+    /** The default unroll bound is 1. Index 2's raw encoding is Void. */
+    @Test
+    fun first_index_of() {
+        ConfigScope(Config.LoopUnrollConstant, 3).use {
+            assertTrue(verifyWasm {
+                val empty = Vec.new()
+                certoraAssert(Vec.first_index_of(empty, U32Val(1)) eq VoidVal)
+
+                val one = Vec.push_back(empty, U32Val(10))
+                val two = Vec.push_back(one, U32Val(20))
+                val three = Vec.push_back(two, U32Val(30))
+                certoraAssert(Vec.first_index_of(three, U32Val(10)) eq U32Val(0))
+                certoraAssert(Vec.first_index_of(three, U32Val(20)) eq U32Val(1))
+                certoraAssert(Vec.first_index_of(three, U32Val(30)) eq U32Val(2))
+                certoraAssert(Vec.first_index_of(three, U32Val(40)) eq VoidVal)
+
+                val dup0 = Vec.push_back(Vec.new(), U32Val(7))
+                val dup1 = Vec.push_back(dup0, U32Val(8))
+                val dup2 = Vec.push_back(dup1, U32Val(7))
+                certoraAssert(Vec.first_index_of(dup2, U32Val(7)) eq U32Val(0))
+            })
+        }
     }
 }

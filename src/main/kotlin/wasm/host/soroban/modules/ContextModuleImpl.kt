@@ -24,6 +24,7 @@ import tac.generation.*
 import vc.data.*
 import wasm.host.soroban.*
 import wasm.host.soroban.types.*
+import java.math.BigInteger
 
 internal object ContextModuleImpl : ModuleImpl() {
     fun init() = mergeMany(
@@ -82,11 +83,14 @@ internal object ContextModuleImpl : ModuleImpl() {
                     assume {
                         ((obj1Digest eq obj2Digest) implies (retVar.asSym() eq 0.asTACExpr)) and (
                             (obj1Digest neq obj2Digest) implies (
-                                (retVar.asSym() eq 1.asTACExpr) or (retVar.asSym() eq (0.asTACExpr sub 1.asTACExpr))
+                                (retVar.asSym() eq 1.asTACExpr) or (retVar.asSym() eq I64_MINUS_ONE)
                             )
                         )
                     }
                 )
             }
         }
+
+    /** wasm `i64` -1. `i64.eq` does not mask, so Bit256 `0 - 1` is not this value. */
+    private val I64_MINUS_ONE = (BigInteger.ONE.shiftLeft(64) - BigInteger.ONE).asTACExpr
 }
