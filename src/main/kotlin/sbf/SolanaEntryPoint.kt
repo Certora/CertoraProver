@@ -316,10 +316,10 @@ private fun solanaRuleToTAC(
     }
 
     if (SolanaConfig.PrintSbfToJson.get()) {
-        // Dump the CFG to a json file
-        progForTAC.getCallGraphRootSingleOrFail().let {
-            val outFilename = "${ArtifactManagerFactory().outputDir}${File.separator}${it.getName()}.sbf.json"
-            printToFile(outFilename, it.toJson())
+        ArtifactManagerFactory.enabledOrNull()?.let { artifacts ->
+            val cfg = progForTAC.getCallGraphRootSingleOrFail()
+            val outFilename = "${artifacts.outputDir}${File.separator}${cfg.getName()}.sbf.json"
+            printToFile(outFilename, cfg.toJson())
         }
     }
 
