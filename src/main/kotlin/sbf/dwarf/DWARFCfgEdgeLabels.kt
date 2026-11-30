@@ -416,7 +416,8 @@ fun List<DWARFOperation>.toExpression(translateRegisterAccess: (RegisterAccess, 
             }
         }
     }
-    return stack[stack.lastIndex]
+    // operations that push nothing (a lone `DW_OP_stack_value`, say) describe no value
+    return stack.lastOrNull()
 }
 
 fun DWARFOperation.usedRegister(): Value.Reg? {
