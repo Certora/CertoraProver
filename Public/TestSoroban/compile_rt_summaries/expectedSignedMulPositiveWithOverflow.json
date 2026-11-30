@@ -1,0 +1,6 @@
+{
+  "assertMessages": {},
+  "rules": {
+    "sunbeam_mult_positive_with_overflow": "SUCCESS"
+  }
+}

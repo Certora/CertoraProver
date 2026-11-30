@@ -220,10 +220,16 @@ sealed class Control(addr: WASMAddress? = null) : WasmImpCfgCmd(addr) {
     }
 
     data class CertoraUnreachable(
-        override val addr: WASMAddress? = null,
-        val isAssert: Boolean = true,
-        val message: String = ""
+        override val addr: WASMAddress?,
+        val message: String,
+        val check: Check,
     ) : Control(addr) {
+        /** Whether reaching this node fails the rule, or just makes the path infeasible. */
+        sealed interface Check {
+            data class Assert(val kind: GeneratedAssertKind) : Check
+            data object Assume : Check
+        }
+
         override fun succs(): List<PC> {
             return listOf()
         }
@@ -234,10 +240,15 @@ sealed class Control(addr: WASMAddress? = null) : WasmImpCfgCmd(addr) {
 
         context(WasmImpCfgContext)
         override fun wasmImpcfgToTacSimpleInternal(): WasmToTacInfo {
-            if (isAssert) {
-                return listOf(TACCmd.Simple.AssertCmd(false.asTACSymbol(), message)).withDecls()
-            } else {
-                return listOf(TACCmd.Simple.AssumeCmd(false.asTACSymbol(), message)).withDecls()
+            return when (check) {
+                is Check.Assert -> listOf(
+                    TACCmd.Simple.AssertCmd(
+                        false.asTACSymbol(),
+                        message,
+                        MetaMap(TACMeta.GENERATED_ASSERT_KIND to check.kind)
+                    )
+                ).withDecls()
+                Check.Assume -> listOf(TACCmd.Simple.AssumeCmd(false.asTACSymbol(), message)).withDecls()
             }
         }
     }
@@ -437,6 +448,11 @@ sealed class StraightLine(addr: WASMAddress? = null) : WasmImpCfgCmd(addr) {
         override val tempIdxs = setOf(lhs.pc)
     }
 
+    /**
+     * [at] is already the store address. [TransferFuncs] folds the memarg [offset] into it with `i32.add`
+     * before building this instruction. [offset] is kept as [WASM_MEMORY_OFFSET] metadata and is not added
+     * to the TAC address. Adding it again stores at base + 2 * offset.
+     */
     data class Store(
         val at: Arg,
         val op: StoreMemoryOp,

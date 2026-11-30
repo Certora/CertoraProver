@@ -81,7 +81,16 @@ class ExtraCommandsCmdProcessor private constructor(val wrapped: CmdProcessor) :
                 } else {
                     TwoCmdProcessors(interactingCmdProc, PrintingCmdProcessor(dumpFile))
                 }
-            ).also { it.basicSetup() }
+            ).also {
+                // The process is already running, and nobody else holds it yet: a setup cancelled (e.g. a lost
+                // race) before its read is interrupted would leave it alive.
+                try {
+                    it.basicSetup()
+                } catch (e: Throwable) {
+                    runCatching { it.close() }.onFailure(e::addSuppressed)
+                    throw e
+                }
+            }
         }
 
         suspend fun fromSolverInstanceInfo(

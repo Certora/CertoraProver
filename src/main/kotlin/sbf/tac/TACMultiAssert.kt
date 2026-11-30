@@ -17,6 +17,7 @@
 
 package sbf.tac
 
+import analysis.CmdPointer
 import analysis.LTACCmdView
 import analysis.getNaturalLoops
 import analysis.maybeNarrow
@@ -31,6 +32,7 @@ import spec.cvlast.RuleIdentifier
 import utils.Range
 import spec.cvlast.SpecType
 import spec.rules.EcosystemAgnosticRule
+import spec.rules.IRule
 import vc.data.find
 import rules.RuleSplitter.fixupAssertSnippetAnnotations
 import verifier.EncodedRule
@@ -67,25 +69,45 @@ object TACMultiAssert {
     ) : EncodedRule<EcosystemAgnosticRule>
 
     /**
-     * Replace in [baseRuleTac] all assertion commands with assume commands except the one with ASSERT_ID=[assertId],
-     * or all of them if [assertId] is null.
-     **/
-    private fun replaceAssertWithAssumeExcept(
-        baseRuleTac: CoreTACProgram,
-        assertId: Int?,
-        idToPtr: Map<Int, LTACCmdView<TACCmd.Simple.AssertCmd>>,
+     * Keeps the asserts of [code] that [isChecked], and turns each other assert that [isDecided] into an assume if no
+     * checked assert reaches it, or drops it otherwise.  The asserts that are left out of [isDecided] stay as they are.
+     */
+    private fun keepCheckedAsserts(
+        code: CoreTACProgram,
+        assumeMsg: String,
+        isDecided: (TACCmd.Simple.AssertCmd) -> Boolean = { true },
+        isChecked: (TACCmd.Simple.AssertCmd) -> Boolean,
     ): CoreTACProgram {
-        return baseRuleTac.patching { p ->
-            val otherAsserts = idToPtr
-                .filterKeys { id -> assertId != id }
-                .values
+        val (checked, others) = code
+            .parallelLtacStream()
+            .mapNotNull { it.maybeNarrow<TACCmd.Simple.AssertCmd>() }
+            .toList()
+            .partition { isChecked(it.cmd) }
+        val decided = others.filter { isDecided(it.cmd) }
+        if (decided.isEmpty()) {
+            return code
+        }
 
-            for ((ptr, cmd) in otherAsserts) {
-                val assume = TACCmd.Simple.AssumeCmd(cmd.o, "replaced assert: ${cmd.msg}", cmd.meta)
-                p.update(ptr, assume)
+        val reachability = code.analysisCache.reachability
+        /** Whether there is a path from right after [this] to [ptr]. */
+        fun CmdPointer.reaches(ptr: CmdPointer) =
+            (block == ptr.block && pos < ptr.pos) ||
+                code.blockgraph[block].orEmpty().any { ptr.block in reachability[it].orEmpty() }
+
+        return code.patching { p ->
+            for ((ptr, cmd) in decided) {
+                if (checked.none { it.ptr.reaches(ptr) }) {
+                    p.update(ptr, TACCmd.Simple.AssumeCmd(cmd.o, "$assumeMsg: ${cmd.msg}", cmd.meta))
+                } else {
+                    p.update(ptr, TACCmd.Simple.NopCmd)
+                }
             }
+            fixupAssertSnippetAnnotations(code, p, decided.map { it.cmd.o })
         }
     }
+
+    /** Whether [this] is one of the asserts that the split hands out a subrule for, see [assertIdToAssertPtr]. */
+    private val TACCmd.Simple.AssertCmd.isOfTheSplit get() = TACMeta.ASSERT_ID in meta
 
     private fun RuleIdentifier.multiAssertIdentifier(assertId: Int): RuleIdentifier {
         val suffix = "#assert_${assertId - RESERVED_NUM_OF_ASSERTS}"
@@ -126,30 +148,39 @@ object TACMultiAssert {
         .anyMatch { it.cmd.meta[TACMeta.ASSERT_ID] !in idToPtr }
 
     /**
-     * A subrule that checks the asserts that the Prover adds itself, i.e. the ones that are not marked with
-     * [TACMeta.CVL_USER_DEFINED_ASSERT], with all of the asserts of the rule assumed.  Those asserts are added by
-     * the transformations that run per-subrule, i.e. after this split, so this subrule is generated whenever they
-     * may appear rather than because any of them can be found here.  In every other subrule they are assumed,
-     * see [assumeProverAsserts].
+     * A subrule that checks the asserts that the Prover adds itself, i.e. the ones that are not part of the split.
+     * Those asserts are mostly added by the transformations that run per-subrule, i.e. after this split, so this
+     * subrule is generated whenever they may appear rather than because any of them can be found here.  In every
+     * other subrule they are assumed or dropped, see [assumeProverAsserts].
+     *
+     * The asserts of the split are assumed here only where none of the Prover's asserts reaches them (see
+     * [keepCheckedAsserts]).  When the Prover may still add asserts, where those go is not known yet, so the asserts
+     * of the split stay asserts until [decideAssertsOfTheSplit] decides on them.
      */
     private fun proverAssertsRule(
         compiledRule: EncodedRule<EcosystemAgnosticRule>,
-        idToPtr: Map<Int, LTACCmdView<TACCmd.Simple.AssertCmd>>,
     ): EncodedRule<EcosystemAgnosticRule> {
         val identifier = compiledRule.rule.ruleIdentifier.freshDerivedIdentifier(PROVER_ASSERTS_NODE_TITLE)
         val rule = compiledRule.rule.copy(
             ruleIdentifier = identifier,
             ruleType = SpecType.Single.GeneratedFromBasicRule.MultiAssertSubRule.AutoGenerated(compiledRule.rule),
         )
-        val code = replaceAssertWithAssumeExcept(compiledRule.code, assertId = null, idToPtr)
-            .copy(name = identifier.toString())
+        val code = if (mayAddProverAsserts(compiledRule.code)) {
+            compiledRule.code
+        } else {
+            assumeAssertsOfTheSplit(compiledRule.code)
+        }.copy(name = identifier.toString())
         return EncodedSubRule(rule, code)
     }
+
+    private fun assumeAssertsOfTheSplit(code: CoreTACProgram) =
+        keepCheckedAsserts(code, "replaced assert") { !it.isOfTheSplit }
 
     /**
      * Demotes the asserts that the Prover added itself to assumptions, which is what they are as far as [rule] is
      * concerned: a subrule that was generated to check one specific assert of the original rule is not the place
-     * where they are checked (that is the subrule of [proverAssertsRule]).
+     * where they are checked (that is the subrule of [proverAssertsRule]).  Only the ones that the checked assert
+     * does not reach are assumed, the others are dropped, see [keepCheckedAsserts].
      *
      * The assert that [rule] was generated for is left alone even when the Prover is the one that inserted it, as it
      * is for an unresolved CPI call: it is part of the split, and this subrule is where it is checked.
@@ -157,26 +188,20 @@ object TACMultiAssert {
     fun assumeProverAsserts(code: CoreTACProgram, rule: EcosystemAgnosticRule): CoreTACProgram {
         val ruleType = rule.ruleType as? SpecType.Single.GeneratedFromBasicRule.MultiAssertSubRule.SpecFile
             ?: return code
-        val proverAsserts = code
-            .parallelLtacStream()
-            .mapNotNull { it.maybeNarrow<TACCmd.Simple.AssertCmd>() }
-            .filter {
-                TACMeta.CVL_USER_DEFINED_ASSERT !in it.cmd.meta &&
-                    it.cmd.meta[TACMeta.ASSERT_ID] != ruleType.assertId
-            }
-            .toList()
-
-        if (proverAsserts.isEmpty()) {
-            return code
-        }
-        return code.patching { p ->
-            for ((ptr, cmd) in proverAsserts) {
-                p.update(ptr, TACCmd.Simple.AssumeCmd(cmd.o, "assumed prover assert: ${cmd.msg}", cmd.meta))
-            }
-
-            fixupAssertSnippetAnnotations(code, p, proverAsserts.map { it.cmd.o })
-        }
+        return keepCheckedAsserts(code, "assumed prover assert") { it.meta[TACMeta.ASSERT_ID] == ruleType.assertId }
     }
+
+    /**
+     * In the subrule of [proverAssertsRule], decides on the asserts of the split that were left in it, once the
+     * transformations of the subrule have added the Prover's asserts.  Every ecosystem runs this on the final program
+     * of a subrule, as the subrule of [proverAssertsRule] must not be reported with any of them still asserted.
+     */
+    fun decideAssertsOfTheSplit(code: CoreTACProgram, rule: IRule): CoreTACProgram =
+        if (rule.ruleType is SpecType.Single.GeneratedFromBasicRule.MultiAssertSubRule.AutoGenerated) {
+            assumeAssertsOfTheSplit(code)
+        } else {
+            code
+        }
 
     /**
      * Gets the assert filter from SolanaConfig.AssertFilter.
@@ -248,11 +273,11 @@ object TACMultiAssert {
                 range = newRuleType.cvlCmdLoc,
             )
 
-            val newBaseRuleTac = replaceAssertWithAssumeExcept(
+            val newBaseRuleTac = keepCheckedAsserts(
                 compiledRule.code,
-                assertId,
-                idToPtr
-            ).copy(name = newIdentifier.toString())
+                "replaced assert",
+                isDecided = { it.isOfTheSplit },
+            ) { it.meta[TACMeta.ASSERT_ID] == assertId }.copy(name = newIdentifier.toString())
             EncodedSubRule(newRule, newBaseRuleTac)
         }
 
@@ -260,7 +285,7 @@ object TACMultiAssert {
         val proverAsserts = if (assertFilter == null &&
             (mayAddProverAsserts(compiledRule.code) || hasProverAssertsOutsideTheSplit(compiledRule.code, idToPtr))
         ) {
-            listOf(proverAssertsRule(compiledRule, idToPtr))
+            listOf(proverAssertsRule(compiledRule))
         } else {
             listOf()
         }

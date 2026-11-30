@@ -1,0 +1,1 @@
+function setUp() public { token = new Token(); owner = address(0x1001); alice = address(0x2002); vault = new Vault(token, owner); token.mint(alice, 1e24); vm.prank(alice); token.approve(address(vault), type(uint256).max); bind(); }

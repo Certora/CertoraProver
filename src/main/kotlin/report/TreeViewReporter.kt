@@ -527,6 +527,10 @@ class TreeViewReporter(
             }
         }
 
+        fun hasNode(identifier: DisplayableIdentifier): Boolean = synchronized(this) {
+            identifier in identifierToNode
+        }
+
         fun getResultForNode(identifier: DisplayableIdentifier): TreeViewNodeResult {
             return synchronized(this) {
                 identifierToNode.getOrPut(identifier) {
@@ -1226,21 +1230,26 @@ ${getTopLevelNodes().joinToString("\n") { nodeToString(it, 0) }}
      *  -> someRule
      * where parentRule is the original rule that someRule was derived from.
      *
-     * Examples for the Solana Flow: The list [rules] contains all split rules when running in mode [Config.MultiAssertCheck],
-     * alternatively, the list contains vacuity checks when [Config.DoSanityChecksForRules] is set to [SanityValues.BASIC].
-     * All these rules are derived from the original rule.
+     * Example for the Solana Flow: The list [rules] contains all split rules when running in mode
+     * [Config.MultiAssertCheck]. All these rules are derived from the original rule.
+     *
+     * A parent that is already in the tree is kept as it is: rules of an earlier call may be running under it.
      */
     fun buildRuleTree(rules: Iterable<IRule>) {
         fun addRule(rule: IRule) {
             when (val parent = rule.ruleType.getOriginatingRule()) {
                 null -> addTopLevelRule(rule)
                 else -> {
-                    addRule(parent)
+                    if (!tree.hasNode(parent.ruleIdentifier)) {
+                        addRule(parent)
+                    }
                     registerSubruleOf(rule, parent)
                 }
             }
         }
-        rules.forEach(::addRule)
+        synchronized(this) {
+            rules.forEach(::addRule)
+        }
     }
 
     @TestOnly

@@ -24,6 +24,7 @@ import analysis.CommandWithRequiredDecls.Companion.withDecls
 import analysis.opt.*
 import config.ReportTypes
 import datastructures.stdcollections.*
+import tac.MetaMap
 import tac.Tag
 import tac.generation.*
 import utils.*
@@ -100,7 +101,10 @@ object SorobanHost : WasmHost {
             retVar: TACSymbol.Var?
         ): CommandWithRequiredDecls<TACCmd.Simple>? {
 
-            fun assertFalse(message: String) = assert(message) { false.asTACExpr }
+            fun assertFalse(message: String) = assert(
+                message,
+                MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.UNSUPPORTED_HOST_FUNCTION)
+            ) { false.asTACExpr }
 
             // Resolve the ID to a Soroban host function
             val (import, module, func) = when (val res = tryResolve(id)) {
@@ -155,6 +159,24 @@ object SorobanHost : WasmHost {
         }
     }
 
+    /**
+     * Encodes [unencodedResult] from the `env.json` return [type].
+     *
+     * A [SorobanType.AnyVal] (the `Val` return) is copied through, constrained only by [Val.assumeValid] with
+     * no tags. The implementation has to write a tagged Val itself; this function will not wrap a raw index.
+     * `vec_first_index_of` is that case: a hit is [Val.encodeSmallInt] with [Val.Tag.U32Val], and a miss is
+     * [Val.VOID].
+     *
+     * Bool, [SorobanType.U32Val], [SorobanType.I32Val], and the `U64Val` through `I256Val` types are encoded
+     * here, so those implementations return a raw Bool or number. Object returns are copied through with a tag
+     * assumption; `i64`, `u64`, and `Error` are copied through raw.
+     *
+     * A missing implementation havocs [unencodedResult] first, and this function then applies the declared
+     * encoding. An object return is then an arbitrary allocated handle of its tag. A havocked `U32Val` or
+     * `I32Val` payload is not range-limited, so the result may not be a valid 64-bit Val. A
+     * [SorobanType.AnyVal] return is a value below `2^64` that is allocated in the object map, with an
+     * unconstrained tag byte.
+     */
     private fun encodeResult(
         encodedResult: TACSymbol.Var,
         unencodedResult: TACSymbol?,

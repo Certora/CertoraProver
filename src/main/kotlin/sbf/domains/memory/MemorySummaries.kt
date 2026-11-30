@@ -133,37 +133,38 @@ interface SummaryVisitor {
 /**
  * [args] are the summarized values of the call arguments **after** the call returns.
  * If [isAbort] is true then [args] will be ignored.
+ * If [overridesInlining] is true then the summarized function is never inlined, so the summary always applies.
  */
-data class MemorySummary(val args: MemSummaryArguments, val isAbort: Boolean = false)
+data class MemorySummary(val args: MemSummaryArguments, val isAbort: Boolean = false, val overridesInlining: Boolean = false)
 
 /** This class contains the user-provided memory summaries **/
-data class MemorySummaries(private val summaries: List<Pair<Regex, MemorySummary>> = arrayListOf()) {
-
-    // hit/miss caches to avoid iterate over summaries over and over
-    private val summaryCache: MutableMap<String, MemorySummary> = mutableMapOf()
-    private val noSummaryCache: MutableSet<String> = mutableSetOf()
+class MemorySummaries private constructor(
+    private val summaries: List<Pair<Regex, MemorySummary>>,
+    /** The summaries of [addSummary], for functions that no regex of [summaries] matches */
+    private val addedSummaries: MutableMap<String, MemorySummary>,
+    /** The summary, or its absence, of each function given to [resolving] */
+    private val resolved: Map<String, MemorySummary?>,
+) {
+    constructor(summaries: List<Pair<Regex, MemorySummary>> = arrayListOf()) : this(summaries, mutableMapOf(), mapOf())
 
     /** Return the memory summary for fname **/
-    fun getSummary(fname: String): MemorySummary? {
-        if (noSummaryCache.contains(fname)) {
-            return null
-        }
-        val cachedSummary = summaryCache[fname]
-        return if (cachedSummary != null) {
-            cachedSummary
+    fun getSummary(fname: String): MemorySummary? =
+        if (fname in resolved) {
+            resolved[fname]
         } else {
-            val summary = summaries.firstOrNull { (regex, _)  ->
-                regex.containsMatchIn(fname)
-            }?.let {
-                summaryCache[fname] = it.second
-                it.second
-            }
-            if (summary == null) {
-                noSummaryCache.add(fname)
-            }
-            summary
+            lookUp(fname)
         }
-    }
+
+    private fun lookUp(fname: String): MemorySummary? =
+        addedSummaries[fname] ?: summaries.firstOrNull { (regex, _) -> regex.containsMatchIn(fname) }?.second
+
+    /**
+     * These summaries, with the lookup of each of [fnames] done once, here, rather than on each [getSummary].
+     * Call it once all summaries are added: [addSummary] on either instance afterwards does not change the summary of
+     * any of [fnames].
+     */
+    fun resolving(fnames: Set<String>): MemorySummaries =
+        MemorySummaries(summaries, addedSummaries.toMutableMap(), fnames.associateWith(::lookUp))
 
     /** Convenient visitor to iterate over a call summary **/
     fun visitSummary(locInst: LocatedSbfInstruction, vis: SummaryVisitor) {
@@ -193,11 +194,13 @@ data class MemorySummaries(private val summaries: List<Pair<Regex, MemorySummary
                             "This warning is usually benign."
             }
         } else {
-            summaryCache[fname] = summary
+            addedSummaries[fname] = summary
         }
     }
 
     fun isKnownAbortFn(fname: String) = getSummary(fname)?.isAbort == true
+
+    fun overridesInlining(fname: String) = getSummary(fname)?.overridesInlining == true
 
     companion object {
         /**
@@ -208,9 +211,10 @@ data class MemorySummaries(private val summaries: List<Pair<Regex, MemorySummary
          */
         val grammar =
             """
-    <ARGUMENT_TYPE>+ <FUNCTION_NAME>
+    <ANNOTATION>+ <FUNCTION_NAME>
 
     where
+      <ANNOTATION> ::= <ARGUMENT-TYPE> | "#[force]"
       <FUNCTION_NAME> is a regex
       <TYPE> = num | ptr_stack | ptr_input |  ptr_global | ptr_heap | ptr_external
       <ARGUMENT-TYPE> ::= "#[type(" [r0| (*i<W>)(r<R>+<O>)] ":" <TYPE> "(" <S> ")" ")"
@@ -228,6 +232,8 @@ data class MemorySummaries(private val summaries: List<Pair<Regex, MemorySummary
          *  The semantics is as follows:
          *    `#[type(r0: TYPE)]` if the execution of the call succeeds then the type of `r0` is `TYPE`
          *    `#[type((*i<W>)(r<N>+<O>): TYPE)]` if the execution of the call succeeds then the type of `(*i<W>)(r<N>+<O>)` is `TYPE`
+         *    `#[force]` the function is never inlined, so the summary always applies. This overrides the inlining file,
+         *               including `#[inline]`.
          */
         fun readSpecFile(filename: String): MemorySummaries {
             val filenameFromSourcesDir = ArtifactFileUtils.wrapPathWith(filename, Config.getSourcesSubdirInInternal())
@@ -238,7 +244,10 @@ data class MemorySummaries(private val summaries: List<Pair<Regex, MemorySummary
         @Suppress("ForbiddenMethodCall")
         private val argumentTypeRegex = """\#\[\s*type\s*\(\s*(\(\*i\d+\))?(\(r(\d+)\+(\d+)\)|r(\d+))\s*:\s*(num|ptr_stack|ptr_input|ptr_global|ptr_heap|ptr_external)\s*(\(\s*\d+\s*\))?\s*\)\s*\]""".trimIndent().toRegex()
 
-        fun isSummaryAnnotation(input: String) = argumentTypeRegex.matches(input)
+        @Suppress("ForbiddenMethodCall")
+        private val forceRegex = """\s*\#\[\s*force\s*\]\s*""".toRegex()
+
+        fun isSummaryAnnotation(input: String) = argumentTypeRegex.matches(input) || forceRegex.matches(input)
 
         @TestOnly
         @Suppress("ForbiddenMethodCall")
@@ -266,10 +275,15 @@ data class MemorySummaries(private val summaries: List<Pair<Regex, MemorySummary
 
 
             val summaries = mutableListOf<Pair<Regex, MemorySummary>>()
-            // it needs to be mutable because it will be reset inside the loop
+            // these two are reset inside the loop once the function name is read
             var argumentTypes = mutableListOf<MemSummaryArgument>()
+            var overridesInlining = false
             for (line in lines) {
                 if (line == "" || line.startsWith(";")) { // ; for comments
+                    continue
+                }
+                if (forceRegex.matches(line)) {
+                    overridesInlining = true
                     continue
                 }
                 var matched = false
@@ -329,14 +343,18 @@ data class MemorySummaries(private val summaries: List<Pair<Regex, MemorySummary
                     if (line.startsWith("#")) {
                         throw CannotParseSummaryFile(line, filename, grammar)
                     }
+                    if (argumentTypes.isEmpty() && overridesInlining) {
+                        throw CannotParseSummaryFile(line, filename, grammar, "Cannot parse a `#[force]` summary without types")
+                    }
 
                     val regex = line.toRegex()
                     if (summaries.any {(x,_) -> x == regex}) {
                         throw CannotParseSummaryFile(line, filename, grammar,"Found duplicated regex $regex in $filename")
                     }
-                    summaries.add(Pair(regex, MemorySummary(argumentTypes)))
-                    // reset argumentTypes for the next function
+                    summaries.add(Pair(regex, MemorySummary(argumentTypes, overridesInlining = overridesInlining)))
+                    // reset for the next function
                     argumentTypes = mutableListOf()
+                    overridesInlining = false
                 }
             }
             return MemorySummaries(summaries)

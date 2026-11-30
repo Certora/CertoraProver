@@ -27,10 +27,17 @@ import sbf.analysis.WholeProgramMemoryAnalysis
 import sbf.analysis.runGlobalInferenceAnalysis
 import sbf.callgraph.CVTFunction
 import sbf.callgraph.MutableSbfCallGraph
+import org.junit.jupiter.api.Assertions
+import sbf.cfg.BinOp
+import sbf.cfg.CondOp
 import sbf.cfg.SbfCFG
 import sbf.cfg.resolveGetSysvarCalls
+import sbf.tac.DEBUG_INLINED_FUNC_START
+import sbf.tac.DEBUG_UNREACHABLE_CODE
 import sbf.tac.sbfCFGsToTAC
+import sbf.testing.SbfTestDSL
 import kotlinx.coroutines.runBlocking
+import vc.data.TACCmd
 import report.DummyLiveStatsReporter
 import sbf.callgraph.CompilerRtFunction
 import sbf.callgraph.SolanaFunction
@@ -141,4 +148,50 @@ fun verify(program: CoreTACProgram, report: Boolean = false): Boolean {
         joinedRes.reportOutput(reportRule)
     }
     return joinedRes.finalResult.isSuccess()
+}
+
+/**
+ * Block 3 is CFG-reachable, but `assume(r2 == 1)` after `r2 = 0` makes its points-to pre-state bottom.
+ * The splitter records nothing for the syscall, and encoding must mark that call unreachable.
+ *
+ * [stackOffset] is the byte distance of the sysvar buffer below `r10`.
+ */
+fun encodePointsToBottomSyscall(syscall: String, stackOffset: Int): CoreTACProgram {
+    val cfg = SbfTestDSL.makeCFG("entrypoint") {
+        bb(0) {
+            r2 = 0
+            br(CondOp.EQ(r2, 1), 1, 2)
+        }
+        bb(1) {
+            assume(CondOp.EQ(r2, 1))
+            goto(3)
+        }
+        bb(2) {
+            assert(CondOp.EQ(r2, 0))
+            exit()
+        }
+        bb(3) {
+            r1 = r10
+            BinOp.SUB(r1, stackOffset)
+            syscall()
+            exit()
+        }
+    }
+    println("$cfg")
+    val tacProg = toTAC(cfg)
+    println(dumpTAC(tacProg))
+    return tacProg
+}
+
+/** [syscall] is unreachable TAC: the debug annotation names it, and the inlined summary is absent. */
+fun assertSyscallEncodedAsUnreachable(tacProg: CoreTACProgram, syscall: String) {
+    val cmds = tacProg.code.values.flatten()
+    val unreachableCalls = cmds.mapNotNull { it.maybeAnnotation(DEBUG_UNREACHABLE_CODE) }
+    Assertions.assertTrue(
+        unreachableCalls.any { syscall in it },
+        "expected $syscall to be unreachable TAC, annotations were $unreachableCalls"
+    )
+    Assertions.assertTrue(cmds.mapNotNull { it.maybeAnnotation(DEBUG_INLINED_FUNC_START) }.none { syscall in it })
+    Assertions.assertTrue(cmds.any { it is TACCmd.Simple.AssumeCmd && it.msg == "unreachable" })
+    Assertions.assertEquals(true, verify(tacProg))
 }

@@ -23,6 +23,7 @@ import datastructures.stdcollections.*
 import diagnostics.*
 import parallel.coroutines.parallelMapOrdered
 import kotlin.io.path.*
+import kotlinx.coroutines.flow.*
 import rules.*
 import rules.sanity.TACSanityChecks
 import spec.cvlast.typechecker.*
@@ -40,7 +41,9 @@ abstract class MoveVerificationFlow : VerificationFlow<EcosystemAgnosticRule>() 
     override val webReportMainContractName: String = "MoveMainProgram"
     abstract val moveScene: MoveScene
 
-    override suspend fun buildRules(): Collection<MoveEncodeResult> {
+    override fun buildRules(): Flow<MoveEncodeResult> = flow { emitAll(encodeRules().asFlow()) }
+
+    private suspend fun encodeRules(): List<MoveEncodeResult> {
         /*
             The Move prover currently does not support precise bitwise operation mode, due to all of the [Tag.Int] math
             done in [MemoryLayout].  If we need this in the future, we will also need to update [MemoryLayout] to

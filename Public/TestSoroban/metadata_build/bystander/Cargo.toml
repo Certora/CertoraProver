@@ -1,0 +1,10 @@
+# A workspace member nothing depends on. Cargo still loads this manifest when building the contract and
+# checks that the entry files of its targets exist: src/lib.rs, src/main.rs and build.rs. Those three
+# must be in the upload for a rebuild to get past workspace loading; src/extra.rs must not be, since
+# cargo never reads it.
+[package]
+name = "bystander"
+version = "0.0.0"
+edition = "2021"
+publish = false
+build = "build.rs"

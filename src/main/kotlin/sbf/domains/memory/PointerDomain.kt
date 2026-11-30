@@ -499,6 +499,14 @@ sealed class PTASymCell<Flags: IPTANodeFlags<Flags>>(
 }
 
 /**
+ * Bytes `[sourceByte, sourceByte + size)` of the value held by [source] are bytes
+ * `[loadedByte, loadedByte + size)` of a value loaded from the stack (little-endian).
+ **/
+data class ReconstructedBytes<out T>(val source: T, val sourceByte: Long, val loadedByte: Long, val size: Long) {
+    fun <R> withSource(f: (T) -> R) = ReconstructedBytes(f(source), sourceByte, loadedByte, size)
+}
+
+/**
  * A [PTAField] represents the sequence of bytes [offset,...,offset+size-1]
  **/
 data class PTAField(val offset: PTAOffset, val size: Short): Comparable<PTAField>  {
@@ -3563,11 +3571,6 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
         loadFromSymCell(locInst, derefSc, scalars)
     }
 
-    enum class CellLayout {
-        SPLIT,
-        MERGE
-    }
-
     /**
      * A reconstructed cell is created either by merging multiple existing cells or
      * by splitting a single cell into parts.
@@ -3576,17 +3579,48 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
      *
      * **Important**: The TAC encoding must be aware of reconstructed cells to ensure soundness.
      *
-     * @param [fields] is the **sorted** list of **stack** fields.
+     * @param [slice] the **stack** bytes being read.
+     * @param [fields] is the **sorted** list of **stack** fields that cover [slice].
      *  - If [fields] has a single element, the cell is created by splitting.
      *  - If [fields] has multiple elements, the cell is created by merging.
      * @param [cells] is the list of cells corresponding to each field in [fields]
      */
     inner class ReconstructedIntegerCell(
+            private val slice: FiniteInterval,
             val fields: List<PTAField>,
             val cells: List<PTASymCell<Flags>>) {
 
         init {
             check(fields.size == cells.size) {"Fields and cells must match in size"}
+        }
+
+        /**
+         * Where each byte of [slice] was last written, one entry per field in [fields], or null if another stack field
+         * overlaps one of [fields]. Overlapping fields come from paths that wrote the stack with different layouts,
+         * and TAC stack variables are keyed by offset only, so on some path the variable of a field in [fields] may hold
+         * a value stored through the other field, whose bytes beyond the other field's size were never written there.
+         */
+        fun bytes(): List<ReconstructedBytes<PTAField>>? {
+            val stackFields = getStack().getSuccs().keys
+            fun overlapsAnotherField(field: PTAField) =
+                stackFields.any { other -> other != field && other.toInterval().overlap(field.toInterval()) }
+            return if (fields.any(::overlapsAnotherField)) {
+                null
+            } else {
+                fields.map(::bytesOf)
+            }
+        }
+
+        private fun bytesOf(field: PTAField): ReconstructedBytes<PTAField> {
+            val fieldRange = field.toInterval()
+            val l = maxOf(fieldRange.l, slice.l)
+            val u = minOf(fieldRange.u, slice.u)
+            return ReconstructedBytes(
+                source = field,
+                sourceByte = l - fieldRange.l,
+                loadedByte = l - slice.l,
+                size = u - l + 1
+            )
         }
 
         // For now, we only use flow-sensitive (only stack) information to extract exact integer values.
@@ -3598,8 +3632,6 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
             val scalarType = scalarVal.type()
             return (scalarType as? SbfType.NumType)?.value?.toLongOrNull()
         }
-
-        fun cellLayout() = if (fields.size == 1) { CellLayout.SPLIT } else { CellLayout.MERGE }
 
         /**
          * Return the reconstructed integer cell.
@@ -3698,6 +3730,7 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
                     // We could actually return `succC` but we allocate a new symbolic integer cell to
                     // avoid creating unnecessary aliasing.
                     val res = ReconstructedIntegerCell(
+                        slice,
                         listOf(field),
                         listOf(integerAlloc.alloc(locInst))
                     )
@@ -3710,7 +3743,7 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
 
         /// A bunch of fields together fully covered the requested slice
         return if (cover.getSingleton() == slice) {
-            val res = ReconstructedIntegerCell(mergedFields, mergedSuccs.map { it.createSymCell()})
+            val res = ReconstructedIntegerCell(slice, mergedFields, mergedSuccs.map { it.createSymCell()})
             dbgCellReconstruct {"Reconstructed a cell by merging"}
             res
         } else {
@@ -4106,6 +4139,93 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
     }
 
     /**
+     * Unify [c1] and [c2], two contents that a memcpy at [locInst] may leave in the same stack bytes, and return
+     * [c1]. Fails with [StackCannotBeScalarizedAfterMemcpyError] if that would merge the stack with another node.
+     */
+    private fun unifyMemcpyContents(c1: PTACell<Flags>, c2: PTACell<Flags>, locInst: LocatedSbfInstruction): PTACell<Flags> {
+        @Suppress("SwallowedException")
+        try {
+            c1.unify(c2)
+        } catch (_: PointerDomainError) {
+            throw StackCannotBeScalarizedAfterMemcpyError(
+                DevErrorInfo(
+                    locInst,
+                    PtrExprErrReg(Value.Reg(SbfRegister.R2)),
+                    msg = "Pointer domain: cannot scalarize stack after memcpy at ${locInst.inst}"
+                )
+            )
+        }
+        return c1
+    }
+
+    /**
+     * Insert `[start, end]` -> [c] into [unmaterializedStack]. Where those bytes are already unmaterialized, the
+     * existing cell is unified with [c], since after a weak write the bytes may hold either.
+     */
+    private fun insertUnmaterializedStackWeak(start: Long, end: Long, c: PTACell<Flags>, locInst: LocatedSbfInstruction) {
+        unmaterializedStack = unmaterializedStack.insert(start, end, c) { oldC, newC ->
+            unifyMemcpyContents(oldC, newC, locInst)
+        }
+    }
+
+    /** The cells of the unmaterialized stack regions overlapping `[start, end]`, unified into one, if any. */
+    private fun unifiedUnmaterializedStack(start: Long, end: Long, locInst: LocatedSbfInstruction): PTACell<Flags>? {
+        val cells = mutableListOf<PTACell<Flags>>()
+        unmaterializedStack.forEachOverlapping(start, end) { _, c -> cells.add(c) }
+        return cells.reduceOrNull { acc, c -> unifyMemcpyContents(acc, c, locInst) }
+    }
+
+    /**
+     * Copy the unmaterialized stack regions in `[srcOffset, srcOffset + len)` to the same bytes at [dstOffset],
+     * keeping what is already unmaterialized there (see [insertUnmaterializedStackWeak]).
+     */
+    private fun copyUnmaterializedStack(srcOffset: Long, dstOffset: Long, len: Long, locInst: LocatedSbfInstruction) {
+        val srcRange = FiniteInterval.mkInterval(srcOffset, len)
+        val dstRange = FiniteInterval.mkInterval(dstOffset, len)
+        val shift = dstOffset - srcOffset
+        unmaterializedStack.forEachOverlapping(srcRange.l, srcRange.u) { i, c ->
+            val start = (i.l + shift).coerceAtLeast(dstRange.l)
+            val end = (i.u + shift).coerceAtMost(dstRange.u)
+            insertUnmaterializedStackWeak(start, end, c, locInst)
+        }
+    }
+
+    /**
+     * Make inaccessible each stack field at [adjustedOffset] from an inaccessible field overlapping [srcRange],
+     * removing its link, if any (see [untrackedStackFields]).
+     */
+    private fun copyInaccessibleStackFields(srcRange: FiniteInterval, adjustedOffset: PTAOffset) {
+        val stack = getStack()
+        // REVISIT: we should avoid scan all elements in untrackedStackFields
+        for (f in untrackedStackFields) {
+            if (!f.toInterval().overlap(srcRange)) { continue }
+            val dstField = f.copy(offset = f.offset + adjustedOffset)
+            stack.getSucc(dstField)?.let { stack.removeLinks(listOf(PTALink(dstField, it))) }
+            makeInaccessibleStack(dstField)
+        }
+    }
+
+    /**
+     * Remove the bytes of every stack link in `[c.offset, c.offset + len)` from [unmaterializedStack], so that no
+     * link overlaps an unmaterialized region (see [checkStackInvariants]). After a weak write those bytes may hold
+     * either the link's or the unmaterialized content, so each overlapping unmaterialized cell is first unified
+     * with the link's cell.
+     */
+    private fun absorbUnmaterializedStackIntoLinks(c: PTACell<Flags>, len: Long, locInst: LocatedSbfInstruction) {
+        val stack = getStack()
+        for (field in getAllLinks(c, len).map { it.field }) {
+            val (start, end) = field.toInterval()
+            val unmatCells = mutableListOf<PTACell<Flags>>()
+            unmaterializedStack.forEachOverlapping(start, end) { _, unmatC -> unmatCells.add(unmatC) }
+            for (unmatC in unmatCells) {
+                val linkC = checkNotNull(stack.getSucc(field)) { "stack link at $field disappeared during unification" }
+                unifyMemcpyContents(linkC, unmatC, locInst)
+            }
+            unmaterializedStack = unmaterializedStack.remove(start, end, IntervalMap.RemoveMode.SPLIT)
+        }
+    }
+
+    /**
      * Copy links [srcLinks] to [dstC].node.
      * The caller ensures that [srcLinks] are actually links from [srcC].node
      * [adjustedOffset] allows translating offsets from the source to the destination.
@@ -4349,28 +4469,13 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
                         // Transfer the unmaterialized cell from source to destination.
                         // We know that this cell (`srcC`) cannot contain a pointer. We still transfer it because the
                         // pointer analysis still requires even integers must have a graph node.
-                        unmaterializedStack.overlap(srcStart, srcEnd)?.let { unmatC ->
+                        unifiedUnmaterializedStack(srcStart, srcEnd, locInst)?.let { unmatC ->
                             unmaterializedStack = unmaterializedStack.insert(dstStart, dstEnd, unmatC)
                         }
                     }
                     MemcpyKind.SameWidth -> {
-                        // Transfer inaccessible fields from source to destination
-                        val untrackedFields = untrackedStackFields
-                        // REVISIT: we should avoid scan all elements in untrackedFields
-                        for (f in untrackedFields) {
-                            if (!f.toInterval().overlap(srcRange)) { continue }
-                            val dstField = f.copy(offset = f.offset + adjustedOffset)
-                            makeInaccessibleStack(dstField)
-                        }
-
-                        // Transfer unmaterialized regions from source to destination
-                        // forEachInRange navigates in O(log n) to the first interval starting at srcRange.l,
-                        // then walks forward. Thus, O(log n + k) instead of O(n) for the full scan.
-                        unmaterializedStack.forEachInRange(srcRange.l, srcRange.u) { i, c ->
-                            val dstUnmatStart = (i.l + adjustedOffset.v).coerceAtLeast(dstRange.l)
-                            val dstUnmatEnd   = (i.u + adjustedOffset.v).coerceAtMost(dstRange.u)
-                            unmaterializedStack = unmaterializedStack.insert(dstUnmatStart, dstUnmatEnd, c)
-                        }
+                        copyInaccessibleStackFields(srcRange, adjustedOffset)
+                        copyUnmaterializedStack(srcOffset.v, dstOffset.v, len, locInst)
                     }
                 }
             } else {
@@ -4437,19 +4542,16 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
             }
 
             val range = FiniteInterval.mkInterval(dstOffset.v, dstLen)
-            unmaterializedStack = unmaterializedStack.insert(range.l, range.u, unmatC)
+            if (isWeak) {
+                insertUnmaterializedStackWeak(range.l, range.u, unmatC, locInst)
+            } else {
+                unmaterializedStack = unmaterializedStack.insert(range.l, range.u, unmatC)
+            }
 
             if (isWeak) {
-                // The destination might have links since we are doing a memcpy with weak update semantics.
-                // Conceptually, we join the new unmaterialized memory with the existing fields at the destination
-                // We must also ensure that [checkStackInvariants] is not broken.
-                // The downside is that after this memcpy we fix the stack layout of the destination based on an
-                // old store that happens before this commit because of the weak semantics.
-                val dstLinks = getAllLinks(dstC, dstLen)
-                dstLinks.forEach { link ->
-                    val (dstStart, dstEnd) = link.field.toInterval()
-                    unmaterializedStack = unmaterializedStack.remove(dstStart, dstEnd, IntervalMap.RemoveMode.SPLIT)
-                }
+                // The weak write keeps the destination's existing links, which fixes the stack layout of those
+                // bytes to the one an earlier store chose.
+                absorbUnmaterializedStackIntoLinks(dstC, dstLen, locInst)
             }
         }
 
@@ -4534,7 +4636,8 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
                     val dstSuccC = dstLink.cell
                     unifications.add(Pair(srcSuccC.getNode().createSymCell(srcSuccC.getOffset()),
                                           dstSuccC.getNode().createSymCell(dstSuccC.getOffset())))
-                } else {
+                } else if (dstNode != getStack() || isAccessibleStack(dstField)) {
+                    // An inaccessible stack field may already hold anything, so it gets no link.
                     // I pass srcField instead of dstField (already adjusted offset) because
                     // copyLinks will do the adjustment.
                     additions.add(PTALink(srcField, srcSuccC))
@@ -4548,50 +4651,31 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
             unifications.forEach { (leftSc, rightSc) ->
                 val leftC = concretizeCell(leftSc, "memcpy", null)
                 val rightC = concretizeCell(rightSc, "memcpy", null)
-
-                @Suppress("SwallowedException")
-                try {
-                    leftC.unify(rightC)
-                } catch (_: PointerDomainError) {
-                    throw StackCannotBeScalarizedAfterMemcpyError(
-                        DevErrorInfo(
-                            locInst,
-                            PtrExprErrReg(Value.Reg(SbfRegister.R2)),
-                            msg = "Pointer domain: cannot scalarize stack after memcpy at $inst"
-                        )
-                    )
-                }
+                unifyMemcpyContents(leftC, rightC, locInst)
             }
 
-            // Bytes in the dst range that did not receive a transferred link become
-            // `unmaterializedStack` so a later read materializes a successor on demand.
-            //
-            // Differences with `memcpyExactToStack`:
-            //  - dst may already hold materialized links (weak semantics preserves fully contained ones).
-            //  - dst may already hold unmaterializedStack entries.
-            //
-            // Two steps to preserve the stack invariants (`checkStackInvariants`):
-            //  (a) Insert with a merger so any pre-existing unmat overlapping a gap is unified
-            //      into the new entry rather than overwritten.
-            //  (b) Punch every surviving stack link in the dst range out of unmaterializedStack
-            //      so a materialized field and an unmat region never overlap.
-            if (dstNode == getStack() && srcNode != getStack()) {
-                val dstRange = FiniteInterval.mkInterval(dstOffset.v, len)
-                var uncovered = SetOfFiniteIntervals.new().add(dstRange)
-                for (covered in copiedDstRanges.intervals) {
-                    uncovered = uncovered.remove(covered)
-                }
-                for (gap in uncovered.intervals) {
-                    val unmatC = externAlloc.alloc(locInst).concretize()
-                    unmaterializedStack = unmaterializedStack.insert(gap.l, gap.u, unmatC) { oldC, newC ->
-                        oldC.unify(newC)
-                        oldC
+            // Unlike `memcpyExactToStack`, dst may already hold materialized links (weak semantics
+            // preserves fully contained ones) and unmaterializedStack entries.
+            if (dstNode == getStack()) {
+                if (srcNode == getStack()) {
+                    if (!SolanaConfig.optimisticOverlaps()) {
+                        // With optimistic overlaps, `prepareStackForWeakWrite` made the destination accessible.
+                        copyInaccessibleStackFields(FiniteInterval.mkInterval(srcOffset.v, len), adjustedOffset)
+                    }
+                    copyUnmaterializedStack(srcOffset.v, dstOffset.v, len, locInst)
+                } else {
+                    // Bytes that did not receive a transferred link become unmaterialized, so a later read
+                    // materializes a successor on demand.
+                    val dstRange = FiniteInterval.mkInterval(dstOffset.v, len)
+                    var uncovered = SetOfFiniteIntervals.new().add(dstRange)
+                    for (covered in copiedDstRanges.intervals) {
+                        uncovered = uncovered.remove(covered)
+                    }
+                    for (gap in uncovered.intervals) {
+                        insertUnmaterializedStackWeak(gap.l, gap.u, externAlloc.alloc(locInst).concretize(), locInst)
                     }
                 }
-                for (link in getAllLinks(dstC, len)) {
-                    val (start, end) = link.field.toInterval()
-                    unmaterializedStack = unmaterializedStack.remove(start, end, IntervalMap.RemoveMode.SPLIT)
-                }
+                absorbUnmaterializedStackIntoLinks(dstC, len, locInst)
             }
         }
 
@@ -5057,6 +5141,35 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
         }
     }
 
+    /**
+     * `sol_alloc_free_` allocates when `free_addr` (r2) is 0 and frees otherwise. A free is a no-op on the heap,
+     * as for [doDealloc] without [SolanaConfig.optimisticDealloc].
+     *
+     * When the scalars cannot tell, r2 is a free if its scalar type records no number and its cell points to memory.
+     * Like a dereference, this trusts an optimistic join that kept a pointer over a 0 on another path.
+     */
+    private fun<ScalarDomain: ScalarValueProvider<TNum, TOffset>> doSolAllocFree(
+        locInst: LocatedSbfInstruction,
+        scalars: ScalarDomain
+    ) {
+        val r0 = Value.Reg(SbfRegister.R0)
+        val freeAddr = Value.Reg(SbfRegister.R2)
+        fun pointsToMemory(flags: Flags) =
+            !flags.isMayInteger() && (flags.isMayHeap || flags.isMayStack || flags.isMayGlobal || flags.isMayExternal)
+
+        val scalarType = scalars.getAsScalarValue(freeAddr).type()
+        val op = solAllocFreeOp(scalarType)
+            ?: SolAllocFreeOp.FREE.takeIf {
+                (scalarType.isTop() || scalarType is SbfType.NonStack) &&
+                    getRegCell(freeAddr)?.getNode()?.flags?.let(::pointsToMemory) == true
+            }
+            ?: throw UndecidedSolAllocFreeError(DevErrorInfo(locInst, PtrExprErrReg(freeAddr), "free_addr of $locInst"))
+        when (op) {
+            SolAllocFreeOp.ALLOC -> setRegCell(r0, heapAlloc.highLevelAlloc(locInst))
+            SolAllocFreeOp.FREE -> forget(r0)
+        }
+    }
+
     fun<ScalarDomain: ScalarValueProvider<TNum, TOffset>> doCall(
         locInst: LocatedSbfInstruction,
         scalars: ScalarDomain
@@ -5085,7 +5198,7 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
                 SolanaFunction.SOL_MEMMOVE ->
                     throw PointerDomainError("TODO(4): support memmove")
                 SolanaFunction.SOL_ALLOC_FREE ->
-                    throw PointerDomainError("TODO(5): support sol_alloc_free")
+                    doSolAllocFree(locInst, scalars)
                 SolanaFunction.SOL_GET_CLOCK_SYSVAR,
                 SolanaFunction.SOL_GET_RENT_SYSVAR,
                 SolanaFunction.CVT_SOL_GET_CLOCK_SYSVAR,

@@ -49,8 +49,31 @@ interface FilteringFunctions {
         private val protectedVars =
             code.symbolTable.uninterpretedFunctions().mapNotNullToSet { it.asVarOrNull() }
 
+        /**
+         * The variables the call trace looks up by symbol to find a compiled CVL expression's tree: an assert's
+         * condition, the condition of an `if`, an assert snippet's out symbol and a CVL function's return. A read of
+         * such a variable replaced by its copy's source mislabels the expression (`bool d = c; assert d;` shows `c`)
+         * or drops it (`if (flag)` loses its `flag` line). Assume conditions are left out: assumes are rewritten
+         * without their metas later anyway.
+         */
+        private val callTraceLookups = buildSet {
+            for (cmd in code.code.values.flatten()) {
+                when (cmd) {
+                    is TACCmd.Simple.AssertCmd -> (cmd.o as? TACSymbol.Var)?.let(::add)
+                    is TACCmd.Simple.AnnotationCmd ->
+                        when (val snippet = cmd.maybeAnnotation(TACMeta.SNIPPET)) {
+                            is SnippetCmd.CVLSnippetCmd.IfStart -> add(snippet.condVar)
+                            is SnippetCmd.CVLSnippetCmd.CVLRet.PrimitiveRet -> add(snippet.sym)
+                            is WithParseTree -> add(snippet.cvlExpOutSym)
+                            else -> Unit
+                        }
+                    else -> Unit
+                }
+            }
+        }
+
         override fun isInlineable(v: TACSymbol.Var) =
-            v !in protectedVars && protectedMetas.none { it in v.meta }
+            v !in protectedVars && v !in callTraceLookups && protectedMetas.none { it in v.meta }
 
         override fun isErasable(cmd: TACCmd.Simple.AssigningCmd) =
             isInlineable(cmd.lhs) && protectedCmdMeta.none { it in cmd.meta }

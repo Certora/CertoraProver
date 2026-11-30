@@ -18,6 +18,8 @@
 @file:kotlinx.serialization.UseContextualSerialization(MetaMap::class)
 package vc.data
 
+import analysis.storage.StorageAnalysis
+import analysis.storage.StorageAnalysisResult
 import com.certora.collect.*
 import cli.Ecosystem
 import config.Config
@@ -1379,6 +1381,15 @@ sealed class TACCmd : Serializable, ITACCmd {
         sealed interface StorageAccessCmd {
             val loc: TACSymbol
             val base: TACSymbol.Var
+
+            /**
+             * The access paths of [loc], or null if [base] is not a (transient-)storage map, e.g., extcodesize or
+             * balances.
+             */
+            val locAccessPaths: StorageAnalysisResult.AccessPaths?
+                get() = StorageAnalysis.Base.entries
+                    .firstOrNull { it.storageKey in base.meta }
+                    ?.let { loc.toAccessPath(it) }
         }
 
         @KSerializable

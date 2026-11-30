@@ -26,16 +26,20 @@ import config.Config
 import config.Config.MaxStringSizeForComparison
 import config.realOpt
 import datastructures.stdcollections.*
+import evm.EVM_MOD_GROUP256
+import evm.EVM_WORD_SIZE
+import evm.MASK_SIZE
+import evm.SighashInt
 import instrumentation.transformers.FoundryCheatcodes
-import evm.*
 import log.*
 import report.CVTAlertReporter
 import report.CVTAlertSeverity
 import report.CVTAlertType
 import spec.ProgramGenMixin.Companion.andThen
 import spec.ProgramGenMixin.Companion.emptyProgram
-import spec.converters.*
+import spec.converters.EVMMoveSemantics
 import spec.converters.repr.*
+import spec.converters.toCRD
 import spec.cvlast.*
 import spec.cvlast.StorageComparisonChecker.isStorageOperand
 import spec.cvlast.transformations.GhostTypeRewriter
@@ -69,6 +73,8 @@ import vc.data.compilation.storage.InternalCVLCompilationAPI
 import vc.data.tacexprutil.CastToUnsignedInt
 import vc.data.tacexprutil.DefaultTACExprTransformer
 import vc.data.tacexprutil.TACUnboundedHashingUtils
+import vc.data.tacexprutil.asSymOrNull
+import vc.data.tacexprutil.asVarOrNull
 import vc.data.tacexprutil.getTACCastExpressionHelpers
 import vc.gen.TACSimpleSimple
 import java.io.Serializable
@@ -902,13 +908,27 @@ class CVLExpressionCompiler(
                 override fun <@Treapable T : Serializable> transformAnnotationExp(o: TACExpr, k: MetaKey<T>, v: T) =
                     TACExpr.AnnotationExp(transform(o), k, mapMetaPair(k, v))
 
-                // note that if a symbol in an annotation is not mapped to a symbol then it's not mapped.
-                // There is no simple solution here for this problem, and one should be aware of it.
-                fun <@Treapable T : Serializable> mapMetaPair(k: MetaKey<T>, v: T) : T =
-                    applyTransEntityMappers(v, k,
-                        mapSymbol = { (transform(it.asSym()) as? TACExpr.Sym)?.s ?: it },
-                        mapVar = { (transformVar(it.asSym()) as? TACExpr.Sym.Var)?.s ?: it }
+                // note that if a symbol/var in an annotation is not mapped to a symbol/var then it's just not mapped.
+                // There is no simple solution for this problem, but we do mark a variable that was not mapped as
+                // obsolete.
+                fun <@Treapable T : Serializable> mapMetaPair(k: MetaKey<T>, v: T) : T {
+                    fun TACSymbol.Var.obsoleteMeta() =
+                        letIf(this in assignmentsToFold) {
+                            withMeta(OBSOLETE_VAR)
+                        }
+
+                    fun TACSymbol.obsoleteMeta() =
+                        when(this) {
+                            is TACSymbol.Const -> this
+                            is TACSymbol.Var -> obsoleteMeta()
+                        }
+
+                    return applyTransEntityMappers(
+                        v, k,
+                        mapSymbol = { transform(it.asSym()).asSymOrNull ?: it.obsoleteMeta() },
+                        mapVar = { transformVar(it.asSym()).asVarOrNull ?: it.obsoleteMeta() }
                     ).uncheckedAs()
+                }
             }
             val folded = assignmentFolder.transform(wrapped)
 
@@ -3100,5 +3120,13 @@ class CVLExpressionCompiler(
                 (exp.toCastType as CVLType.PureCVLType.Primitive.BytesK).bitWidth
             )
         }
+
+
+        /**
+         * used to mark vars in annotations, where the var assignment disappeared when collapsed to an expression, but
+         * the annotation still has it.
+         * This is a bit hacky, but it's the simplest solution at the moment...
+         */
+        val OBSOLETE_VAR = MetaKey.Nothing("cvl.obsolete.var")
     }
 }

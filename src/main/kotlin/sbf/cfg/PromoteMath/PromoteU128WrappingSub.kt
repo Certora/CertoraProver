@@ -36,7 +36,9 @@ data class U128WrappingSubPattern(
      *  resLow or resHigh.  They are removed along with the core instructions and re-emitted
      *  verbatim after the wrapping_sub call so they read the correct result values. */
     val trailingStores: List<SbfInstruction> = emptyList()
-): MathIntrinsicPattern
+) : MathIntrinsicPattern {
+    override val results get() = result.registers
+}
 
 /** Replace u128-bit wrapping subtraction patterns with calls to `CVT_u128_wrapping_sub` **/
 val U128WrappingSubTransform = object : MathIntrinsicsTransform<U128WrappingSubPattern> {

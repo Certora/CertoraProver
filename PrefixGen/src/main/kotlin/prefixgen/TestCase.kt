@@ -24,6 +24,7 @@ import prefixgen.data.TaggedPath
 import datastructures.stdcollections.*
 import prefixgen.fuzzer.RunData
 import java.nio.file.Path
+import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.nameWithoutExtension
@@ -57,6 +58,27 @@ class TestCase(
                 it.resolveSibling(it.nameWithoutExtension),
                 parent = parent
             ).takeIf(TestCase::exists)
+        }
+
+        /**
+         * The test cases in [d] with parent [parent], or none if [d] does not exist.
+         */
+        private fun inDirectory(d: Path, parent: TestCase?) = if(d.isDirectory()) { fromPath(d, parent) } else { listOf() }
+
+        /**
+         * Every test case of the exploration tree that the [Explorer] wrote at [root], parents before children. Each
+         * test case gets the parent the [Explorer] gave it: the test cases in [extensionsDir] of `T` extend `T`, and
+         * the mutants in [mutantsPath] of `T` have the parent of `T`. Thus [searchDepth] is the depth of the search
+         * that generated the test case.
+         */
+        fun walk(root: Path): Sequence<TestCase> = sequence {
+            val work = ArrayDeque(inDirectory(root, null))
+            while(work.isNotEmpty()) {
+                val t = work.removeFirst()
+                yield(t)
+                work.addAll(t.extensions())
+                work.addAll(inDirectory(t.mutantsPath, t.parent))
+            }
         }
     }
 
@@ -118,11 +140,41 @@ class TestCase(
 
     val extensionsDir get() = dataPath("_ext")
 
-    fun currentSequence() : List<String> {
+    /**
+     * The test cases that extend this one, see [extensionsDir].
+     */
+    fun extensions(): List<TestCase> = inDirectory(extensionsDir, this)
+
+    /**
+     * Whether the fuzzer completed this test case, i.e., found a counterexample that runs the whole sequence without
+     * a revert. The [Explorer] writes the counterexample to [runDataPath] exactly then.
+     */
+    fun isCompleted() = runDataPath.isRegularFile()
+
+    /**
+     * The counterexample of a completed test case (see [isCompleted]).
+     */
+    fun runData(): RunData {
+        require(isCompleted()) {
+            "test $this was not completed"
+        }
+        return runDataPath.toFile().into<RunData>().deserialize()
+    }
+
+    fun resumeData(): SequenceGenerator.ResumeData {
         require(exists()) {
             "test $this does not exist"
         }
-        return resumeDataPath.toFile().into<SequenceGenerator.ResumeData>().deserialize().let { rd ->
+        return resumeDataPath.toFile().into<SequenceGenerator.ResumeData>().deserialize()
+    }
+
+    /**
+     * A completed test case none of whose extensions was completed: the search stopped at the state it reaches.
+     */
+    fun isLeaf() = isCompleted() && extensions().none(TestCase::isCompleted)
+
+    fun currentSequence() : List<String> {
+        return resumeData().let { rd ->
             rd.fixedPrefix.currCalls + rd.ast.mapNotNull {
                 (it as? SimpleSolidityAst.FunctionCall)?.sighash
             }

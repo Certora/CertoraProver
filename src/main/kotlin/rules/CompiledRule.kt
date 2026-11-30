@@ -398,13 +398,20 @@ open class CompiledRule<R: SingleRule> protected constructor(val rule: R, val ta
     companion object {
         fun optimize(scene: SceneIdentifiers, tacToCheck: CoreTACProgram, bmcMode: Boolean = false) = inCode(tacToCheck) {
             with(CTPOptimizationPass) {
-                listOf(
+                listOfNotNull(
                     // first, so that the passes before the first full `optimizeAssignments` already see the program
                     // without the code only dead revert-management copies used (erased at REVERT_MANAGEMENT_CLEANUP)
                     removeUnused(bmcAware = bmcMode),
+                    // before anything folds or renames variables, while the storage access paths are fresh: from here
+                    // on their indices are the accesses' own operands, which every later pass keeps up to date. After
+                    // `removeUnused`, so that dead accesses don't keep a base from being rewritten.
+                    runIf(!bmcMode) { storageHashSimplifier },
                     snippetRemoval,
                     initByteMaps,
                     constantPropagatorAndSimplifier(mergeBlocks = true),
+                    // as early as the asserts are settled (the trivially true ones are folded by now), so that every
+                    // pass from here on can use what failing a last assert says.
+                    lastAssertsAsAssumes,
                     // we don't fold diamonds with assumes in them, because it creates assumes with disjunctions, and
                     // `IntervalsCalculator` can't work well with those.
                     simplifyDiamonds(iterative = false, allowAssumes = false),
@@ -432,6 +439,8 @@ open class CompiledRule<R: SingleRule> protected constructor(val rule: R, val ta
                     optimizeAssignments(bmcAware = bmcMode),
                     noUnderOverflowUnderApprox,
                     ternarySimplifier,
+                    // again: the asserts folded to `true` since the first time leave new last asserts behind
+                    lastAssertsAsAssumes,
                     intervalsRewriter,
                     definitionalEqualitySubstitution,
                     patternRewriter(PatternRewriter::postIntervalsRewriterPatternList),
@@ -443,7 +452,6 @@ open class CompiledRule<R: SingleRule> protected constructor(val rule: R, val ta
                     constantPropagator(2, mergeBlocks = false),
                     pruner(2),
                     blockMerger,
-                    quantifierAnnotator
                 ).runOn(tacToCheck)
             }
         }
@@ -451,8 +459,11 @@ open class CompiledRule<R: SingleRule> protected constructor(val rule: R, val ta
         fun optimizeNonLocal(tacToCheck: CoreTACProgram) = inCode(tacToCheck) {
             with(CTPOptimizationPass) {
                 listOf(
+                    // first, as in [optimize]
+                    storageHashSimplifier,
                     optimizeAssignments(bmcAware = false),
                     infeasiblePaths,
+                    lastAssertsAsAssumes,
                     intervalsRewriter,
                     bytemapOptimizer(3, bmcAware = false),
                     ternarySimplifier,

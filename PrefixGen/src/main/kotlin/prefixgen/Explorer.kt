@@ -42,6 +42,7 @@ import prefixgen.fuzzer.FuzzRunner
 import prefixgen.selection.*
 import prefixgen.selection.WeightedStrategy.Companion.t
 import java.nio.file.Path
+import kotlin.io.path.relativeTo
 import kotlin.random.Random
 import datastructures.stdcollections.*
 import prefixgen.data.TestCaseFileExt.extendDataFile
@@ -125,6 +126,11 @@ object Explorer {
     interface ImmutableTestParams : ImmutableUserTestParams {
         val workingDirectory: Path
         val targetContract: String
+
+        /**
+         * The root of the exploration tree, see [TestCase.walk].
+         */
+        val treeRoot: Path
     }
 
     class OptionalTestParams : OptionGroup("Control params"), ImmutableUserTestParams {
@@ -229,7 +235,8 @@ object Explorer {
                 mutationDataPath = t.mutateDataFile,
                 calldata = t.runDataFile.deserialize().calldata,
                 depth = chunkSize,
-                targetContractType = targetContract
+                targetContractType = targetContract,
+                source = t.testName.relativeTo(treeRoot).toString()
             )
         } else {
             println("[Explorer] Using symbolic extension via Extender")
@@ -322,7 +329,8 @@ object Explorer {
                 resumeFile = mut.resumeDataFile,
                 targetContractType = targetContract,
                 mutationDataPath = mut.mutateDataFile,
-                selector = selectorGenerator.forTest(mut)
+                selector = selectorGenerator.forTest(mut),
+                source = mut.testName.relativeTo(treeRoot).toString()
             )
 
             println("[Explorer] Post-processing extensions for mutant ${mut.testName}")
@@ -592,6 +600,8 @@ object Explorer {
                         get() = workingDir.toPath()
                     override val targetContract: String
                         get() = target
+                    override val treeRoot: Path
+                        get() = dirPath
                 }
                 println("[Explorer] Initializing exploration for contract: $targetContract")
                 println("[Explorer] Working directory: ${workingDir.absolutePath}")

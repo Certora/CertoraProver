@@ -114,7 +114,15 @@ abstract class SbfTACBuilder(regVars: ArrayList<TACSymbol.Var>) : TACExprBase(re
     /** Return a 256-bit TAC constant from [Long] **/
     fun mkConst(value: Long) = mkConst(value.toBigInteger())
 
-    /** Return a 256-bit TAC constant from SBF [Value.Imm] **/
+    /**
+     * A 256-bit TAC constant from an SBF immediate.
+     *
+     * [ULong.toLong] is a reinterpretation, so `u64::MAX` (the all-ones immediate, which LLVM writes as `-1`)
+     * and any other immediate whose bit 63 is set become a negative [Long]. How that is stored depends on the
+     * subclass: [LazyMaskSbfTACBuilder] uses the 256-bit two's complement, `2^256 + value`, so a use that does not
+     * mask to 64 bits sees `2^256 - 1` where the machine has `2^64 - 1`; [EagerMaskSbfTACBuilder] uses the 64-bit
+     * two's complement, `2^64 + value`.
+     */
     fun mkConst(value: Value.Imm) = mkConst(value.v.toLong())
 
     /** Convert an SBF [Value.Reg] to a TAC variable **/
@@ -245,6 +253,7 @@ abstract class SbfTACBuilder(regVars: ArrayList<TACSymbol.Var>) : TACExprBase(re
     protected abstract fun ShiftLeft(o1: TACExpr, o2: TACExpr): TACExpr
     protected abstract fun ShiftLeft128(o1: TACExpr, o2: TACExpr): TACExpr
     protected abstract fun ShiftRightLogical(o1: TACExpr, o2: TACExpr): TACExpr
+    protected abstract fun ShiftRightLogical128(o1: TACExpr, o2: TACExpr): TACExpr
     protected abstract fun ShiftRightArithmetical(o1: TACExpr, o2: TACExpr): TACExpr
     protected abstract fun ShiftRightArithmetical128(o1: TACExpr, o2: TACExpr): TACExpr
 
@@ -318,15 +327,16 @@ abstract class SbfTACBuilder(regVars: ArrayList<TACSymbol.Var>) : TACExprBase(re
         )
 
     /** Return a new (unnamed) map such that for all index in the map, its value is [value] **/
-    fun defineMap(value: Long): TACExpr =
+    fun defineMap(value: BigInteger): TACExpr = defineMap(mkConst(value).asSym())
+
+    /** Return a new (unnamed) map whose value at each index is unconstrained **/
+    fun unconstrainedMap(): TACExpr = defineMap(TACExpr.Unconstrained(Tag.Bit256))
+
+    private fun defineMap(definition: TACExpr): TACExpr =
         TACExpr.MapDefinition(
             defParams = kotlin.collections.listOf(TACKeyword.TMP(Tag.Bit256, "!idx").toUnique("!").asSym()),
             tag = Tag.ByteMap,
-            definition = if (value == 0L) {
-                mkConst(value).asSym()
-            } else {
-                TACExpr.Unconstrained(Tag.Bit256)
-            }
+            definition = definition
         )
 
     private fun typeCheck(op: BinOp, o1: TACExpr.Sym, o2: TACExpr.Sym, useMathInt: Boolean) {
@@ -462,6 +472,7 @@ abstract class SbfTACBuilder(regVars: ArrayList<TACSymbol.Var>) : TACExprBase(re
     infix fun ToTACExpr.bwOr(other: ToTACExpr)       = this@SbfTACBuilder.BWOr(this.toTACExpr(), other.toTACExpr())
     infix fun ToTACExpr.bwXor(other: ToTACExpr)      = this@SbfTACBuilder.BWXOr(this.toTACExpr(), other.toTACExpr())
     infix fun ToTACExpr.shiftRLog(other: ToTACExpr)  = this@SbfTACBuilder.ShiftRightLogical(this.toTACExpr(), other.toTACExpr())
+    infix fun ToTACExpr.shiftRLog128(other: ToTACExpr)= this@SbfTACBuilder.ShiftRightLogical128(this.toTACExpr(), other.toTACExpr())
     infix fun ToTACExpr.shiftRArith(other: ToTACExpr)= this@SbfTACBuilder.ShiftRightArithmetical(this.toTACExpr(), other.toTACExpr())
     infix fun ToTACExpr.shiftRArith128(other: ToTACExpr)= this@SbfTACBuilder.ShiftRightArithmetical128(this.toTACExpr(), other.toTACExpr())
     infix fun ToTACExpr.shiftL(other: ToTACExpr)     = this@SbfTACBuilder.ShiftLeft(this.toTACExpr(), other.toTACExpr())
@@ -579,6 +590,7 @@ class LazyMaskSbfTACBuilder(regVars: ArrayList<TACSymbol.Var>) : SbfTACBuilder(r
     override fun ShiftLeft(o1: TACExpr, o2: TACExpr) = mask64(TACExpr.BinOp.ShiftLeft(o1, o2))
     override fun ShiftLeft128(o1: TACExpr, o2: TACExpr) = mask128(TACExpr.BinOp.ShiftLeft(o1, o2))
     override fun ShiftRightLogical(o1: TACExpr, o2: TACExpr) = TACExpr.BinOp.ShiftRightLogical(mask64(o1), o2)
+    override fun ShiftRightLogical128(o1: TACExpr, o2: TACExpr) = TACExpr.BinOp.ShiftRightLogical(mask128(o1), o2)
     override fun ShiftRightArithmetical(o1: TACExpr, o2: TACExpr) =
         if (useTACSignedMath) {
             mask64(TACExpr.BinOp.ShiftRightArithmetical(signExtendSbfValue(o1, 64), o2))
@@ -722,6 +734,7 @@ class EagerMaskSbfTACBuilder(regVars: ArrayList<TACSymbol.Var>) : SbfTACBuilder(
     override fun ShiftLeft(o1: TACExpr, o2: TACExpr) = TXF { (o1 shiftL o2).mod64() }
     override fun ShiftLeft128(o1: TACExpr, o2: TACExpr) = TXF { (o1 shiftL o2).mod128() }
     override fun ShiftRightLogical(o1: TACExpr, o2: TACExpr) = TXF { o1 shiftRLog o2 }
+    override fun ShiftRightLogical128(o1: TACExpr, o2: TACExpr) = TXF { (o1 shiftRLog o2).mod128() }
     override fun ShiftRightArithmetical(o1: TACExpr, o2: TACExpr) = TXF { (o1.signExt64() shiftRArith o2).mod64() }
     override fun ShiftRightArithmetical128(o1: TACExpr, o2: TACExpr) = TXF { (o1.signExt128() shiftRArith o2).mod128() }
     override fun ModNeg(value: TACExpr) = TXF { (value mul mkConst(-1.toBigInteger())).mod64() }

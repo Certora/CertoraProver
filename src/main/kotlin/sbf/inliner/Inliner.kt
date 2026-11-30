@@ -28,6 +28,7 @@ import report.CVTAlertSeverity
 import report.CVTAlertType
 import sbf.SolanaConfig
 import sbf.domains.MemorySummaries
+import sbf.support.FrameOverlapsStackArguments
 import utils.*
 import java.io.File
 
@@ -55,6 +56,30 @@ fun inline(entry: String, newEntry: String, prog: SbfCallGraph, memSummaries: Me
 
 fun inline(entry: String, prog: SbfCallGraph, memSummaries: MemorySummaries, inlineConfig: InlinerConfig) =
     inline(entry, entry, prog, memSummaries, inlineConfig)
+
+/**
+ * Throws [FrameOverlapsStackArguments] if a static-frame function that [inline] would inline from [entry] uses
+ * stack below its compiled frame and passes arguments on the stack. See [lowestAccessOverlappingStackArguments].
+ *
+ * Each function is checked once on its own code, so this must run on [prog] before it is inlined.
+ */
+fun checkFramesOverlappingStackArguments(entry: String, prog: SbfCallGraph, inlineConfig: InlinerConfig) {
+    if (prog.getGlobals().elf.useDynamicFrames()) {
+        return
+    }
+    val callGraph = prog.getCallGraph()
+    val visited = mutableSetOf<String>()
+    val worklist = arrayListOf(entry)
+    while (worklist.isNotEmpty()) {
+        val name = worklist.removeLast()
+        if (!visited.add(name) || inlineConfig.getInlineSpec(name) is InlineSpec.NeverInline) {
+            continue
+        }
+        val cfg = prog.getCFG(name) ?: continue
+        cfg.lowestAccessOverlappingStackArguments()?.let { throw FrameOverlapsStackArguments(name, it) }
+        worklist.addAll(callGraph[name].orEmpty())
+    }
+}
 
 /**
  * This class reduces the API of `SbfCallGraph` to avoid calling methods that might use obsolete information
@@ -102,14 +127,6 @@ private class Inliner(val entry: String,
                 it is SbfInstruction.Call && !it.isExternalFn()
             }
         }
-    }
-
-    private fun copy(cfg: SbfCFG): MutableSbfCFG {
-        // Clone the CFG
-        val clonedCFG = cfg.clone(cfg.getName())
-        // In-place renaming starting from curLabel
-        clonedCFG.renameLabels()
-        return clonedCFG
     }
 
     private fun ensureAtMostOneCallPerBlock(cfg: MutableSbfCFG) {
@@ -376,11 +393,12 @@ private class Inliner(val entry: String,
                 )
                 continue
             }
-            if (callSite.isAllocFn() || callSite.isDeallocFn()) {
+            if (callSite.isAllocFn() || callSite.isDeallocFn() || callSite.isReallocFn()) {
                 continue
             }
 
-            val clonedCalleeCFG = copy(calleeCFG)
+            val clonedCalleeCFG = calleeCFG.clone(calleeCFG.getName())
+            clonedCalleeCFG.shareLabelNumberingWith(cfg)
             inlineFunction(clonedCalleeCFG, callStack, recursiveFunctions, nextDepth)
             sbfLogger.debug {
                     "[Inliner] inlining ${calleeCFG.getName()} into ${cfg.getName()} " +
@@ -410,7 +428,7 @@ private class Inliner(val entry: String,
         val stubs = ArrayList<MutableSbfCFG>()
         for (name in worklist ) {
             val stub = MutableSbfCFG(name)
-            val block = stub.getOrInsertBlock(Label.fresh())
+            val block = stub.getOrInsertBlock(stub.freshLabel())
             block.add(SbfInstruction.Exit())
             stub.setEntry(block)
             stub.setExit(block)
@@ -460,6 +478,7 @@ private class Inliner(val entry: String,
         val statsBefore = prog.getStats()
         // Start inlining from entry point
         inlineFunction(entryCFG, arrayListOf(), prog.getRecursiveFunctions(), 0)
+        expandReallocCalls(entryCFG)
         entryCFG.simplify(prog.getGlobals())
         entryCFG.normalize()
         renameCVTCalls(entryCFG)

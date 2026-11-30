@@ -1,0 +1,5 @@
+{
+	"rules": {
+		"Equivalence of A and B on foo()": "SUCCESS"
+	}
+}

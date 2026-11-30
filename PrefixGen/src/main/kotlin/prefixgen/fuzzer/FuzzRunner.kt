@@ -19,7 +19,9 @@ package prefixgen.fuzzer
 
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.readText
 import datastructures.stdcollections.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.SerializationException
@@ -83,6 +85,11 @@ class FuzzRunner(private val workingDirectory: Path) {
         val fuzzReader = Json {
             ignoreUnknownKeys = true
         }
+
+        /**
+         * What forge prints when the tests do not compile (see [fuzzTests]).
+         */
+        private val compileFailureMarkers = listOf("Compiler run failed", "Compilation failed")
     }
 
     /**
@@ -112,21 +119,33 @@ class FuzzRunner(private val workingDirectory: Path) {
             Files.copy(p, testDir.resolve(baseName))
         }
         return runCatching {
-            val p = ProcessBuilder().command(
-                "forge", "test", "--json", "--mt", Compiler.fuzzFunctionName
-            ).directory(workingDirectory.toFile()).start()
-            val res = p.waitFor()
-
-            val errStream = p.errorReader().readText()
-            // no better way to detect this AFAICT
-            @Suppress("ForbiddenMethodCall")
-            if(errStream.contains("Compilation failed")) {
-                throw InvalidSolidityTestException(
-                    p.inputReader().readText()
-                )
+            /**
+             * forge's output goes to files rather than pipes: with pipes that are read only after
+             * [Process.waitFor], forge blocks once its output fills the pipe buffer, and the wait never returns.
+             */
+            val stdoutFile = Files.createTempFile("forge", ".out")
+            val stderrFile = Files.createTempFile("forge", ".err")
+            val (res, rawOuput, errStream) = try {
+                val p = ProcessBuilder().command(
+                    "forge", "test", "--json", "--mt", Compiler.fuzzFunctionName
+                ).directory(workingDirectory.toFile())
+                    .redirectOutput(stdoutFile.toFile())
+                    .redirectError(stderrFile.toFile())
+                    .start()
+                Triple(p.waitFor(), stdoutFile.readText(), stderrFile.readText())
+            } finally {
+                stdoutFile.deleteIfExists()
+                stderrFile.deleteIfExists()
             }
 
-            val rawOuput = p.inputReader().readText()
+            // no better way to detect this AFAICT. forge 1.5 prints "Compiler run failed:" and the errors on
+            // stdout and "Error: Compilation failed" on stderr; check both streams for either message.
+            @Suppress("ForbiddenMethodCall")
+            if(compileFailureMarkers.any { marker -> marker in errStream || marker in rawOuput }) {
+                throw InvalidSolidityTestException(
+                    errStream + rawOuput
+                )
+            }
 
             val parsed = try {
                 fuzzReader.decodeFromString<Map<String, FileTestResult>>(rawOuput)

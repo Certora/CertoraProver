@@ -124,58 +124,6 @@ class SameBlockUseAnalysis(private val graph: TACCommandGraph) : IUseAnalysis {
 }
 
 /**
- * A use analysis that for a variable and a pointer finds a single use of it,
- * and an empty set if there are more than 1 or 0 uses.
- * It does so by first finding a single potential block where this single use exists,
- * and then making sure there is only one use within the block.
- * It relies on the code being loop-free and the topological sorting of the graph provided.
- */
-class SingleUseAnalysis(private val graph: TACCommandGraph, private val topoSort: List<NBId>) : IUseAnalysis {
-    private val blockToVars = graph.blockToVars
-    private val blockToTopoSort = topoSort.mapIndexed { idx, b -> b to idx }.toMap()
-    private val sameBlockUse = SameBlockUseAnalysis(graph)
-    private val varToLastBlock: Map<TACSymbol.Var, Int> = mutableMapOf<TACSymbol.Var, Int>().also { vToB ->
-        topoSort.forEachIndexed { blockPos, block ->
-            blockToVars[block]?.forEach { v ->
-                vToB[v] = blockPos
-            }
-        }
-    }
-
-    override fun useSitesAfter(v: TACSymbol.Var, pointer: CmdPointer): Set<CmdPointer> {
-        var foundBlock: NBId? = null
-        val lastBlockPos = varToLastBlock[v]
-        if (lastBlockPos != null) {
-            val firstBlockPos = blockToTopoSort[pointer.block] ?: error("pointer's block not found in topoSort")
-            for (i in firstBlockPos..lastBlockPos) {
-                val block = topoSort[i]
-                if (v in blockToVars[block]!!) {
-                    if (foundBlock != null) {
-                        // Found more than one use
-                        return emptySet()
-                    }
-                    foundBlock = block
-                }
-            }
-        }
-
-        if (foundBlock == null) {
-            // Didn't find a use
-            return emptySet()
-        }
-
-        val usesInBlock = if (pointer.block == foundBlock) {
-            sameBlockUse.useSitesAfter(v, pointer)
-        } else {
-            sameBlockUse.useSitesAfter(v, CmdPointer(foundBlock, 0))
-        }
-
-        return usesInBlock.takeIf { it.size == 1 } ?: emptySet()
-    }
-}
-
-
-/**
  * Returns all the use sites of a variable after a point, but will also return them if this variable was reassigned
  * on the path.
  * It is generally cheaper than normal use analysis, especially if `reachability` is already in the cache.

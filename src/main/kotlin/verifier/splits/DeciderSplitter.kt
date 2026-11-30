@@ -37,7 +37,7 @@ class DeciderSplitter(node: SplitTree.Node, alreadySplitUpon: MutableSet<TACSymb
 
     private inner class Worker(private val actualTAC: CoreTACProgram) {
         private val g = actualTAC.analysisCache.graph
-        private val intervals = IntervalsCalculator(actualTAC, preserve = { false })
+        private val intervals = IntervalsCalculator(actualTAC)
         private val decider = DeciderCalculator(actualTAC).apply { go() }
 
         fun bestSplitVar(): SplitVar? {

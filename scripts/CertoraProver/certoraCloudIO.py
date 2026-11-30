@@ -623,7 +623,8 @@ class CloudVerification:
             "run_source": self.context.run_source,
             "group_id": self.context.group_id,
             "branch": self.context.prover_version if self.context.prover_version else '',
-            'ci': Util.is_ci_or_git_action()
+            'ci': Util.is_ci_or_git_action(),
+            'agent': Util.detect_agent()
         }
 
         _, _, version = Util.get_package_and_version()

@@ -121,7 +121,10 @@ private fun RustType.toInstantiatedDisplayPathsRecursive(
                     }
                 }?.let { matchedVariant ->
                     val variantType = matchedVariant.variantType()
-                    variantType.toInstantiatedDisplayPathsRecursive(variantType.flattenToOffsets().min(), rawResult, deref) { inner ->
+                    // a variant without fields (`None`, a unit variant) flattens to no offsets: it is just its name
+                    val first = variantType.flattenToOffsets().minOrNull()
+                        ?: return buildPath(InstantiatedDisplayPath.FieldAccess(matchedVariant.discr_name, null)) to offset
+                    variantType.toInstantiatedDisplayPathsRecursive(first, rawResult, deref) { inner ->
                         buildPath(InstantiatedDisplayPath.FieldAccess(matchedVariant.discr_name, inner))
                     }
                 }

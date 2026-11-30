@@ -279,11 +279,16 @@ object TACUnboundedHashingUtils {
                 )
             } else {
                 val auxVar = TACSymbol.Var("unboundedHashViolation", Tag.Bool).toUnique()
+                val hashingBoundKind = TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.HASHING_BOUND
                 auxVarsToRegister.add(auxVar)
                 val assertCmd = if(lengthE is TACExpr.Sym.Var) {
-                    AssertCmd(auxVar, unboundedHashingAssertionMessage, MetaMap(TACMeta.HASHING_BOUND_ASSERT to lengthE.s))
+                    AssertCmd(
+                        auxVar,
+                        unboundedHashingAssertionMessage,
+                        MetaMap(TACMeta.HASHING_BOUND_ASSERT to lengthE.s) + hashingBoundKind
+                    )
                 } else {
-                    AssertCmd(auxVar, unboundedHashingAssertionMessage)
+                    AssertCmd(auxVar, unboundedHashingAssertionMessage, MetaMap(hashingBoundKind))
                 }
                 listOfNotNull(
                     leadingConstantsLabel,
@@ -300,45 +305,42 @@ object TACUnboundedHashingUtils {
         )
         auxVarsToRegister.add(nondetAuxVar)
 
-        val nonEmptyHashExp = (1..configLengthBound.divRoundUp(EVM_BYTES_IN_A_WORD)).reversed()
+        // The leading constants are surely hashed (only as many are passed as the length is guaranteed to cover), so
+        // the shortest case is that they are all that is hashed; with no leading constants that is the empty hash.
+        // They are whole words, so nothing is masked there.
+        val shortestHashExp = if (leadingConstants.isEmpty()) {
+            hashOfEmptyArray(hashFamily)
+        } else {
+            hashNWords(hashFamily, map, start, leadingConstants.size, lengthExpr, leadingConstants) { it }
+        }
+        // case `index`: the length covers at most `index` words after the leading constants.
+        val hashExp = (0..configLengthBound.divRoundUp(EVM_BYTES_IN_A_WORD)).reversed()
             .fold(nondetAuxVar.asSym() as TACExpr) { acc, index ->
                 txf {
                     val hashedWordsCount = index + leadingConstants.size
                     Ite(
                         lengthExpr le number(hashedWordsCount * EVM_BYTES_IN_A_WORD),
-                        hashNWords(
-                            hashFamily,
-                            map,
-                            start,
-                            hashedWordsCount,
-                            lengthExpr,
-                            leadingConstants,
-                        ) {
-                            val oddBytes = txf { Mod(lengthExpr, number(EVM_BYTES_IN_A_WORD)) }
-                            mask(it, oddBytes)
-                          },
+                        if (index == 0) {
+                            shortestHashExp
+                        } else {
+                            hashNWords(
+                                hashFamily,
+                                map,
+                                start,
+                                hashedWordsCount,
+                                lengthExpr,
+                                leadingConstants,
+                            ) {
+                                val oddBytes = txf { Mod(lengthExpr, number(EVM_BYTES_IN_A_WORD)) }
+                                mask(it, oddBytes)
+                            }
+                        },
                         acc
                     )
                 }
             }
-        val possiblyEmptyHashExp =
-            if (leadingConstants.isEmpty()) {
-                // there are no leading constants, account for the hash being empty
-                txf {
-                    Ite(
-                        lengthExpr eq number(0),
-                        hashOfEmptyArray(hashFamily),
-                        nonEmptyHashExp,
-                    )
-                }
-            } else {
-                // there are leading constants, no need to account for the hash being empty
-                // (it's an invariant that only as many leading constants are passed as there is guaranteed to be space
-                //  for within `lengthSym`.)
-                nonEmptyHashExp
-            }
         return TACExprWithRequiredCmdsAndDecls(
-            exp = possiblyEmptyHashExp,
+            exp = hashExp,
             declsToAdd = auxVarsToRegister,
             cmdsToAdd = cmdsToAdd,
         )

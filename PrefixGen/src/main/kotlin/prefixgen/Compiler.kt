@@ -70,6 +70,12 @@ open class Compiler {
 
         const val fuzzContractName: String = "InputSequenceGenerator"
 
+        /**
+         * The parameter of a fuzz test that would otherwise have none (see [compileFuzzContract]). The generated
+         * identifiers all end in a number, so this cannot collide with them.
+         */
+        const val placeholderParamName: String = "unusedInput"
+
         fun compileFuzzContract(
             s: CompilationInput,
             setupCode: String,
@@ -679,27 +685,33 @@ open class Compiler {
         compilationState.run {
             compileBody(s.ast)
         }
+
         /**
          * Code gen complete, all input field names, bound variables, and array literals are "stable"
          */
-
-        /**
-         * Declare the input fields from the [StructFieldManager]
-         */
-        val structFields = fieldManager.fields.joinToString("\n") { (ty, id) ->
-            "${ty.storagePP()} $id;"
-        }
 
         val bounder = bvm.compile()
 
         val inputStateName = "InputState"
 
         /**
-         * At least include the input state struct.
+         * Declare the input fields from the [StructFieldManager] in the input state struct. A test whose bindings
+         * all come from aliases and discriminators (e.g. calls without arguments whose senders must alias, or a
+         * resumption with nothing left to fuzz) reads no input field; solc rejects a struct without members, so
+         * such a test has neither the struct nor its parameter.
          */
-        val topLevelParams = mutableListOf(
-            "$inputStateName memory ${SequenceGenerator.inputParamName}"
-        )
+        val inputStateDecl = if(fieldManager.fields.isEmpty()) {
+            ""
+        } else {
+            fieldManager.fields.joinToString("\n", prefix = "struct $inputStateName {\n", postfix = "\n}") { (ty, id) ->
+                "${ty.storagePP()} $id;"
+            }
+        }
+
+        val topLevelParams = mutableListOf<String>()
+        if(fieldManager.fields.isNotEmpty()) {
+            topLevelParams.add("$inputStateName memory ${SequenceGenerator.inputParamName}")
+        }
 
         /**
          * add the bound params too
@@ -707,6 +719,20 @@ open class Compiler {
         topLevelParams.addAll(bounder.extraParams.map { (ty, id) ->
             "${ty.pp()} $id"
         })
+
+        /**
+         * forge reports the calldata of a counterexample only for a test with parameters; a failing test without
+         * parameters has no counterexample, so the sequence would never count as completed. Such a test gets one
+         * unused parameter. It is recorded with the other top-level parameters, so the calldata layout that
+         * [prefixgen.fuzzer.RunData] decodes includes it.
+         */
+        val otherParams = if(topLevelParams.isEmpty()) {
+            val placeholder = VarDef(SolidityTypeDescription.Primitive(PrimitiveType.uint8), placeholderParamName)
+            topLevelParams.add("${placeholder.ty.pp()} ${placeholder.rawId}")
+            listOf(placeholder)
+        } else {
+            bounder.extraParams
+        }
 
         /**
          * Generate all of the array literals required by any [prefixgen.data.SimpleSolidityAst.BindArray]
@@ -727,9 +753,7 @@ open class Compiler {
             contract $fuzzContractName is Test {
                 $storageDeclarations
 
-                struct $inputStateName {
-                   $structFields
-                }
+                $inputStateDecl
 
                 $setupCode
 
@@ -756,7 +780,7 @@ open class Compiler {
         return CompilationResult(
             soliditySource = sourceCode,
             structFields = fieldManager.fields,
-            otherParams = bounder.extraParams
+            otherParams = otherParams
         )
     }
 

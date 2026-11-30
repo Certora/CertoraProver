@@ -152,12 +152,14 @@ interface CTPOptimizationPass {
         val intervalsRewriter =
             make(INTERVALS_OPTIMIZE) { ctp -> IntervalsRewriter.rewrite(ctp, handleLeinoVars = false) }
 
+        val lastAssertsAsAssumes = make(LAST_ASSERTS_AS_ASSUMES, LastAssertsAsAssumes::rewrite)
+
         val definitionalEqualitySubstitution =
             make(DEFINITIONAL_EQUALITY) { ctp -> DefinitionalEqualitySubstitution.go(ctp) }
 
         val blockMerger = make(OPTIMIZE_MERGE_BLOCKS, BlockMerger::mergeBlocks)
 
-        val quantifierAnnotator = make(QUANTIFIER_POLARITY) { ctp -> QuantifierAnnotator(ctp).annotate() }
+        val storageHashSimplifier = make(STORAGE_HASH_SIMPLIFIER, StorageHashSimplifier::go)
 
         val initByteMaps = make(INIT_VARS, InsertMapDefinitions::transform)
     }

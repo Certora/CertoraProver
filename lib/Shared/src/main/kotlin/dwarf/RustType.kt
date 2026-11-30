@@ -180,7 +180,7 @@ sealed class RustType(@Transient private val byte_size: ULong = 8U) : HasKSerial
         val numberOfElements: Int,
     ) : RustType() {
         override fun getByteSize(): ULong {
-            return numberOfElements.toULong() * elementType().byte_size
+            return numberOfElements.toULong() * elementType().getByteSize()
         }
 
         fun elementType(): RustType {
@@ -240,8 +240,9 @@ sealed class RustType(@Transient private val byte_size: ULong = 8U) : HasKSerial
             }
 
             is Array -> {
+                val elementType = this.elementType()
                 (0 ..< this.numberOfElements).flatMapToSet { idx ->
-                    this.elementType().flattenToOffsetsRec(offset + Offset(idx.toULong() * this.elementType().byte_size))
+                    elementType.flattenToOffsetsRec(offset + Offset(idx.toULong() * elementType.getByteSize()))
                 }
             }
 
@@ -254,7 +255,7 @@ sealed class RustType(@Transient private val byte_size: ULong = 8U) : HasKSerial
             }
 
             I128,
-            U128 -> setOf(Offset(0UL), Offset(8UL))
+            U128 -> setOf(offset, offset + Offset(8UL))
 
             is Reference,
             UNKNOWN,

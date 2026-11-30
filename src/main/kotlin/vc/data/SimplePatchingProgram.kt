@@ -281,7 +281,7 @@ class SimplePatchingProgram(
 
         val newUfs = base.symbolTable.uninterpretedFunctions().mapToSet { replacedScalarUfs[it] ?: it } + newUfs - ufsToDrop
 
-        val newVars = buildNewVars(base.symbolTable, newUfs)
+        val (newVars, addedVars) = buildNewVars(base.symbolTable)
 
         val newUfAxioms = updateAxiomsWrtReplacedUfs(replacedUfAxioms ?: base.ufAxioms)
 
@@ -293,7 +293,8 @@ class SimplePatchingProgram(
                 userDefinedTypes = base.symbolTable.userDefinedTypes + newUninterpretedSorts,
                 vars = newVars,
                 uninterpretedFunctions = newUfs,
-                globalScope = base.symbolTable.globalScope
+                globalScope = base.symbolTable.globalScope,
+                uncheckedVars = addedVars
             ),
             instrumentationTAC = base.instrumentationTAC.copy(ufAxioms = newUfAxioms),
             check = check,

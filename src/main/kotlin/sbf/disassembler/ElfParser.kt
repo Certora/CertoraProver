@@ -70,7 +70,7 @@ internal class ByteArrayAsFile(private val byteArray: ByteArrayInputStream) : Ba
 }
 
 @Throws(ElfException::class, IOException::class)
-fun getBackingFile(file: File): BackingFile {
+private fun readFileBytes(file: File): ByteArray {
     val buffer = ByteArray(file.length().toInt())
     FileInputStream(file).use { `in` ->
         var totalRead = 0
@@ -83,11 +83,35 @@ fun getBackingFile(file: File): BackingFile {
             }
         }
     }
-    return ByteArrayAsFile(buffer)
+    return buffer
 }
 
 class ElfParser(val file: File, private val elfFile: ElfFile) {
-    private val backingFile: BackingFile = getBackingFile(file)
+    private val bytes: ByteArray = readFileBytes(file)
+    private val backingFile: BackingFile = ByteArrayAsFile(bytes)
+
+    /** The [size] bytes at [offset]. Unlike [seek] and the reads after it, this can be called concurrently. */
+    fun bytesAt(offset: Long, size: Int): ByteArray {
+        if (offset < 0 || size < 0 || offset + size > bytes.size) {
+            throw ElfException("Trying to read outside file")
+        }
+        return bytes.copyOfRange(offset.toInt(), offset.toInt() + size)
+    }
+
+    /**
+     * The unsigned number in the [size] bytes at [offset], in the byte order of the file. Unlike [seek] and the reads
+     * after it, this can be called concurrently.
+     */
+    fun unsignedAt(offset: Long, size: Int): Long {
+        require(size in 1..Long.SIZE_BYTES) { "Cannot read a number of $size bytes" }
+        val numBytes = bytesAt(offset, size)
+        val mostSignificantFirst = if (elfFile.ei_data == ElfFile.DATA_LSB) {
+            numBytes.reversedArray()
+        } else {
+            numBytes
+        }
+        return mostSignificantFirst.fold(0L) { acc, byte -> (acc shl 8) or (byte.toLong() and 0xFFL) }
+    }
 
     fun seek(offset: Long) {
         backingFile.seek(offset)

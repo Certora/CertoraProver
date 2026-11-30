@@ -81,11 +81,14 @@ interface IElfFileView {
     fun isGlobalVariable(address: ElfAddress): Boolean
     /** Return true if `isGlobalVariable(address)` returns true and the address belongs to a read-only ELF section **/
     fun isReadOnlyGlobalVariable(address: ElfAddress): Boolean
+    /** Return true if `isReadOnlyGlobalVariable` holds for each of the `[address,..., address+size-1]` bytes **/
+    fun isReadOnlyGlobalVariable(address: ElfAddress, size: Long): Boolean =
+        (address until address + size).all { isReadOnlyGlobalVariable(it) }
     /** Interpret `[address,..., address+size-1]` bytes in the ELF file as a constant string **/
     fun getAsConstantString(address: ElfAddress, size: Long): String
     /**
-     * Interpret `[address,..., address+size-1]` bytes in the ELF file as a constant number.
-     * @return null if [size] is not one of these values {1,2,4,8}.
+     * Interpret `[address,..., address+size-1]` bytes in the ELF file as an unsigned number.
+     * @return null if [size] is not one of {1, 2, 4, 8}.
      **/
     fun getAsConstantNum(address: ElfAddress, size: Long): Long?
 }
@@ -179,17 +182,9 @@ class ElfFileView(private val reader: ElfFile, private val parser: ElfParser): I
      * Extract [size] bytes at [address] and interpret them as a constant string.
      * The caller must ensure that the extracted bytes correspond actually to a constant string.
      **/
-    override fun getAsConstantString(address: ElfAddress, size: Long): String {
-        parser.seek(address)
-        var len = size
-        val buf = ArrayList<Char>()
-        while (len > 0) {
-            val byte = parser.readUnsignedByte()
-            buf.add(byte.toInt().toChar())
-            len--
-        }
-        return String(buf.toCharArray())
-    }
+    override fun getAsConstantString(address: ElfAddress, size: Long): String =
+        // ISO-8859-1 maps each byte to the char of the same value
+        String(parser.bytesAt(address, size.toInt()), Charsets.ISO_8859_1)
 
     /**
      * Extract [size] bytes at [address] and interpret them as a constant number.
@@ -199,13 +194,8 @@ class ElfFileView(private val reader: ElfFile, private val parser: ElfParser): I
         if (size != 1L && size != 2L && size != 4L && size != 8L) {
             return null
         }
-        parser.seek(address)
-        return when(size) {
-            1L   -> parser.readUnsignedByte().toLong()
-            2L   -> parser.readShort().toLong()
-            4L   -> parser.readInt().toLong()
-            else -> parser.readLong()
-        }
+        // SBF loads zero-extend.
+        return parser.unsignedAt(address, size.toInt())
     }
 }
 

@@ -23,6 +23,7 @@ import config.ReportTypes
 import datastructures.stdcollections.*
 import scene.IClonedContract
 import scene.IDynamicScene
+import tac.MetaMap
 import tac.NBId
 import tac.Tag
 import utils.*
@@ -196,7 +197,8 @@ object ContractCreation {
         val newAddressLhs = createCmd.cmd.lhs
 
         val elseBlock = p.addBlock(succ, listOf(TACCmd.Simple.AssertCmd(
-            o = TACSymbol.False, "Dynamic contract creation bound hit when cloning 0x${srcContract.toString(16)}: try increasing the value of ${Config.DynamicCreationBound.userFacingName()}"
+            o = TACSymbol.False, "Dynamic contract creation bound hit when cloning 0x${srcContract.toString(16)}: try increasing the value of ${Config.DynamicCreationBound.userFacingName()}",
+            MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.CONTRACT_CREATION_BOUND)
         ), TACCmd.Simple.AssigningCmd.AssignHavocCmd(
             lhs = newAddressLhs,
         ), TACCmd.Simple.JumpCmd(succ)))

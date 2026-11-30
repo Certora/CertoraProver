@@ -1,0 +1,6 @@
+{
+  "assertMessages": {},
+  "rules": {
+    "sunbeam_big_signed_mod_ok": "SUCCESS"
+  }
+}

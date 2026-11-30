@@ -41,7 +41,7 @@ class NonLinearSplitter(node: SplitTree.Node, alreadySplitUpon: MutableSet<TACSy
     private inner class Worker(private val actualTAC: CoreTACProgram) {
         private val g = actualTAC.analysisCache.graph
         private val intervals by lazy {
-            IntervalsCalculator(actualTAC, preserve = { false })
+            IntervalsCalculator(actualTAC)
         }
         private val decider by lazy {
             DeciderCalculator(actualTAC).apply { go() }

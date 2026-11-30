@@ -40,6 +40,7 @@ import vc.data.TACCmd.Simple.AssigningCmd.AssignExpCmd
 import vc.data.tacexprutil.ExprUnfolder.Companion.unfoldToSingleVar
 import vc.data.tacexprutil.asConst
 import vc.data.tacexprutil.asVarOrNull
+import vc.data.tacexprutil.getFreeVars
 import vc.data.tacexprutil.isConst
 import vc.data.tacexprutil.isVar
 import java.math.BigInteger
@@ -78,7 +79,7 @@ class BytemapInliner private constructor(
 ) {
     private val g = code.analysisCache.graph
     private val def = code.analysisCache.strictDef
-    private val intervals = runIf(!cheap) { IntervalsCalculator(code, preserve = { false }) }
+    private val intervals = runIf(!cheap) { IntervalsCalculator(code) }
     private val patcher = ConcurrentPatchingProgram(code)
     private val tf = TermFactory(code, intervals)
     private val stats = SimpleCounterMap<String>()
@@ -437,7 +438,9 @@ class BytemapInliner private constructor(
      *   1. if this term is a constant, replaces the rhs with that constant.
      *   2. if there is some previous variable that is associated with the same term - replace the rhs with this
      *      variable (unless rhs is already a variable).
-     *   3. if the term is just a variable, or a variable+const, we use that as the rhs.
+     *   3. if the term is just a variable, we use that as the rhs; a variable+const too, when the command is not an
+     *      assignment, or when that variable is not one the rhs reads (see [skipsDefinitions]), so a chain of
+     *      constant additions `x1 := p + c1; x2 := x1 + c2` collapses to `x2 := p + (c1 + c2)`.
      */
     fun rewrite(): CoreTACProgram {
         // The "Data" here is a map from each term to the set of variables that are known to have this term. Any of
@@ -480,8 +483,7 @@ class BytemapInliner private constructor(
 
                         newTerm.isVar -> newTerm.toTACExpr(ptr)
 
-                        // if new term is `x+const`, use it only if rhs is complex.
-                        newTerm.support.size == 1 && oldRhs == null ->
+                        newTerm.support.size == 1 && (oldRhs == null || skipsDefinitions(newTerm, oldRhs, ptr)) ->
                             newTerm.toTACExpr(ptr)
 
                         else -> null
@@ -530,6 +532,15 @@ class BytemapInliner private constructor(
         return patcher.toCode()
     }
 
+
+    /**
+     * Whether the single variable of [term] is not one [rhs] reads, and holds at [ptr] the value [term] refers to, so
+     * that writing [term] at [ptr] reads it directly, past the definitions [rhs] goes through, and needs no bypass.
+     */
+    private fun skipsDefinitions(term: Term, rhs: TACExpr, ptr: CmdPointer): Boolean {
+        val (v, defs) = term.support.single()
+        return v !in rhs.getFreeVars() && defs containsAll def.defSitesOf(v, ptr)
+    }
 
     /**
      * Returns a [TACExpr] that at [ptr] has the value of the reciever term.

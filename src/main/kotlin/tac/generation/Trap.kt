@@ -66,12 +66,17 @@ object Trap {
         )
     }
 
+    /** A trap is reported as a [GeneratedAssertKind.PANIC], unless [meta] already gives it a more specific kind. */
     private fun trapAsAssert(cond: TACSymbol, reason: String, meta: MetaMap = MetaMap()) =
         listOf(
             TACCmd.Simple.AssertCmd(
                 cond,
                 reason,
-                meta
+                if (TACMeta.GENERATED_ASSERT_KIND in meta) {
+                    meta
+                } else {
+                    meta + (TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.PANIC)
+                }
             )
         ).withDecls()
 

@@ -87,6 +87,21 @@ class IntervalMapTest {
     // reach into `[start, end]`, the loop bailed out and missed overlapping intervals
     // whose key was in `(start, end]`.
     @Test
+    fun `forEachOverlapping includes an interval that starts before the range`() {
+        val m = unionIntervalMap<ConstantSet>()
+            .insert(0, 5, mkConstant(1))
+            .insert(10, 30, mkConstant(2))
+            .insert(32, 40, mkConstant(3))
+            .insert(50, 60, mkConstant(4))
+        val visited = mutableListOf<Pair<FiniteInterval, ConstantSet>>()
+        m.forEachOverlapping(20, 35) { i, v -> visited.add(i to v) }
+        Assertions.assertEquals(
+            listOf(FiniteInterval(10, 30) to mkConstant(2), FiniteInterval(32, 40) to mkConstant(3)),
+            visited
+        )
+    }
+
+    @Test
     fun `remove SPLIT reaches intervals whose key is between start and end`() {
         // Case 1 (the original bug report): no floor entry at all.
         // Map = {[3904, 3911] -> 1}, remove(3889, 3906, SPLIT)

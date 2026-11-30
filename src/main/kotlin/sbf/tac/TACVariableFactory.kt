@@ -123,9 +123,11 @@ class TACVariableFactory<Flags: IPTANodeFlags<Flags>>(
     }
 
     /** Map a cell [c] to a TAC ByteMap variable **/
-    fun getByteMapVar(c: PTACell<Flags>): TACByteMapVariable {
-        return byteMapCache.getOrPut(c.getNode()) {
-            val byteMapVar = TACSymbol.Var("M_${c.getNode().id}", Tag.ByteMap)
+    fun getByteMapVar(c: PTACell<Flags>): TACByteMapVariable = getByteMapVar(c.getNode())
+
+    fun getByteMapVar(n: PTANode<Flags>): TACByteMapVariable {
+        return byteMapCache.getOrPut(n) {
+            val byteMapVar = TACSymbol.Var("M_${n.id}", Tag.ByteMap)
             declaredVars.add(byteMapVar)
             TACByteMapVariable(byteMapVar)
         }

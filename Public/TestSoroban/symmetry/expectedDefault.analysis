@@ -1,0 +1,111 @@
+{
+  "AddInternalFunctions": {
+    "nondet_ok": true,
+    "payload_bad": true,
+    "nondet_struct_ok": true,
+    "compare_ok": true,
+    "payload_bad_join": true,
+    "get_payload_bad": true,
+    "non_obj_ok": true,
+    "get_tag_ok": true,
+    "obj_fail": true
+  },
+  "NonLinearStats": {
+    "payload_bad": [
+      true,
+      true
+    ],
+    "obj_fail": [
+      true,
+      true
+    ],
+    "non_obj_ok": [
+      true,
+      true
+    ],
+    "nondet_ok": [
+      true,
+      true
+    ],
+    "get_tag_ok": [
+      true,
+      true
+    ],
+    "get_payload_bad": [
+      true,
+      true
+    ],
+    "payload_bad_join": [
+      true,
+      true
+    ],
+    "nondet_struct_ok": [
+      true,
+      true
+    ],
+    "compare_ok": [
+      true,
+      true
+    ]
+  },
+  "PathCountStats": {
+    "payload_bad_join": [
+      true,
+      true
+    ],
+    "nondet_ok": [
+      true,
+      true
+    ],
+    "non_obj_ok": [
+      true,
+      true
+    ],
+    "get_payload_bad": [
+      true,
+      true
+    ],
+    "get_tag_ok": [
+      true,
+      true
+    ],
+    "payload_bad": [
+      true,
+      true
+    ],
+    "nondet_struct_ok": [
+      true,
+      true
+    ],
+    "compare_ok": [
+      true,
+      true
+    ],
+    "obj_fail": [
+      true,
+      true
+    ]
+  },
+  "SCALARSET": {
+    "payload_bad": false,
+    "non_obj_ok": true,
+    "get_tag_ok": true,
+    "nondet_ok": true,
+    "get_payload_bad": false,
+    "payload_bad_join": false,
+    "obj_fail": false,
+    "compare_ok": true,
+    "nondet_struct_ok": true
+  },
+  "SKeyDetection": {
+    "payload_bad": true,
+    "nondet_ok": true,
+    "non_obj_ok": true,
+    "obj_fail": true,
+    "payload_bad_join": true,
+    "get_payload_bad": true,
+    "get_tag_ok": true,
+    "nondet_struct_ok": true,
+    "compare_ok": true
+  }
+}

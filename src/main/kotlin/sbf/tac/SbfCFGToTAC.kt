@@ -23,7 +23,10 @@ import sbf.callgraph.*
 import sbf.cfg.*
 import sbf.disassembler.*
 import sbf.inliner.SBF_CALL_MAX_DEPTH
+import sbf.support.DevErrorInfo
+import sbf.support.PtrExprErrReg
 import sbf.support.SolanaInternalError
+import sbf.support.UndecidedSolAllocFreeError
 import com.certora.collect.*
 import datastructures.stdcollections.*
 import sbf.cfg.SbfMeta.SBF_DWARF_DEBUG_ANNOTATIONS
@@ -118,10 +121,12 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
     // Factory for creating TACSymbol.Var
     val vFac = TACVariableFactory<TFlags>(globals.elf.useDynamicFrames())
     // Symbolic memory allocators
-    val heapMemAlloc = TACBumpAllocator("TACHeapAllocator", SBF_HEAP_START.toULong(), SBF_HEAP_END.toULong())
+    val heapMemAlloc = heapAllocator()
     val accountsAlloc = TACFixedSizeBlockAllocator("TACSolanaAccountAllocator", SBF_INPUT_START.toULong(), MAX_SOLANA_ACCOUNTS.toUShort(), SOLANA_ACCOUNT_SIZE.toULong())
     // Since the input region is large enough we use it also to allocate memory that other external functions might allocate
-    val extMemAlloc = TACBumpAllocator("TACExternalAllocator", SBF_EXTERNAL_START.toULong() , SBF_INPUT_END.toULong())
+    val extMemAlloc = TACBumpAllocator("TACExternalAllocator", SBF_EXTERNAL_START.toULong() , SBF_INPUT_END.toULong()) {
+        capacity, _ -> TACTranslationError("TACExternalAllocator ran out of memory of $capacity bytes!")
+    }
     // Map a de-referenced pointer to a symbolic variable.
     // The memory analysis guarantees that all pointers that might alias will be mapped to same
     // symbolic variable.
@@ -259,44 +264,10 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
     private fun addGlobalInitializers(): List<TACCmd.Simple> {
         val initializers = runGlobalInitializationAnalysis(cfg, types, globals.elf)
         val cmds = mutableListOf<TACCmd.Simple>()
-        for ( (gv, _, stride, locInst, reg, values) in initializers) {
-            val inst = locInst.inst
+        for ((gv, _, stride, accesses, values) in initializers) {
+            // No byte map means the memory splitter considers every access unreachable, so no read needs the values
+            val byteMap = accesses.firstNotNullOfOrNull(::globalByteMap) ?: continue
             cmds += Debug.startFunction("init_${gv.name}")
-            val byteMap = when (inst) {
-                is SbfInstruction.Mem -> {
-                    val info = mem.getTACMemory(locInst)
-                    checkNotNull(info) {"addGlobalInitializers cannot get PTA info from $inst"}
-                    check(info is TACMemSplitter.NonStackLoadOrStoreInfo) {"addGlobalInitializers expects a byte map at $inst"}
-                    val target = info.variable
-                    check(target is TACMemSplitter.ByteMapTarget.Base) {
-                        "addGlobalInitializers expects a single ByteMap, not an ite target, at $inst"
-                    }
-                    target.v
-                }
-                is SbfInstruction.Call -> {
-                    check(inst.name == SolanaFunction.SOL_MEMCMP.syscall.name)
-                    val info = mem.getTACMemoryFromMemIntrinsic(locInst)
-                    checkNotNull(info) {"addGlobalInitializers cannot get PTA info from $inst"}
-                    val opTarget = when(info) {
-                        is TACMemSplitter.NonStackMemCmpInfo -> {
-                            // memcmp when both src and destination are non-stack and thus, they are both modeled as ByteMap
-                            if (reg == SbfRegister.R1) { info.op1 } else { info.op2 }
-                        }
-                        is TACMemSplitter.MixedRegionsMemCmpInfo -> {
-                            // memcmp when one (src or destination) is non-stack and the other stack. The non-stack operand
-                            // is modeled as ByteMap.
-                            check(info.byteMapReg == reg)
-                            info.byteMap
-                        }
-                        else -> throw TACTranslationError("addGlobalInitializers expects a byte map at $inst")
-                    }
-                    check(opTarget is TACMemSplitter.ByteMapTarget.Base) {
-                        "addGlobalInitializers expects a single ByteMap, not an ite target, at $inst"
-                    }
-                    opTarget.v
-                }
-                else -> throw TACTranslationError("addGlobalInitializers: unexpected instruction $inst")
-            }
             val locVar = vFac.mkFreshIntVar()
             cmds += assign(locVar, sbfTacB.mkConst(gv.address).asSym())
             val offsets = List(values.size) { index -> PTAOffset((index * stride).toLong())  }
@@ -305,6 +276,42 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             cmds += Debug.endFunction("init_${gv.name}")
         }
         return cmds
+    }
+
+    /**
+     * Return the byte map that holds the global variable accessed by [access],
+     * or null if the memory splitter has no information about [access] because it is unreachable.
+     */
+    private fun globalByteMap(access: GlobalAccess): TACByteMapVariable? {
+        val (locInst, reg) = access
+        val target = when (val inst = locInst.inst) {
+            is SbfInstruction.Mem -> {
+                val info = mem.getTACMemory(locInst) ?: return null
+                check(info is TACMemSplitter.NonStackLoadOrStoreInfo) {"addGlobalInitializers expects a byte map at $inst"}
+                info.variable
+            }
+            is SbfInstruction.Call -> {
+                check(inst.name == SolanaFunction.SOL_MEMCMP.syscall.name)
+                when (val info = mem.getTACMemoryFromMemIntrinsic(locInst) ?: return null) {
+                    is TACMemSplitter.NonStackMemCmpInfo -> {
+                        // memcmp when both src and destination are non-stack and thus, they are both modeled as ByteMap
+                        if (reg == SbfRegister.R1) { info.op1 } else { info.op2 }
+                    }
+                    is TACMemSplitter.MixedRegionsMemCmpInfo -> {
+                        // memcmp when one (src or destination) is non-stack and the other stack. The non-stack operand
+                        // is modeled as ByteMap.
+                        check(info.byteMapReg == reg)
+                        info.byteMap
+                    }
+                    else -> throw TACTranslationError("addGlobalInitializers expects a byte map at $inst")
+                }
+            }
+            else -> throw TACTranslationError("addGlobalInitializers: unexpected instruction ${locInst.inst}")
+        }
+        check(target is TACMemSplitter.ByteMapTarget.Base) {
+            "addGlobalInitializers expects a single ByteMap, not an ite target, at ${locInst.inst}"
+        }
+        return target.v
     }
 
     @JvmName("inLongRange")
@@ -644,11 +651,14 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
         } else {
             tac.MetaMap()
         }
+        val generatedKind = inst.metaData.getVal(SbfMeta.GENERATED_ASSERT_KIND)?.let {
+            tac.MetaMap(TACMeta.GENERATED_ASSERT_KIND to it)
+        } ?: tac.MetaMap()
         return listOf(
             cmd,
             Calltrace.assert(inst, cmd.lhs),
             assert(cmd.lhs, inst.metaData.getVal(SbfMeta.COMMENT) ?: "assertion failed",
-                userDefined + (TACMeta.ASSERT_ID to mkFreshAssertId()))
+                userDefined + generatedKind + (TACMeta.ASSERT_ID to mkFreshAssertId()))
         )
     }
 
@@ -934,13 +944,19 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                 val len = info.length
                 val value = info.value
                 val cmds = withWritableByteMap(info.byteMap, "memset") { byteMapV ->
-                    if (len <= SolanaConfig.TACMaxUnfoldedMemset.get()) {
-                        memsetNonStack(byteMapV, len, value, info.offset)
+                    if (len == null) {
+                        memsetNonStackWithMapDef(
+                            byteMapV, sbfTacB.mkVar(SbfRegister.R3), value, info.straddledWords, info.offset
+                        )
+                    } else if (len <= SolanaConfig.TACMaxUnfoldedMemset.get()) {
+                        memsetNonStack(byteMapV, len, value, info.straddledWords, info.offset)
                     } else {
-                        memsetNonStackWithMapDef(byteMapV, len, value, info.offset)
+                        memsetNonStackWithMapDef(
+                            byteMapV, sbfTacB.mkConst(len), value, info.straddledWords, info.offset
+                        )
                     }
                 }
-                listOf(Debug.startFunction("memset", "(NonStack, $value, $len)")) +
+                listOf(Debug.startFunction("memset", "(NonStack, $value, ${len ?: "r3"})")) +
                     cmds +
                     listOf(Debug.endFunction("memset"))
             }
@@ -982,6 +998,36 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
         }
     }
 
+    /** Allocates `r1` bytes on the heap and returns the pointer in `r0`. */
+    private fun translateAlloc(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
+        val inst = locInst.inst
+        check(inst is SbfInstruction.Call)
+        val size = (types.typeAtInstruction(locInst, SbfRegister.R1) as? SbfType.NumType)?.value?.toLongOrNull()
+        val sizeOrDefault = if (size != null) {
+            size
+        } else {
+            val defaultSize = SolanaConfig.TACHeapAllocSize.get().toLong()
+            sbfLogger.warn{ "TAC allocation of unknown size: fixing $defaultSize bytes at $locInst"}
+            defaultSize
+        }
+        if (sizeOrDefault <= 0) {
+            throw TACTranslationError("${heapMemAlloc.name}::alloc expects non-zero, positive sizes")
+        }
+        return listOf(Debug.externalCall(inst)) +
+               heapMemAlloc.alloc(sbfTacB.mkVar(SbfRegister.R0), sizeOrDefault.toULong()) +
+               listOf(Calltrace.externalCall(inst, listOf(sbfTacB.mkVar(SbfRegister.R0))))
+    }
+
+    /** A free returns 0 and does not allocate. It is not recorded as an unsupported call. */
+    private fun translateFree(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
+        val inst = locInst.inst
+        check(inst is SbfInstruction.Call)
+        val r0 = sbfTacB.mkVar(SbfRegister.R0)
+        return listOf(Debug.externalCall(inst)) +
+            assign(r0, sbfTacB.mkConst(0).asSym()) +
+            listOf(Calltrace.externalCall(inst, listOf(r0)))
+    }
+
     private fun translateCall(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
         val inst = locInst.inst
         check(inst is SbfInstruction.Call)
@@ -994,20 +1040,7 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                 unreachable(inst)
             }
         } else if (inst.isAllocFn()) {
-            val size = (types.typeAtInstruction(locInst, SbfRegister.R1) as? SbfType.NumType)?.value?.toLongOrNull()
-            val sizeOrDefault = if (size != null) {
-                size
-            } else {
-                val defaultSize = SolanaConfig.TACHeapAllocSize.get().toLong()
-                sbfLogger.warn{ "TAC allocation of unknown size: fixing $defaultSize bytes at $locInst"}
-                defaultSize
-            }
-            if (sizeOrDefault <= 0) {
-                throw TACTranslationError("${heapMemAlloc.name}::alloc expects non-zero, positive sizes")
-            }
-            return listOf(Debug.externalCall(inst)) +
-                   heapMemAlloc.alloc(sbfTacB.mkVar(SbfRegister.R0), sizeOrDefault.toULong()) +
-                   listOf(Calltrace.externalCall(inst, listOf(sbfTacB.mkVar(SbfRegister.R0))))
+            return translateAlloc(locInst)
         } else {
             val cvtFunction = CVTFunction.from(inst.name)
             if (cvtFunction != null) {
@@ -1040,6 +1073,25 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                     SolanaFunction.SOL_SET_CLOCK_SYSVAR -> clock.set(locInst)
                     SolanaFunction.SOL_GET_RENT_SYSVAR,
                     SolanaFunction.CVT_SOL_GET_RENT_SYSVAR -> rent.get(locInst)
+                    SolanaFunction.SOL_ALLOC_FREE ->
+                        when (solAllocFreeOp(types.typeAtInstruction(locInst, SbfRegister.R2))) {
+                            SolAllocFreeOp.ALLOC -> translateAlloc(locInst)
+                            SolAllocFreeOp.FREE -> translateFree(locInst)
+                            // Pointer analysis already accepted this call, so free_addr is not 0.
+                            // Without pointer analysis, an unknown free_addr must not become a silent no-op free.
+                            null ->
+                                if (memoryAnalysis != null) {
+                                    translateFree(locInst)
+                                } else {
+                                    throw UndecidedSolAllocFreeError(
+                                        DevErrorInfo(
+                                            locInst,
+                                            PtrExprErrReg(Value.Reg(SbfRegister.R2)),
+                                            "free_addr of $locInst"
+                                        )
+                                    )
+                                }
+                        }
                     else -> summarizeCall(locInst)
                 }
             }
@@ -1053,6 +1105,20 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             return summarizeCall(locInst)
         }
     }
+
+    /**
+     * A non-stack byte map holds a whole cell at each index and ignores the access width, so a load narrower than a
+     * word also reads the bytes above the ones it asked for. A `BPF_MEM` load zero-extends (`BPF_MEMSX` is rejected
+     * by the disassembler as memory mode LEN) and a word is little-endian, so dropping those bytes leaves exactly
+     * what the machine returns. Only under [SolanaConfig.optimisticMemset], whose memset words are what make a narrow
+     * load of a wider cell common: elsewhere an unmasked load over-approximates an unwritten cell.
+     */
+    private fun maskToLoadWidth(lhs: TACSymbol.Var, width: Short) =
+        if (SolanaConfig.optimisticMemset() && width < WIDEST_ACCESS_BYTES) {
+            listOf(assign(lhs, sbfTacB.mask(lhs.asSym(), width * 8L)))
+        } else {
+            listOf()
+        }
 
     private fun translateMem(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
         val inst = locInst.inst
@@ -1120,7 +1186,8 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                                     // the value of the lhs then we don't read from the map
                                     listOf(assign(lhsV, sbfTacB.mkConst(lhsVal).asSym()))
                                 } else {
-                                    sbfTacB.load(lhsV, loc, inst.access.width, memVar.tacVar)
+                                    sbfTacB.load(lhsV, loc, inst.access.width, memVar.tacVar) +
+                                        maskToLoadWidth(lhsV, inst.access.width)
                                 }
                             } else {
                                 if (SolanaConfig.memorySplitter() == MemorySplitter.PTA) {
@@ -1148,7 +1215,8 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                                 newCmds += if (lhsVal != null) {
                                     listOf(assign(lhsV, sbfTacB.mkConst(lhsVal).asSym()))
                                 } else {
-                                    load(lhsV, target, loc, inst.access.width)
+                                    load(lhsV, target, loc, inst.access.width) +
+                                        maskToLoadWidth(lhsV, inst.access.width)
                                 }
                             } else {
                                 val valueE = when (value) {

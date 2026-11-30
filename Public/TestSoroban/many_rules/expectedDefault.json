@@ -1,0 +1,8 @@
+{
+	"assertMessages": {},
+	"rules": {
+		"rule1": "SUCCESS",
+		"rule2": "SUCCESS",
+		"rule3": "SUCCESS"
+	}
+}

@@ -37,7 +37,12 @@ sealed class InlineSpec {
     object DoInline : InlineSpec()
 
     /** Do not inline, assume function has arity [arity] */
-    data class NeverInline(val arity: Int) : InlineSpec()
+    data class NeverInline(val arity: Int) : InlineSpec() {
+        companion object {
+            /** Arity meaning the callee may read every argument register */
+            val ALL_ARGUMENTS: Int = SbfRegister.maxArgument.value.toInt()
+        }
+    }
 }
 
 data class InlinerConfigFromFile(val inlinedFunctions: List<Regex>, val neverInlinedFunctions: List<Pair<Regex, Int>>): InlinerConfig {
@@ -113,7 +118,7 @@ data class InlinerConfigFromFile(val inlinedFunctions: List<Regex>, val neverInl
                     neverInlineRegex.find(line).let {
                         if (it != null) {
                             val matches = it.groupValues
-                            neverInlineFunctions.add(matches[1].toRegex() to SbfRegister.maxArgument.value.toInt())
+                            neverInlineFunctions.add(matches[1].toRegex() to InlineSpec.NeverInline.ALL_ARGUMENTS)
                             matched = true
                         }
                     }
@@ -144,4 +149,17 @@ data class InlinerConfigFromFile(val inlinedFunctions: List<Regex>, val neverInl
 
 object EmptyInlinerConfig : InlinerConfig {
     override fun getInlineSpec(fname: String): InlineSpec = InlineSpec.DoInline
+}
+
+/**
+ * Never inlines a function whose summary in [memSummaries] is marked `#[force]`, so that the summary applies.
+ * This takes priority over every directive in [base], including `#[inline]`. All other functions are decided by [base].
+ */
+class SummaryAwareInlinerConfig(private val base: InlinerConfig, private val memSummaries: MemorySummaries) : InlinerConfig {
+    override fun getInlineSpec(fname: String): InlineSpec =
+        if (memSummaries.overridesInlining(fname)) {
+            InlineSpec.NeverInline(InlineSpec.NeverInline.ALL_ARGUMENTS)
+        } else {
+            base.getInlineSpec(fname)
+        }
 }

@@ -22,14 +22,14 @@ import rules.RuleCheckResult
 import rules.TwoStageRound
 import spec.rules.EcosystemAgnosticRule
 import vc.data.CoreTACProgram
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlin.Result.Companion.success
 
 class RawTACVerificationFlow(val encodedRule: EncodedRule<EcosystemAgnosticRule>) : VerificationFlow<EcosystemAgnosticRule>() {
     override val webReportMainContractName: String = "TACMainProgram"
 
-    override suspend fun buildRules(): Collection<Result<EncodedRule<EcosystemAgnosticRule>>> {
-        return listOf(success(encodedRule))
-    }
+    override fun buildRules(): Flow<Result<EncodedRule<EcosystemAgnosticRule>>> = flowOf(success(encodedRule))
 
     override fun buildContinuationRules(
         completedEncodedRule: EncodedRule<EcosystemAgnosticRule>,

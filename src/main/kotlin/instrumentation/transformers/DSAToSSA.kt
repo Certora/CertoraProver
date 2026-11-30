@@ -64,7 +64,9 @@ object DSAToSSA {
             .groupBy(keySelector = { it.cmd.lhs }, valueTransform = { it })
             .filterValues { it.size > 1 }
 
-        val patcher = p.toPatchingProgram()
+        // Keeps prepended commands apart from replacements: a join block may start with another map's arm def, and
+        // its merge prefix must not undo that def's rewrite.
+        val patcher = ConcurrentPatchingProgram(p)
         val blockPrefix = mutableMapOf<NBId, MutableList<TACCmd.Simple.AssigningCmd>>()
 
         // Reachability vars to havoc at the top of each successor block. Multiple maps may share predecessor blocks
@@ -99,8 +101,9 @@ object DSAToSSA {
                     patcher.delete(ptr)
                     reachability to simpleSrc
                 } else {
-                    val tmp = patcher.freshTemp(v.tag, "!dsaToSsa", v.callIndex)
-                    patcher.update(ptr, cmd.copy(lhs = tmp))
+                    val tmp = TACKeyword.TMP(v.tag, "!dsaToSsa").at(v.callIndex)
+                    patcher.addVar(tmp)
+                    patcher.replace(ptr, cmd.copy(lhs = tmp))
                     reachability to tmp
                 }
             }
@@ -125,11 +128,11 @@ object DSAToSSA {
         // see the freshly-havoced reachability vars.
         for ((b, mergeCmds) in blockPrefix) {
             val havocs = toHavoc[b]?.map {
-                patcher.addVarDecl(it)
+                patcher.addVar(it)
                 TACCmd.Simple.AssigningCmd.AssignHavocCmd(it)
             }.orEmpty()
-            patcher.addBefore(CmdPointer(b, 0), havocs + mergeCmds)
+            patcher.prependBefore(CmdPointer(b, 0), havocs + mergeCmds)
         }
-        return patcher.toCode(p)
+        return patcher.toCode()
     }
 }

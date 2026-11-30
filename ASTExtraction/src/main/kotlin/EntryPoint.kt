@@ -41,7 +41,9 @@ import kotlin.system.exitProcess
  *
  * Input is in the form of a single file. If syntax checking passes, a [CVLAst] and potential warnings are emitted to stdout.
  * If it fails, errors are emitted to stdout, while the ast will be null. Serialization is done via JSON.
- * Currently only basic syntax checking is done. For example, types are not validated and imports are not considered.
+ * Currently only basic syntax checking is done. For example, types are not validated, and imported .spec files are
+ * not read.
+ * The AST keeps the file's `import` and `use` declarations, so a caller can list them.
  *
  * This entry point is currently internal-only.
  */
@@ -97,25 +99,29 @@ fun main(args: Array<String>) {
 }
 
 private fun syntaxCheck(cvlSource: CVLSource): Nothing {
+    val result = syntaxCheckResult(cvlSource)
+    println(lspJsonConfig.encodeToString(result))
+    exitProcess(if (result.ast != null) { EXIT_SUCCESS } else { EXIT_SYNTAX_FAILURE })
+}
+
+/**
+ * Parses [cvlSource] alone. Unlike [CVLInput.Plain], this does not reject `import` and `use` declarations:
+ * a syntax check of one file has no imported specs to resolve them against.
+ */
+internal fun syntaxCheckResult(cvlSource: CVLSource): AstAndDiagnostics {
     val primaryContract = SolidityContract(name = "")
     val typeResolver = DummyTypeResolver(primaryContract)
 
-    val astOrErrors = CVLInput.Plain(cvlSource).getRawCVLAst(typeResolver)
-
-    when (astOrErrors) {
+    return when (val astOrErrors = CVLInput.parseCVLSpec(cvlSource, typeResolver)) {
         is CollectingResult.Result -> {
             val originalAst: CVLAst = astOrErrors.result
             val warnings: List<LSPDiagnostic> = collectWarningsForLSP(originalAst).errorOrNull().orEmpty().map { LSPDiagnostic(it, Severity.WARNING) }
-            val serialized = lspJsonConfig.encodeToString(AstAndDiagnostics(originalAst, warnings))
-            println(serialized)
-            exitProcess(EXIT_SUCCESS)
+            AstAndDiagnostics(originalAst, warnings)
         }
 
         is CollectingResult.Error -> {
             val errors: List<LSPDiagnostic> = astOrErrors.messages.map { LSPDiagnostic(it, Severity.ERROR) }
-            val serialized = lspJsonConfig.encodeToString(AstAndDiagnostics(null, errors))
-            println(serialized)
-            exitProcess(EXIT_SYNTAX_FAILURE)
+            AstAndDiagnostics(null, errors)
         }
     }
 }

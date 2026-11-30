@@ -196,6 +196,15 @@ class CertoraContextValidator:
             if len(context.files) > 1:
                 raise Util.CertoraUserInputError("Rust projects must specify exactly one executable in 'files'.")
 
+        if Attrs.is_soroban_app():
+            # these are passed to `cargo certora-sbf`, which Soroban never runs
+            for attr in (Attrs.RustAttributes.CARGO_TOOLS_VERSION, Attrs.RustAttributes.SOLANA_SBF_ARCH):
+                if getattr(context, attr.get_conf_key(), None) is not None:
+                    raise Util.CertoraUserInputError(f"'{attr.get_conf_key()}' applies to Solana builds only")
+            if context.cargo_manifest_path and (context.files or context.build_script):
+                raise Util.CertoraUserInputError("'cargo_manifest_path' only applies when neither 'files' nor "
+                                                 "'build_script' is set")
+
         if context.url_visibility and context.local:
             validation_logger.info("'url_visibility' has no effect in local tool runs")
         set_attr_default(context, attr_name=Attrs.CommonAttributes.URL_VISIBILITY.name.lower(),

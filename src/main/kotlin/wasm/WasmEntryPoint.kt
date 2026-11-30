@@ -232,7 +232,7 @@ object WasmEntryPoint {
             listOfNotNull(
                 WasmHostCallSummarizer(env.importer(wasmAST)),
                 WasmBuiltinCallSummarizer(wasmAST.allFuncTypes, wasmAST.dataFields),
-                SorobanSDKSummarizer(wasmAST.allFuncTypes).takeIf { Config.SorobanSDKSummaries.get() },
+                SorobanSDKSummarizer(wasmAST.allFuncTypes, wasmTacs).takeIf { Config.SorobanSDKSummaries.get() },
                 RustCoreSummarizer(wasmAST.allFuncTypes)
             )
         )
@@ -427,7 +427,6 @@ object WasmEntryPoint {
                                 BlockMerger::mergeBlocks
                             )
                         )
-                        .map(CoreToCoreTransformer(ReportTypes.QUANTIFIER_POLARITY) { QuantifierAnnotator(it).annotate() })
                 }
 
                 success(

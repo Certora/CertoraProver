@@ -91,6 +91,7 @@ object SorobanImport {
         val slice = import("vec", "vec_slice")
         val new_from_linear_memory = import("vec", "vec_new_from_linear_memory")
         val unpack_to_linear_memory = import("vec", "vec_unpack_to_linear_memory")
+        val first_index_of = import("vec", "vec_first_index_of")
     }
     // Not named "Test" because that would conflict with "@Test" annotations
     object TestModule {

@@ -19,6 +19,7 @@ package analysis.externalcall
 
 import annotation.ScopedMatrix
 import annotation.SolidityConfigMatrix
+import annotation.SolidityVersion
 import annotation.Z3Timeout
 import annotations.TestTags.EXPENSIVE
 import extension.ForceZ3Timeout
@@ -26,6 +27,19 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 
+@SolidityConfigMatrix(
+    // One full-matrix anchor per solc codegen family; the remaining cluster
+    // representatives are compiled in a single config. See fp-solc-cluster-analysis.md.
+    // 8.2 and 8.13 are anchors (not base versions) so their fam 11 / fam 15 optimize=off
+    // codegen stays covered.
+    solidityVersion = [SolidityVersion.V5_11, SolidityVersion.V6_11, SolidityVersion.V7_6,
+        SolidityVersion.V8_2, SolidityVersion.V8_9, SolidityVersion.V8_13, SolidityVersion.V8_16,
+        SolidityVersion.V8_35],
+    baseVersions = [SolidityVersion.V7_0, SolidityVersion.V8_24, SolidityVersion.V8_26],
+    withHeaders = true,
+    withOptimizeFlag = true,
+    dropHeadersForV8 = true
+)
 abstract class AbstractFreePointerSanityTest(partition: Int) : AbstractExternalCallCopyTest(partition) {
 
     private val allocBeforeAction = listOf({ s: String ->
@@ -105,82 +119,46 @@ abstract class AbstractFreePointerSanityTest(partition: Int) : AbstractExternalC
     }
 }
 
-@SolidityConfigMatrix(
-    withHeaders = true,
-    withOptimizeFlag = true
-)
 @ExtendWith(ForceZ3Timeout::class)
 @Z3Timeout(timeoutMs = 3000)
 @Tag(EXPENSIVE)
 class FreePointerSanityPartition0 : AbstractFreePointerSanityTest(0)
 
-@SolidityConfigMatrix(
-    withHeaders = true,
-    withOptimizeFlag = true
-)
 @ExtendWith(ForceZ3Timeout::class)
 @Z3Timeout(timeoutMs = 3000)
 @Tag(EXPENSIVE)
 class FreePointerSanityPartition1 : AbstractFreePointerSanityTest(1)
 
-@SolidityConfigMatrix(
-    withHeaders = true,
-    withOptimizeFlag = true
-)
 @ExtendWith(ForceZ3Timeout::class)
 @Z3Timeout(timeoutMs = 3000)
 @Tag(EXPENSIVE)
 class FreePointerSanityPartition2 : AbstractFreePointerSanityTest(2)
 
-@SolidityConfigMatrix(
-    withHeaders = true,
-    withOptimizeFlag = true
-)
 @ExtendWith(ForceZ3Timeout::class)
 @Z3Timeout(timeoutMs = 3000)
 @Tag(EXPENSIVE)
 class FreePointerSanityPartition3 : AbstractFreePointerSanityTest(3)
 
-@SolidityConfigMatrix(
-    withHeaders = true,
-    withOptimizeFlag = true
-)
 @ExtendWith(ForceZ3Timeout::class)
 @Z3Timeout(timeoutMs = 3000)
 @Tag(EXPENSIVE)
 class FreePointerSanityPartition4 : AbstractFreePointerSanityTest(4)
 
-@SolidityConfigMatrix(
-    withHeaders = true,
-    withOptimizeFlag = true
-)
 @ExtendWith(ForceZ3Timeout::class)
 @Z3Timeout(timeoutMs = 3000)
 @Tag(EXPENSIVE)
 class FreePointerSanityPartition5 : AbstractFreePointerSanityTest(5)
 
-@SolidityConfigMatrix(
-    withHeaders = true,
-    withOptimizeFlag = true
-)
 @ExtendWith(ForceZ3Timeout::class)
 @Z3Timeout(timeoutMs = 3000)
 @Tag(EXPENSIVE)
 class FreePointerSanityPartition6 : AbstractFreePointerSanityTest(6)
 
-@SolidityConfigMatrix(
-    withHeaders = true,
-    withOptimizeFlag = true
-)
 @ExtendWith(ForceZ3Timeout::class)
 @Z3Timeout(timeoutMs = 3000)
 @Tag(EXPENSIVE)
 class FreePointerSanityPartition7 : AbstractFreePointerSanityTest(7)
 
-@SolidityConfigMatrix(
-    withHeaders = true,
-    withOptimizeFlag = true
-)
 @ExtendWith(ForceZ3Timeout::class)
 @Z3Timeout(timeoutMs = 3000)
 @Tag(EXPENSIVE)

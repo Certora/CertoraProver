@@ -166,4 +166,52 @@ class DSAToSSATest : TACBuilderAuxiliaries() {
         val freeVars = TACExprFreeVarsCollector.getFreeVars(mMergedRhs)
         assertEquals(false, a in freeVars, "merged ITE in successor must not reference `a` directly")
     }
+
+    /**
+     * The join of one map starts with an arm def of another map, as in a dump whose blocks have no leading label:
+     * blocks 2 and 3 write `m` and join at block 1, whose first command is the plain copy `mOther = m`; blocks 1 and 4
+     * write `mOther` and join at block 5. Merging `mOther` deletes that copy, and merging `m` prepends its ITE at the
+     * same position, which must not bring the copy back.
+     */
+    @Test
+    fun mergeAtJoinHeadKeepsDeletedArmDef() {
+        val prog = TACProgramBuilder {
+            havoc(x)
+            havoc(y)
+            havoc(mSrcA)
+            havoc(mSrcB)
+            havoc(mOtherSrcB)
+            jumpCond(x)
+            jump {
+                jumpCond(y)
+                jump(2) {
+                    m assign mSrcA.asSym()
+                    jump(1) {
+                        mOther assign m.asSym()
+                        jump(5) {
+                            nop
+                        }
+                    }
+                }
+                jump(3) {
+                    m assign mSrcB.asSym()
+                    jump(1)
+                }
+            }
+            jump(4) {
+                mOther assign mOtherSrcB.asSym()
+                jump(5)
+            }
+        }
+
+        val rewritten = DSAToSSA.rewrite(prog.code)
+
+        for (map in listOf(m, mOther)) {
+            val defs = rewritten.code.values.flatten().filter {
+                it is TACCmd.Simple.AssigningCmd && it.lhs == map
+            }
+            assertEquals(1, defs.size, "expected exactly one def of ${map.namePrefix}, got $defs")
+        }
+        DSAChecker.checkFinalDSA(rewritten)
+    }
 }

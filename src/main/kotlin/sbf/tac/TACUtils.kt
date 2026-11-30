@@ -26,10 +26,14 @@ import sbf.domains.INumValue
 import sbf.domains.IOffset
 import sbf.domains.IPTANodeFlags
 import sbf.domains.PTAOffset
+import sbf.support.SolanaError
 import tac.MetaMap
 import vc.data.TACCmd
 import vc.data.TACExpr
 import vc.data.TACSymbol
+
+/** The width of an SBF register, and so of the widest memory access. */
+internal const val WIDEST_ACCESS_BYTES = 8L
 
 fun assign(lhs: TACSymbol.Var, rhs: TACExpr) = TACCmd.Simple.AssigningCmd.AssignExpCmd(lhs,rhs)
 
@@ -348,4 +352,28 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
         }
     }
     return tacVars
+}
+
+/**
+ * Variables [TACMemSplitter.getTACMemoryFromSummary] recorded for [locInst].
+ *
+ * Null means that method returned null, so the call is unreachable and the caller emits
+ * [unreachable]. Any other size than [expected], including zero, throws [SolanaError].
+ */
+context(SbfCFGToTAC<TNum, TOffset, TFlags>)
+internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>>
+    summaryTACVariables(
+    locInst: LocatedSbfInstruction,
+    expected: Int,
+    description: String,
+    cmds: MutableList<TACCmd.Simple>
+): List<TACSymbol.Var>? {
+    val recorded = mem.getTACMemoryFromSummary(locInst) ?: return null
+    if (recorded.size != expected) {
+        throw SolanaError(
+            "$description expected to extract $expected TAC variables from ${locInst.inst} " +
+                "but found ${recorded.size}"
+        )
+    }
+    return getTACVariables(locInst, cmds)
 }

@@ -1,0 +1,9 @@
+{
+  "assertMessages": {},
+  "rules": {
+      "rule_heap_exhausted": "UNKNOWN",
+      "rule_nondet_account_space_unknown_size": "UNKNOWN",
+      "rule_heap_fits": "SUCCESS",
+      "rule_heap_fits_fail": "FAIL"
+  }
+}

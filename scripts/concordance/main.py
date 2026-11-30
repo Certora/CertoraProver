@@ -16,9 +16,10 @@
 import argparse
 import logging
 
+from langchain_core.globals import set_debug
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_anthropic import ChatAnthropic
 
+from concordance.llm import ModelSettings, build_chat_model
 from concordance.logger import logger
 from concordance.workflows import execute_rewrite_workflow, generate_harness
 
@@ -26,16 +27,18 @@ def setup_argument_parser() -> argparse.ArgumentParser:
     """Configure command line argument parser."""
     parser = argparse.ArgumentParser(description="Certora Concordance Tool for Solidity Function Rewriting")
     parser.add_argument("input_file", help="Input Solidity file containing the function to process")
-    parser.add_argument("--harness-model", default="claude-sonnet-4-20250514",
-                        help="Model to use for harness generation (default: claude-sonnet-4-20250514)")
-    parser.add_argument("--rewrite-model", default="claude-opus-4-20250514",
-                        help="Model to use for function rewriting (default: claude-opus-4-20250514)")
-    parser.add_argument("--harness-tokens", type=int, default=1024,
-                        help="Token budget for harness generation (default: 1024)")
-    parser.add_argument("--rewrite-tokens", type=int, default=4096,
-                        help="Token budget for function rewriting (default: 4096)")
+    parser.add_argument("--harness-model", default="claude-sonnet-5-5",
+                        help="Model to use for harness generation (default: %(default)s)")
+    parser.add_argument("--rewrite-model", default="claude-opus-5-5",
+                        help="Model to use for function rewriting (default: %(default)s)")
+    parser.add_argument("--harness-tokens", type=int, default=64000,
+                        help="Maximum output tokens, thinking included, per harness generation response "
+                             "(default: %(default)s)")
+    parser.add_argument("--rewrite-tokens", type=int, default=64000,
+                        help="Maximum output tokens, thinking included, per rewriting response (default: %(default)s)")
     parser.add_argument("--thinking-tokens", type=int, default=2048,
-                        help="Token budget for thinking in rewriting (default: 2048)")
+                        help="Thinking budget for models without adaptive thinking (Claude 4.5 and earlier) "
+                             "(default: %(default)s)")
     parser.add_argument("--debug", action="store_true",
                         help="Enable debug logging output")
     parser.add_argument("--checkpoint-id", type=str, help="Checkpoint id for resuming workflows")
@@ -48,8 +51,7 @@ def setup_argument_parser() -> argparse.ArgumentParser:
 def setup_logging(debug: bool) -> None:
     """Configure logging based on debug flag."""
     if debug:
-        import langchain
-        langchain.debug = True  # type: ignore[attr-defined]
+        set_debug(True)
         logger.setLevel(logging.DEBUG)
         if not logger.handlers:
             handler = logging.StreamHandler()
@@ -59,29 +61,20 @@ def setup_logging(debug: bool) -> None:
 
 def create_harness_llm(args: argparse.Namespace) -> BaseChatModel:
     """Create and configure the harness generation LLM."""
-    llm = ChatAnthropic(
-        model_name=args.harness_model,
-        max_tokens_to_sample=args.harness_tokens,
-        temperature=0,
-        timeout=None,
-        max_retries=2,
-        stop=None
-    )
-    return llm
+    return build_chat_model(ModelSettings(
+        model=args.harness_model,
+        max_tokens=args.harness_tokens,
+        thinking_tokens=args.thinking_tokens,
+    ))
 
 
 def create_rewrite_llm(args: argparse.Namespace) -> BaseChatModel:
     """Create and configure the rewrite LLM."""
-    llm = ChatAnthropic(
-        model_name=args.rewrite_model,
-        max_tokens_to_sample=args.rewrite_tokens,
-        temperature=1,
-        timeout=None,
-        max_retries=2,
-        stop=None,
-        thinking={"type": "enabled", "budget_tokens": args.thinking_tokens}
-    )
-    return llm
+    return build_chat_model(ModelSettings(
+        model=args.rewrite_model,
+        max_tokens=args.rewrite_tokens,
+        thinking_tokens=args.thinking_tokens,
+    ))
 
 def main() -> int:
     """Main entry point for the concordance tool."""

@@ -1,0 +1,9 @@
+{
+  "CALLGRAPH": {
+    "set(uint256)": false
+  },
+  "POINTSTO": {
+    "FallOff-set(uint256)": false,
+    "set(uint256)": false
+  }
+}

@@ -247,7 +247,7 @@ open class SmtScript(val symbolTable: SmtSymbolTable) : AbstractFactorySmtScript
         res_sort: Sort,
         definition: SmtExp
     ): DefineFun {
-        symbolTable.registerDeclFun(simpleIdentifier(name), param_sorts.map { it.sort }, res_sort)
+        symbolTable.registerDeclFun(simpleIdentifier(name), param_sorts.map { it.sort }, res_sort, isDefined = true)
         return super.defineFun(name, param_sorts, res_sort, definition)
     }
 
@@ -290,7 +290,8 @@ object EmptySymbolTable : SmtSymbolTable() {
         name: Identifier,
         param_sorts: List<Sort>,
         res_sort: Sort,
-        isDatatypeConstructor: Boolean
+        isDatatypeConstructor: Boolean,
+        isDefined: Boolean,
     ) {
         throw UnsupportedOperationException("not allowed in EmptySymbolTable")
     }
@@ -318,14 +319,16 @@ open class SmtSymbolTable private constructor(private val scopeStack: Stack<Scop
 
     open fun registerDeclFun(
         name: Identifier, param_sorts: List<Sort>, res_sort: Sort,
-        isDatatypeConstructor: Boolean = false
+        isDatatypeConstructor: Boolean = false,
+        isDefined: Boolean = false,
     ) {
         if (scopeStack.peek().declaredFuns[name].let {
                 it != null && (it.param_sorts != param_sorts || it.res_sort != res_sort)
             }) {
             throw SmtSortException("function $name already declared/defined")
         }
-        scopeStack.peek().declaredFuns[name] = Declaration.Fun(name, param_sorts, res_sort, isDatatypeConstructor)
+        scopeStack.peek().declaredFuns[name] =
+            Declaration.Fun(name, param_sorts, res_sort, isDatatypeConstructor, isDefined)
     }
 
     fun hasSortDecl(name: String): Boolean = lookUpSort(name) != null
@@ -442,6 +445,8 @@ open class SmtSymbolTable private constructor(private val scopeStack: Stack<Scop
             val param_sorts: List<Sort>,
             val res_sort: Sort,
             val isDatatypeConstructor: Boolean,
+            /** Given by a `define-fun`, not declared. */
+            val isDefined: Boolean = false,
         ) : Declaration() {
             val functionSymbol: SmtFunctionSymbol =
                 SmtUnintpFunctionSymbol(id, Rank(param_sorts, res_sort))

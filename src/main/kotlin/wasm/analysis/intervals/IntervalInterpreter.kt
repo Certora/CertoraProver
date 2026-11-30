@@ -30,6 +30,9 @@ import analysis.numeric.simplequalifiedint.SimpleQualifiedIntState
 import analysis.numeric.simplequalifiedint.StatementInterpreter
 import com.certora.collect.*
 import evm.MASK_SIZE
+import tac.Tag
+import utils.*
+import vc.data.AssigningSummary
 import vc.data.TACCmd
 import vc.data.TACExpr
 import vc.data.TACKeyword
@@ -38,6 +41,7 @@ import vc.data.TACSymbol
 import vc.data.asTACSymbol
 import wasm.host.soroban.Val
 import java.math.BigInteger
+import java.util.concurrent.ConcurrentHashMap
 
 class IntervalInterpreter(
     val graph: TACCommandGraph,
@@ -88,12 +92,90 @@ class IntervalInterpreter(
         }
     }
 
+    /*
+     * Bytemap entries at constant addresses, kept as synthetic entries in the state. A `ByteStore` to a
+     * constant address records the value stored, and a `ByteLoad` from that address in the same bytemap
+     * reads it back, as TAC's key-per-address bytemaps do. Any other write to a bytemap forgets that
+     * bytemap's entries it may touch, and no more: a pointer reloaded from a forgotten entry is unbounded,
+     * and one store through it makes [wasm.analysis.memory.MemoryPartitionAnalysis] treat all of memory as
+     * writable.
+     */
+    private data class Slot(val base: String, val addr: BigInteger)
+
+    /** A bytemap's identity, ignoring meta. */
+    private fun TACSymbol.Var.bytemapId() = "$namePrefix!$callIndex"
+
+    private val slots = ConcurrentHashMap<TACSymbol.Var, Slot>()
+
+    private fun slotVar(base: TACSymbol.Var, addr: BigInteger) =
+        TACSymbol.Var("$SLOT_PREFIX${base.bytemapId()}!$addr", Tag.Bit256).also { slots[it] = Slot(base.bytemapId(), addr) }
+
+    /** Forget [base]'s slots at addresses in [range], or all of [base]'s slots when [range] is null. */
+    private fun forgetSlots(s: SimpleQualifiedIntState, base: TACSymbol.Var, range: IntValue?): SimpleQualifiedIntState =
+        s.s.keys
+            .filter { v ->
+                slots[v]?.let { slot ->
+                    slot.base == base.bytemapId() && (range == null || (slot.addr >= range.lb && slot.addr <= range.ub))
+                } == true
+            }
+            .takeIf { it.isNotEmpty() }
+            ?.let { gone -> SimpleQualifiedIntState(gone.fold(s.s) { m, v -> m - v }) }
+            ?: s
+
+    /** The bytemaps [cmd] may write, other than through a `ByteStore` or `ByteLongCopy`. */
+    private fun bytemapsWritten(cmd: TACCmd.Simple): Collection<TACSymbol.Var> = when (cmd) {
+        is TACCmd.Simple.SummaryCmd ->
+            ((cmd.summ as? AssigningSummary)?.let { it.mustWriteVars + it.mayWriteVars } ?: cmd.summ.variables)
+                .filter { it.tag == Tag.ByteMap }
+        is TACCmd.Simple.AssigningCmd -> listOf(cmd.lhs).filter { it.tag == Tag.ByteMap }
+        else -> listOf()
+    }
+
+    private fun stepMemory(cmd: TACCmd.Simple, input: SimpleQualifiedIntState, s: SimpleQualifiedIntState): SimpleQualifiedIntState =
+        when (cmd) {
+            is TACCmd.Simple.AssigningCmd.ByteLoad -> {
+                val loc = input.interpret(cmd.loc).x
+                val slot = loc.takeIf { it.isConstant }?.let { input.s[slotVar(cmd.base, it.c)] }
+                slot?.let { SimpleQualifiedIntState(s.s + (cmd.lhs to SimpleQualifiedInt(it.x))) } ?: s
+            }
+            is TACCmd.Simple.AssigningCmd.ByteStore -> {
+                val loc = input.interpret(cmd.loc).x
+                if (loc.isConstant) {
+                    val value = input.interpret(cmd.value).x
+                    val slot = slotVar(cmd.base, loc.c)
+                    if (value == IntValue.Nondet) {
+                        SimpleQualifiedIntState(s.s - slot)
+                    } else {
+                        SimpleQualifiedIntState(s.s + (slot to SimpleQualifiedInt(value)))
+                    }
+                } else {
+                    forgetSlots(s, cmd.base, loc.takeIf { it != IntValue.Nondet })
+                }
+            }
+            is TACCmd.Simple.ByteLongCopy -> {
+                val dst = input.interpret(cmd.dstOffset).x
+                val len = input.interpret(cmd.length).x
+                if (len.isConstant && len.c == BigInteger.ZERO) {
+                    s
+                } else {
+                    // The copy writes the keys [dst, dst + len).
+                    val range = runIf(dst != IntValue.Nondet && len != IntValue.Nondet) {
+                        IntValue(dst.lb, dst.ub + len.ub - BigInteger.ONE)
+                    }
+                    forgetSlots(s, cmd.dstBase, range)
+                }
+            }
+            else -> bytemapsWritten(cmd).fold(s) { acc, base -> forgetSlots(acc, base, null) }
+        }
+
     override val statementInterpreter = object : StatementInterpreter<SimpleQualifiedIntState>(
         expressionInterpreter = expressionInterpreter,
         pathSemantics = pathSemantics
     ) {
         override fun stepCommand(l: LTACCmd, toStep: SimpleQualifiedIntState, input: SimpleQualifiedIntState, whole: SimpleQualifiedIntState): SimpleQualifiedIntState =
-            super.stepCommand(l, toStep, input, whole).let { s ->
+            super.stepCommand(l, toStep, input, whole).let { stepped ->
+                stepMemory(l.cmd, input, stepped)
+            }.let { s ->
                 when (val cmd = l.cmd) {
                     is TACCmd.Simple.SummaryCmd -> {
                         when (val summ = cmd.summ) {
@@ -117,5 +199,9 @@ class IntervalInterpreter(
                     else -> s
                 }
             }
+    }
+
+    private companion object {
+        const val SLOT_PREFIX = "wasm!mem!slot!"
     }
 }

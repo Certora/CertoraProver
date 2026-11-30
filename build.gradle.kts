@@ -435,7 +435,7 @@ allprojects {
 
 		dependencies {
 			detektPlugins(project(":DetektRules"))
-			detektPlugins("com.github.certora.collections:detekt-treapability:${property("certora.collect.version")}")
+			detektPlugins("${property("certora.collect.group")}:detekt-treapability:${property("certora.collect.version")}")
 		}
 
 		tasks.withType<KotlinCompile> {
@@ -581,7 +581,7 @@ fun DependencyHandlerScope.applyCommon(projectName: String) {
 	implementation("com.github.komputing.khash:keccak:1.1.1")
 	implementation("com.github.ajalt.clikt:clikt:5.0.1")
 	implementation("org.apache.commons:commons-lang3:3.11")
-	implementation("com.github.certora.collections:collect:${property("certora.collect.version")}")
+	implementation("${property("certora.collect.group")}:collect:${property("certora.collect.version")}")
 	implementation("com.dylibso.chicory:runtime:${property("chicory.version")}")
 	implementation("org.ow2.asm:asm:9.7.1")
 	implementation("com.googlecode.owasp-java-html-sanitizer:owasp-java-html-sanitizer:20240325.1")

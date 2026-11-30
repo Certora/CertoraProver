@@ -373,11 +373,18 @@ sealed class TACSymbol : ITACSymbol, Tagged, TransformableSymEntity<TACSymbol>, 
             return true
         }
 
+        /** Computed on first use, like [String.hashCode]: subclass fields are not set yet when [Var]'s init runs. */
+        @kotlin.jvm.Transient
+        private var cachedHashCode = 0
+
         override fun hashCode(): Int {
-            var result: Int = namePrefix.hashCode()
-            result = 31 * result + callIndex.hashCode()
-            result = 31 * result + tag.hashCode()
-            return result
+            if (cachedHashCode == 0) {
+                var result: Int = namePrefix.hashCode()
+                result = 31 * result + callIndex.hashCode()
+                result = 31 * result + tag.hashCode()
+                cachedHashCode = result
+            }
+            return cachedHashCode
         }
 
         fun copy(

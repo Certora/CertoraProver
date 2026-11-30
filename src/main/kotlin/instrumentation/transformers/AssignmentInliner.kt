@@ -56,6 +56,20 @@ class AssignmentInliner(
 
     private val canBeReplacedWith = MutableReversibleMap<CmdPointer, TACSymbol>()
 
+    /**
+     * The variables some command writes other than as its [TACCmd.getModifiedVar] (a summary's or a call's writes).
+     * The def analysis does not see these writes, so across blocks a read after one would get the copy's value: a
+     * copy into such a variable is never propagated. A [ConditionalBlockSummary] is left out: its summarized blocks
+     * stay in the program, and their own assignments are the definitions the def analysis sees.
+     */
+    private val implicitlyWritten = g.commands.flatMapTo(mutableSetOf()) { (_, cmd) ->
+        if ((cmd as? TACCmd.Simple.SummaryCmd)?.summ is ConditionalBlockSummary) {
+            emptySet()
+        } else {
+            cmd.writtenVars() - setOfNotNull(cmd.getModifiedVar())
+        }
+    }
+
     private fun process() {
         code.topoSortFw.forEach(::processBlock)
     }
@@ -64,13 +78,15 @@ class AssignmentInliner(
         val blockDef = mutableMapOf<TACSymbol.Var, CmdPointer>()
 
         val quantifiedVars = buildSet {
-            g.lcmdSequence(b).map { it.cmd }.filterIsInstance<AssignExpCmd>().forEach {
-                it.rhs.subs.filterIsInstance<TACExpr.QuantifiedFormula>().forEach {
+            g.lcmdSequence(b).forEach { (_, cmd) ->
+                cmd.exprs().flatMap { it.subs }.filterIsInstance<TACExpr.QuantifiedFormula>().forEach {
                     addAll(it.quantifiedVars)
                 }
             }
         }
         g.lcmdSequence(b).forEach { (ptr, cmd) ->
+            val inPlaceVars = cmd.inPlaceVars()
+
             fun def(ptr: CmdPointer, v: TACSymbol.Var): Set<CmdPointer?>? =
                 blockDef[v]
                     ?.let { setOf(it) }
@@ -79,10 +95,11 @@ class AssignmentInliner(
                     }
 
             val mapper = object : DefaultTACCmdMapper() {
+                /** neither the variables [cmd] updates in place nor the quantified variables are replaced */
                 override fun mapSymbol(t: TACSymbol) =
-                    when (t) {
-                        is TACSymbol.Const -> t
-                        is TACSymbol.Var ->
+                    when {
+                        t !is TACSymbol.Var || t in inPlaceVars || t in quantifiedVars -> t
+                        else ->
                             def(ptr, t)
                                 ?.map { canBeReplacedWith[it] }
                                 ?.sameValueOrNull()
@@ -98,39 +115,29 @@ class AssignmentInliner(
                                 ?: t
                     }
 
+                /** a constant can't stand where only a variable may */
                 override fun mapVar(t: TACSymbol.Var) =
-                    if (t in quantifiedVars) {
-                        t
-                    } else {
-                        mapSymbol(t) as? TACSymbol.Var ?: t
-                    }
+                    mapSymbol(t) as? TACSymbol.Var ?: t
 
-                /** don't map the lhs */
                 override fun mapLhs(t: TACSymbol.Var) = t
-
-                /** can't map `base`, because it's also the implicit lhs */
-                override fun mapByteStore(t: TACCmd.Simple.AssigningCmd.ByteStore) =
-                    t.copy(loc = mapSymbol(t.loc), value = mapSymbol(t.value), meta = mapMeta(t.meta))
             }
 
-            // why only these?
-            // possibly because other commands have metas attached to variables on the rhs, and inlining other variables
-            // will erase these metas.
             val newCmd = when (cmd) {
-                is AssignExpCmd,
-                is TACCmd.Simple.AssigningCmd.ByteLoad,
-                is TACCmd.Simple.AssigningCmd.ByteStore,
-                is TACCmd.Simple.ByteLongCopy ->
-                    mapper.map(cmd)
+                // `TACSimpleSimple` turns these into a `Select` / `Store` annotated with the `ACCESS_PATHS` meta of
+                // their `loc` variable, and quantifier grounding matches reads to quantifier bodies by these
+                // annotations. A replacement keeps its own meta, so replacing `loc` drops the annotation and
+                // grounding misses instantiations: `Grounding/StaticArrayBoundedIndex` (`array0ForallRead`) turns
+                // from verified to violated.
+                is TACCmd.Simple.AssigningCmd.WordLoad,
+                is TACCmd.Simple.WordStore -> null
 
-                else -> null
+                else -> mapper.map(cmd)
             }
 
-
-            cmd.getModifiedVar()?.let {
-                blockDef[it] = ptr
-                // lhs can't be used as a replacement now.
-                canBeReplacedWith.removeValue(it)
+            for (v in cmd.writtenVars()) {
+                blockDef[v] = ptr
+                // a written variable can't be used as a replacement from here on.
+                canBeReplacedWith.removeValue(v)
             }
 
             if (newCmd is AssignExpCmd && newCmd.rhs.isSym) {
@@ -146,7 +153,8 @@ class AssignmentInliner(
                 }
 
                 // update the replacement map
-                if (filteringFunctions.isInlineable(lhs) &&
+                if (lhs !in implicitlyWritten &&
+                    filteringFunctions.isInlineable(lhs) &&
                     (!strict || rhs.isConst || filteringFunctions.isInlineable(rhs as TACSymbol.Var))
                 ) {
                     canBeReplacedWith[ptr] = rhs
@@ -161,6 +169,43 @@ class AssignmentInliner(
 
 
     companion object {
+        /**
+         * The variables [this] writes: its modified variable, a call's output buffer, and a summary's writes. A summary
+         * of an unknown kind is taken to write all its variables.
+         */
+        private fun TACCmd.Simple.writtenVars(): Set<TACSymbol.Var> =
+            setOfNotNull(getModifiedVar()) + when (this) {
+                is TACCmd.Simple.CallCore -> setOf(outBase)
+                is TACCmd.Simple.SummaryCmd ->
+                    when (val s = summ) {
+                        is AssigningSummary -> s.mayWriteVars + s.mustWriteVars
+                        is CallSummary -> setOf(s.outBase, s.callConvention.rawOut.base)
+                        is ICallCoreSummary -> setOfNotNull(s.outBase as? TACSymbol.Var)
+                        // they only read: an opcode summary follows the opcode's own (already written) commands, a
+                        // return summary wraps a return or revert
+                        is OpcodeSummary, is ReturnSummary -> emptySet()
+                        else -> s.variables
+                    }
+
+                else -> emptySet()
+            }
+
+        /**
+         * The variables [this] both reads and writes: a store's `base` (also its implicit lhs), a long copy's
+         * destination, a call's output buffer, and the variables a summary writes.
+         */
+        private fun TACCmd.Simple.inPlaceVars(): Set<TACSymbol.Var> =
+            when (this) {
+                is TACCmd.Simple.AssigningCmd.ByteStore,
+                is TACCmd.Simple.AssigningCmd.ByteStoreSingle,
+                is TACCmd.Simple.WordStore,
+                is TACCmd.Simple.ByteLongCopy,
+                is TACCmd.Simple.CallCore,
+                is TACCmd.Simple.SummaryCmd -> writtenVars()
+
+                else -> emptySet()
+            }
+
         fun inlineAssignments(
             code: CoreTACProgram,
             filteringFunctions: FilteringFunctions,

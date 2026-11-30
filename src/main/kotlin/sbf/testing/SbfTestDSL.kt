@@ -22,6 +22,7 @@ import sbf.disassembler.SbfRegister
 import sbf.disassembler.Label
 import datastructures.stdcollections.*
 import sbf.callgraph.CVTCore
+import vc.data.GeneratedAssertKind
 import kotlin.reflect.KProperty
 
 /**
@@ -294,6 +295,11 @@ object SbfTestDSL {
             SbfInstruction.Assert(c, MetaData(SbfMeta.USER_ASSERT())).push()
         }
 
+        /** An assert that the Prover inserted itself, of the given [kind]. */
+        fun assert(c: Condition, kind: GeneratedAssertKind) {
+            SbfInstruction.Assert(c, MetaData(SbfMeta.GENERATED_ASSERT_KIND to kind)).push()
+        }
+
         fun push(callName: String, callId: ULong) {
             val metaData = MetaData().plus(
                 SbfMeta.CALL_ID to callId
@@ -318,6 +324,12 @@ object SbfTestDSL {
 
         operator fun String.invoke() {
             SbfInstruction.Call(name = this).push()
+        }
+
+        fun callx(callee: Any) {
+            val reg = callee.builderValue
+            check(reg is BuilderValue.Reg) { "callx expects a register, got $callee" }
+            SbfInstruction.CallReg(reg.v).push()
         }
     }
 }

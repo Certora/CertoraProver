@@ -32,9 +32,17 @@ fun vc.data.TACCmd.printCmd(mapOfMetaMap: MutableMap<MetaMap, Int>) = when(this)
     else -> toStringNoMeta()
 }
 
+/**
+ * The quantified variables are a declaration position -- the grammar reduces `QVars(...)` through
+ * `varDeclList`, which accepts `name:tag:metaRef` -- so they print via [printBinder], meta ref included.
+ *
+ * The binder is the only place some metas live: [verifier.QuantifierAnnotator] attaches
+ * [verifier.PolarityCalculator.POLARITY] and [verifier.SKOLEM_VAR_NAME] to `quantifiedVars` alone, and
+ * [verifier.QuantiferRewriter] reads them back from there.
+ */
 fun TACExpr.QuantifiedFormula.printer(mapOfMetaMap: MutableMap<MetaMap,Int>): String {
     val quantifier = if (isForall) "Forall" else "Exists"
-    val varlist = quantifiedVars.joinToString(" ")
+    val varlist = quantifiedVars.joinToString(" ") { it.printBinder(mapOfMetaMap) }
     return "$quantifier( QVars($varlist) ${body.printExpr(mapOfMetaMap)})"
 }
 
@@ -92,6 +100,14 @@ fun TACExpr.AnnotationExp<*>.printer(mapOfMetaMap: MutableMap<MetaMap,Int>): Str
 fun TACSymbol.Var.printer(mapOfMetaMap: MutableMap<MetaMap, Int>): String {
     return toSMTRep() + printMetaString(mapOfMetaMap, this.meta)
 }
+
+/**
+ * A variable where it is BOUND rather than referenced -- a quantifier's or a [TACExpr.MapDefinition]'s
+ * parameter. Unlike [printer] it carries the tag, since nothing else declares these.
+ */
+fun TACSymbol.Var.printBinder(mapOfMetaMap: MutableMap<MetaMap, Int>) =
+    printDeclaration() + printMetaString(mapOfMetaMap, meta)
+
 fun TACExpr.Apply.printer(mapOfMetaMap: MutableMap<MetaMap, Int>) =
     "Apply($f ${ops.joinToString(" ") {it.printExpr(mapOfMetaMap)}})"
 
@@ -102,7 +118,7 @@ fun TACExpr.StructAccess.printer(mapOfMetaMap: MutableMap<MetaMap, Int>) = "Stru
 fun TACExpr.Unconstrained.printer() = "Unconstrained($tag)"
 
 fun TACExpr.MapDefinition.printer(mapOfMetaMap: MutableMap<MetaMap, Int>) =
-    "MapDefinition(${defParams.map { it.s }.joinToString(" ") { it.printDeclaration() }} -> ${
+    "MapDefinition(${defParams.joinToString(" ") { it.s.printBinder(mapOfMetaMap) }} -> ${
         definition.printExpr(mapOfMetaMap)
     } $tag)"
 

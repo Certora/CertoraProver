@@ -24,7 +24,6 @@ import sbf.cfg.SbfMeta
 import sbf.disassembler.SbfRegister
 import sbf.domains.*
 import vc.data.*
-import vc.data.tacexprutil.asSym
 import java.math.BigInteger
 
 /**
@@ -53,7 +52,9 @@ internal fun <TFlags : IPTANodeFlags<TFlags>> createStackVarsFromRange(
  *
  * @param variables maps offsets to TAC stack variables. There are potentially multiple offsets in case the pointer analysis kept track of sets.
  * @param reconstructedValues non-empty only when the load width does not match the last store width, causing the pointer analysis
- * to reconstruct the cell via split or merge. Maps each affected offset to the reconstructed value (possibly top) and the layout kind.
+ * to reconstruct the cell via split or merge. Maps each affected offset to its value, if the scalar domain knows it, and
+ * to the bytes of the stack variables it is made of. The value is that constant if there is one, else those bytes. An offset whose bytes do not
+ * cover the load exactly reads an unconstrained value.
  */
 context(SbfCFGToTAC<TNum, TOffset, TFlags>)
 internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> stackLoad(
@@ -61,50 +62,69 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
     base: TACExpr.Sym.Var,
     o: TACExpr.Sym.Const,
     variables : Map<PTAOffset, TACByteStackVariable>,
-    reconstructedValues: Map<PTAOffset, PTAMemSplitter.ReconstructedIntegerValue>,
+    reconstructedValues: Map<PTAOffset, PTAMemSplitter.ReconstructedIntegerValue<TACByteStackVariable>>,
     lhs: TACSymbol.Var
 ): List<TACCmd.Simple> {
     check(inst.isLoad)
 
     val isNarrowedLoad = inst.metaData.getVal(SbfMeta.NARROWED_LOAD) != null
+    val width = inst.access.width.toLong()
 
-    data class Resolution(val expr: TACExpr.Sym, val exact: Boolean)
-
-    fun resolveOffset(offset: PTAOffset, tacVar: TACByteStackVariable): Resolution {
-        val reconstructedValue = reconstructedValues[offset]
-            ?: return Resolution(tacVar.tacVar.asSym(), exact = true)
-
-        val knownConst = reconstructedValue.v.toLongOrNull()
-        return when {
-            knownConst != null ->
-                // Last store wrote a concrete constant: reconstruct exactly
-                Resolution(sbfTacB.mkConst(knownConst).asSym(), exact = true)
-            reconstructedValue.layout == PTAGraph.CellLayout.SPLIT && isNarrowedLoad ->
-                // Split cell with a narrowed load: use existing TAC variable and apply a mask
-                Resolution(tacVar.tacVar.asSym(), exact = true)
-            else ->
-                // Last store value is top: over-approximate with a fresh unconstrained variable
-                Resolution(vFac.mkFreshIntVar().asSym(), exact = false)
-        }
+    /** The value at [offset], or null if its bytes are unknown or do not cover the load exactly. */
+    fun resolveOffset(offset: PTAOffset, tacVar: TACByteStackVariable): TACExpr? {
+        val reconstructed = reconstructedValues[offset] ?: return tacVar.tacVar.asSym()
+        // A known constant is sign-extended, like stack variables and immediates, while the byte encoding is the
+        // zero-extended 64-bit value: a reconstructed negative constant only equals a negative immediate through here.
+        return reconstructed.v.toLongOrNull()?.let { sbfTacB.mkConst(it).asSym() }
+            ?: reconstructed.bytes?.let { reconstructFromStackBytes(it, width) }
     }
 
-    val resolutions = variables.mapValues { (offset, tacVar) -> resolveOffset(offset, tacVar) }
-    val stackLocs = resolutions.mapValues { (_, r) -> r.expr }
-    val exactReconstruction = resolutions.values.all { it.exact }
+    val resolved = variables.mapValues { (offset, tacVar) -> resolveOffset(offset, tacVar) }
+    val havocked = resolved.filterValues { it == null }.mapValues { vFac.mkFreshIntVar() }
+    val stackLocs = resolved.mapValues { (offset, expr) -> expr ?: havocked.getValue(offset).asSym() }
 
-    val debugCmd = if (!exactReconstruction) {
+    val debugCmds = if (havocked.isEmpty()) {
+        listOf()
+    } else {
         val msg = "Warning: this read on the stack does not match the last written bytes, " +
                   "but the pointer analysis is able to over-approximate the bytes from the last writes. " +
                   "Because of this over-approximation spurious counterexamples are possible."
-        listOf(Debug.ptaSplitOrMerge(msg, resolutions.values.filter { !it.exact }.mapNotNull { it.expr.asSym as? TACSymbol.Var } ))
-    } else {
-        listOf()
+        listOf(Debug.ptaSplitOrMerge(msg, havocked.values.toList()))
     }
 
     val rhs = resolveStackAccess(base, o, stackLocs)
-    return debugCmd + listOf(
-        assign(lhs, if (isNarrowedLoad) { sbfTacB.mask(rhs, inst.access.width.toLong() * 8) }  else { rhs })
+    return debugCmds + listOf(
+        assign(lhs, if (isNarrowedLoad) { sbfTacB.mask(rhs, width * 8) }  else { rhs })
     )
+}
+
+/**
+ * Return the [width]-byte value made of [bytes], or null if [bytes] do not cover each of the [width] bytes exactly once
+ * with pieces of 1, 2, 4, or 8 bytes.
+ *
+ * Every piece is masked, even one that starts at byte 0 of its variable: a stack store assigns the whole source register
+ * without truncating it to the store width, so the bits of a variable above the bytes that were stored are arbitrary.
+ */
+context(SbfCFGToTAC<TNum, TOffset, TFlags>)
+private fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> reconstructFromStackBytes(
+    bytes: List<ReconstructedBytes<TACByteStackVariable>>,
+    width: Long
+): TACExpr? {
+    val sortedBytes = bytes.sortedBy { it.loadedByte }
+    val pieceStarts = sortedBytes.runningFold(0L) { start, b -> start + b.size }
+    val isExactCover = sortedBytes.map { it.loadedByte } == pieceStarts.dropLast(1) && pieceStarts.last() == width
+    if (!isExactCover || sortedBytes.any { it.size !in listOf(1L, 2L, 4L, 8L) }) {
+        return null
+    }
+    return sortedBytes
+        .map { b ->
+            val v = b.source.tacVar.asSym()
+            val shiftedDown = if (b.sourceByte == 0L) { v } else { sbfTacB { v shiftRLog mkConst(b.sourceByte * 8) } }
+            val piece = sbfTacB.mask(shiftedDown, b.size * 8)
+            if (b.loadedByte == 0L) { piece } else { sbfTacB { piece shiftL mkConst(b.loadedByte * 8) } }
+        }
+        // The pieces occupy disjoint bits, so adding them is the same as or-ing them, and easier on the solver.
+        .reduce { acc, piece -> sbfTacB { acc add piece } }
 }
 
 /**
@@ -182,7 +202,7 @@ context(SbfCFGToTAC<TNum, TOffset, TFlags>)
 internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> resolveStackAccess(
     base: TACExpr.Sym.Var,
     o: TACExpr.Sym.Const,
-    stackLocs : Map<PTAOffset, TACExpr.Sym>
+    stackLocs : Map<PTAOffset, TACExpr>
 ): TACExpr {
     check(stackLocs.isNotEmpty()) {"resolveStackAccess does not expect an empty map"}
     val reversedStackLocs = stackLocs.toList().reversed()

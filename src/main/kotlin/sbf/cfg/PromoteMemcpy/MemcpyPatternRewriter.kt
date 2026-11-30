@@ -78,6 +78,8 @@ fun <D, TNum, TOffset> findMemcpyRewritesIntraBlock(
         when {
             inst.isSaveScratchRegisters() ->  curStackDepth++
             inst.isRestoreScratchRegisters() -> curStackDepth--
+            // the debugger's instructions only read registers: they neither end a pattern nor kill a load
+            inst is SbfInstruction.Debug -> {}
             inst is SbfInstruction.Mem -> {
                 if (inst.isLoad) {
                     defLoads[(inst.value as Value.Reg).r] = locInst to curStackDepth

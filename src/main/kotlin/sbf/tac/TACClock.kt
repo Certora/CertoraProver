@@ -69,8 +69,8 @@ class Clock(mkFreshIntVar: (prefix: String)-> TACSymbol.Var) {
         check(SolanaFunction.from(inst.name) == SolanaFunction.SOL_SET_CLOCK_SYSVAR)
 
         val cmds = mutableListOf<TACCmd.Simple>()
-        val tacVars = getTACVariables(locInst, cmds)
-        check(tacVars.size == 5) {"TAC Clock::set expected to extract 5 TAC variables from ${locInst.inst}"}
+        val tacVars = summaryTACVariables(locInst, 5, "TAC Clock::set", cmds)
+            ?: return unreachable(inst)
         val (v1, v2, v3, v4, v5) = tacVars
         cmds += Debug.startFunction("sol_set_clock_sysvar")
         cmds += assign(slot, v1.asSym())
@@ -98,8 +98,8 @@ class Clock(mkFreshIntVar: (prefix: String)-> TACSymbol.Var) {
         )
 
         val cmds = mutableListOf<TACCmd.Simple>()
-        val tacVars = getTACVariables(locInst, cmds)
-        check(tacVars.size == 5) {"TAC Clock::get expected to extract 5 TAC variables from ${locInst.inst}"}
+        val tacVars = summaryTACVariables(locInst, 5, "TAC Clock::get", cmds)
+            ?: return unreachable(inst)
         val (v1, v2, v3, v4, v5) = tacVars
         cmds += Debug.startFunction("sol_get_clock_sysvar")
         cmds += assign(v1, slot.asSym())

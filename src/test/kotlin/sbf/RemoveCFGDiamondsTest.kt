@@ -22,6 +22,7 @@ import sbf.analysis.NPAnalysis
 import sbf.cfg.*
 import sbf.disassembler.*
 import sbf.domains.MemorySummaries
+import sbf.dwarf.DWARFCfgEdgeLabel
 import sbf.testing.SbfTestDSL
 import org.junit.jupiter.api.*
 
@@ -419,6 +420,57 @@ class RemoveCFGDiamondsTest {
         // Since this program has a diamond of 4 blocks (entry, true, false, exit) then removing the diamond means
         // reducing the number of blocks by 2.
         Assertions.assertEquals(true, numBlocksAfter == numBlocksBefore -2)
+    }
+
+    /**
+     * Each arm of a diamond carries the debugger's frame pops for its own path to the exit. Removing the diamond
+     * keeps one arm's pops, the false (assignment) arm's: both would pop the frame twice on the one remaining path.
+     */
+    @Test
+    fun `removing a diamond keeps one arm's debugger frame pops`() {
+        val cfg = SbfTestDSL.makeCFG("entrypoint", normalize = false) {
+            bb(0) {
+                r9 = 1
+                br(CondOp.EQ(r0, 0), 1, 2)
+            }
+            bb(1) {
+                goto(3)
+            }
+            bb(2) {
+                r9 = r1
+                goto(3)
+            }
+            bb(3) {
+                r10[-300] = r9 // to keep alive r9 in bb 3
+                exit()
+            }
+        }
+        fun annotations(depth: ULong) = listOf(DWARFCfgEdgeLabel.ScopeEnd.FunctionEnds(depth, true))
+        fun pop(depth: ULong) = SbfInstruction.Debug(setOf(), MetaData(SbfMeta.SBF_DWARF_DEBUG_ANNOTATIONS to annotations(depth)))
+        cfg.getMutableBlock(Label.Address(1))!!.add(0, pop(1UL))
+        cfg.getMutableBlock(Label.Address(2))!!.add(0, pop(2UL))
+        println("$cfg")
+
+        removeCFGDiamondsAndCleanup(cfg, "After removing diamonds: ")
+
+        Assertions.assertEquals(1, numOfSelect(cfg))
+        val entryInsts = cfg.getEntry().getInstructions()
+        val select = entryInsts.filterIsInstance<SbfInstruction.Select>().single()
+        Assertions.assertTrue(
+            checkSelect(select,
+                Value.Reg(SbfRegister.R9),
+                Condition(CondOp.EQ, Value.Reg(SbfRegister.R0), Value.Imm(0UL)),
+                Value.Imm(1UL),
+                Value.Reg(SbfRegister.R1)
+            )
+        ) { "unexpected $select" }
+        val debugs = cfg.getBlocks().values.flatMap { b -> b.getInstructions().filterIsInstance<SbfInstruction.Debug>() }
+        Assertions.assertEquals(
+            listOf(annotations(2UL)),
+            debugs.map { it.metaData.getVal(SbfMeta.SBF_DWARF_DEBUG_ANNOTATIONS) }
+        )
+        // the kept pop is on the entry's path, after the select that replaced the false arm's assignment
+        Assertions.assertTrue(entryInsts.indexOf(select) < entryInsts.indexOf(debugs.single())) { "unexpected order in $cfg" }
     }
 
     @Test

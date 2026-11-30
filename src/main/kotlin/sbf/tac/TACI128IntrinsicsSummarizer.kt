@@ -69,6 +69,8 @@ internal fun <TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANo
         cmds.add(havoc(highV))
     } else {
         val res = vFac.mkFreshIntVar()
+        // An explicit havoc gives every execution of the call (e.g., every unrolled loop iteration) its own value
+        cmds.add(havoc(res))
         cmds.addAll(inRange(res, BigInteger.ZERO ..< BigInteger.TWO.pow(128), true))
         cmds.addAll(splitU128(res.asSym(), lowV, highV))
     }

@@ -86,6 +86,9 @@ class BranchAwareSimplifier private constructor(code: CoreTACProgram) {
      */
     private fun availableEqual(ptr: CmdPointer, vn: ValueNumber, tag: Tag): TACSymbol.Var? =
         gvn.vnOfDef.keysOf(vn)
+            // lazily: in a long run of definitions of one value, the first is usually the one, and this is asked of
+            // every definition in it
+            .asSequence()
             .mapNotNull { defPtr -> g.elab(defPtr).cmd.getLhs()?.takeIf { it.tag == tag }?.to(defPtr) }
             .firstOrNull { (_, defPtr) -> dom.strictlyDominates(defPtr, ptr) }
             ?.first

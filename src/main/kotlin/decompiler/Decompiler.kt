@@ -29,6 +29,7 @@ import bridge.ContractInstanceInSDC
 import bridge.EVMExternalMethodInfo
 import bridge.Method
 import com.certora.collect.*
+import compiler.JumpType
 import compiler.SourceContext
 import config.Config
 import config.OUTPUT_NAME_DELIMITER
@@ -53,6 +54,7 @@ import java.math.BigInteger
 
 
 private val logger = Logger(LoggerTypes.DECOMPILER)
+private val bytecodeLogger = Logger(LoggerTypes.BYTECODE)
 private val loggerTimes = Logger(LoggerTypes.TIMES)
 
 private typealias EVMStack = PersistentStack<Decompiler.EVMValue>
@@ -107,14 +109,27 @@ class Decompiler private constructor(
         private const val SWAP_STACK_POS = 0
         private val SWAP_VAR = TACSymbol.Var.stackVar(SWAP_STACK_POS)
 
+        fun formatCmd(pc: EVMPC, cmd: EVMCommand): String {
+            return "$pc: ${cmd.inst}" + when (cmd.meta.jumpType) {
+                null, JumpType.UNKNOWN, JumpType.REGULAR -> ""
+                JumpType.ENTER -> " (enter)"
+                JumpType.EXIT -> " (exit)"
+            }
+        }
+
         fun decompileEVM(
             bytecode: DisassembledEVMBytecode,
             instance: ContractInstanceInSDC
         ): DecompiledContract {
 
-            logger.debug { "EVM Assembly:"}
-            for ((pc, cmd) in bytecode.disassembledCode) {
-                logger.debug { "$pc: ${cmd.inst.opcode.toString(16).padStart(2, '0')} ${cmd.inst}" }
+            bytecodeLogger.debug {
+                buildString {
+                    appendLine("Full contract ${instance.name}: {")
+                    for ((pc, cmd) in bytecode.disassembledCode) {
+                        appendLine("  ${formatCmd(pc, cmd)}")
+                    }
+                    appendLine("}")
+                }
             }
 
             val methodsForDispatchAnalysis = instance.getOrdinaryMethods().map { method ->
@@ -282,9 +297,11 @@ class Decompiler private constructor(
             pc += inst.bytecodeSize
         }
 
-        // Start with an INVALID instruction, in case the user code falls through to the synthetic code
+        // Start with a STOP instruction, in case the user code falls through to the synthetic code. The disassembly
+        // covers every byte of the bytecode, so falling through here means running past the end of the code, which
+        // the EVM treats as STOP.
         syntheticCodeStartPC = pc
-        emit(INVALID)
+        emit(STOP)
 
         // Generate the jump thunk, which is a "switch" across all possible jump targets
         if (Config.JumpThunkDepthLimit.get() > 0) {
@@ -1524,6 +1541,36 @@ class Decompiler private constructor(
         // Get all block instances
         val blockInstances = computeBlockInstances(dispatch)
 
+        // Same end as interpretBlock: a terminator, or the instruction before the next JUMPDEST.
+        // A block that starts at JUMPDEST still includes that opcode.
+        bytecodeLogger.info {
+            buildString {
+                appendLine("\nMethod $contractName::$methodName: {")
+
+                blockInstances.keys.mapToSet { it.pc }.sorted().forEach { block ->
+                    appendLine("  Block $block: {")
+                    var pc = block
+                    while (true) {
+                        val cmd = code[pc] ?: break
+                        appendLine("    ${formatCmd(pc, cmd)}")
+                        when (cmd.inst) {
+                            JUMPI, JUMP, RETURN, REVERT, SELFDESTRUCT, STOP, INVALID -> break
+                            else -> {
+                                val next = pc + cmd.inst.bytecodeSize
+                                if (code[next]?.inst == JUMPDEST) {
+                                    break
+                                }
+                                pc = next
+                            }
+                        }
+                    }
+                    appendLine("  }")
+                }
+
+                appendLine("} // End of $contractName::$methodName")
+            }
+        }
+
         // Translate each block instance from EVM to TAC
         val blocks = mutableMapOf<NBId, List<TACCmd>>()
         var commandCount = 0
@@ -1577,7 +1624,8 @@ class Decompiler private constructor(
                             Config.RecursionErrorAsAssertInAllCases.get() -> listOf(
                                 TACCmd.Simple.AssertCmd(
                                     TACSymbol.False,
-                                    "Recursion protection ${1024 - Config.RecursionLimitHeuristic.get()}"
+                                    "Recursion protection ${1024 - Config.RecursionLimitHeuristic.get()}",
+                                    MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.RECURSION_LIMIT)
                                 ),
                                 TACCmd.EVM.StopCmd
                             )
@@ -1589,7 +1637,8 @@ class Decompiler private constructor(
                         is InterpretedBlockInfo.StackSizeLimitReached -> listOf(
                             TACCmd.Simple.AssertCmd(
                                 TACSymbol.False,
-                                "EVM stack overflow at PC ${error.errorPC} (soft, limit: ${1024 - Config.RecursionLimitHeuristic.get()})"
+                                "EVM stack overflow at PC ${error.errorPC} (soft, limit: ${1024 - Config.RecursionLimitHeuristic.get()})",
+                                MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.STACK_SIZE_LIMIT)
                             ),
                             TACCmd.EVM.StopCmd
                         )
@@ -1604,7 +1653,8 @@ class Decompiler private constructor(
                         is InterpretedBlockInfo.IllegalJumpTarget -> listOf(
                             TACCmd.Simple.AssertCmd(
                                 TACSymbol.False,
-                                "EVM instruction at PC ${error.errorPC} jumps to unknown destination ${error.target.toBigInteger()}, from ${error.target.immediateSource}.  Possible unresolved function pointer."
+                                "EVM instruction at PC ${error.errorPC} jumps to unknown destination ${error.target.toBigInteger()}, from ${error.target.immediateSource}.  Possible unresolved function pointer.",
+                                MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.UNRESOLVED_JUMP)
                             ),
                             TACCmd.EVM.StopCmd
                         )

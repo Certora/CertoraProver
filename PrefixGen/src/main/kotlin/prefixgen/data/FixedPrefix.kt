@@ -30,11 +30,17 @@ import utils.KSerializable
  *
  * [setup] is a sequence of literal Solidity syntax that effectts the bindings of [storageVars] and the external calls.
  * The exact sequence of external calls in [setup] is represented by [currCalls], which is a list of sighashes.
+ *
+ * A non-empty prefix is built by the [prefixgen.Resumer] from a test case and one of its counterexamples; the
+ * newest segment of [setup] replays that test case. [source] is the path of that test case relative to the root of
+ * the exploration tree, when the prefix was built during an exploration. The source's own prefix has a [source] of
+ * its own, so following the links from a test case replays its whole prefix, oldest segment first.
  */
 @Treapable
 @KSerializable
 data class FixedPrefix(
     val storageVars: Set<VarDef>,
     val setup: List<String>,
-    val currCalls: List<String>
+    val currCalls: List<String>,
+    val source: String? = null
 ) : AmbiSerializable

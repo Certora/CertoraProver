@@ -19,6 +19,7 @@ package analysis.opt
 
 import analysis.ExprView
 import analysis.enarrow
+import datastructures.*
 import datastructures.stdcollections.*
 import log.*
 import tac.NBId
@@ -72,8 +73,16 @@ class NegationNormalizer(val code: CoreTACProgram) {
             .filter { it.value.size >= 2 }
             .keys
 
-        // `negated[a] == b` means that `!a` can be replaced by `b`.
-        private val negated = mutableMapOf<TACSymbol.Var, TACSymbol.Var>()
+        /**
+         * `negated[a] == b` means that `!a` can be replaced by `b`. Once `b` is assigned, whatever was a negation of
+         * its old value is not one of the new value, and is dropped:
+         * ```
+         *   c := !s
+         *   s := c || s
+         *   x := ite(c, t, e)     // c is not !s here
+         * ```
+         */
+        private val negated = MutableReversibleMap<TACSymbol.Var, TACSymbol.Var>()
 
         /** Returns the furthest away equiv var */
         private fun equivPos(v: TACSymbol.Var): TACSymbol.Var {
@@ -165,11 +174,12 @@ class NegationNormalizer(val code: CoreTACProgram) {
             }
         }
 
-        // check for reassignments
         fun process() {
             g.lcmdSequence(nbid).forEach { lcmd ->
                 val (ptr, cmd) = lcmd
-                if (cmd.getLhs() in doublyAssigned) {
+                val lhs = cmd.getLhs()
+                if (lhs in doublyAssigned) {
+                    lhs?.let(negated::removeValue)
                     return@forEach
                 }
                 when (cmd) {
@@ -211,6 +221,8 @@ class NegationNormalizer(val code: CoreTACProgram) {
 
                     else -> Unit
                 }
+                // after the command is handled, as its rhs reads the old value
+                lhs?.let(negated::removeValue)
             }
         }
     }

@@ -1,0 +1,12 @@
+{
+	"rules": {
+		"reclaimReturns": "FAIL",
+		"scratchReturns": "FAIL",
+		"envfreeFuncsStaticCheck": {
+			"SUCCESS": [
+				"reclaim(uint256)",
+				"scratch(uint256)"
+			]
+		}
+	}
+}

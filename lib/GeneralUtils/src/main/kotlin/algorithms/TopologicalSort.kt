@@ -64,6 +64,30 @@ inline fun <T> deRecurse(
     }
 }
 
+/**
+ * The nodes of the tree under [root] in preorder, as a lazy sequence that can be walked more than once. Uses an
+ * explicit stack, so deep trees don't overflow the JVM stack, and allocates nothing per node beyond what [children]
+ * does. Much cheaper than the recursive `sequenceOf(root) + children(root).asSequence().flatMap { ... }`.
+ */
+fun <T : Any> preorderSequence(root: T, children: (T) -> List<T>): Sequence<T> =
+    Sequence { PreorderIterator(root, children) }
+
+private class PreorderIterator<T : Any>(root: T, private val children: (T) -> List<T>) : Iterator<T> {
+    private val stack = mutableListOf(root)
+
+    override fun hasNext() = stack.isNotEmpty()
+
+    override fun next(): T {
+        val top = stack.removeLastOrNull() ?: throw NoSuchElementException()
+        // pushed in reverse, so they pop in order
+        val cs = children(top)
+        for (i in cs.lastIndex downTo 0) {
+            stack += cs[i]
+        }
+        return top
+    }
+}
+
 
 /**
  * Returns the nodes of a DAG in topological order, sinks first. Throws [TopologicalOrderException] if there is a cycle.

@@ -376,7 +376,11 @@ object TACModSimplifier {
                 if (optimistic) {
                     TACCmd.Simple.AssumeCmd(condVar, msg, meta)
                 } else {
-                    TACCmd.Simple.AssertCmd(condVar, msg, meta)
+                    TACCmd.Simple.AssertCmd(
+                        condVar,
+                        msg,
+                        meta + (TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.CANNOT_OVERFLOW)
+                    )
                 }
             ).withDecls(condVar)
         }.patchForEach(code) { (ptr, cmds) -> addBefore(ptr, cmds) }

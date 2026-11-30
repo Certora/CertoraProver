@@ -1,0 +1,36 @@
+[package]
+name = "soroban-minimal-basic"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+
+[lib]
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { version = "20.3.1" }
+
+[dependencies.cvlr]
+version = "=0.5.0"
+default-features = false
+
+[dependencies.cvlr-soroban-derive]
+version = "=0.4.0"
+
+[dev-dependencies]
+soroban-sdk = { version = "20.3.1", features = ["testutils"] }
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
+
+[profile.release-with-logs]
+inherits = "release"
+debug-assertions = true

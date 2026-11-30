@@ -1,0 +1,80 @@
+{
+ "Box_0": {
+  "primary_contract": "Box",
+  "primary_contract_address": "00000000ce4604a0000000000000000000000003",
+  "srclist": {},
+  "sdc_name": "Box_0",
+  "library_addresses": [],
+  "sourceDir": ".",
+  "origSourceDir": ".",
+  "contracts": [
+   {
+    "name": "Box",
+    "original_file": "src/Box.sol",
+    "file": "src/Box.sol",
+    "address": "00000000ce4604a0000000000000000000000003",
+    "methods": [
+     {
+      "name": "fill",
+      "fullArgs": [
+       {
+        "location": "memory",
+        "typeDesc": {
+         "type": "Array",
+         "dynamicArrayBaseType": {
+          "type": "Primitive",
+          "primitiveName": "uint256"
+         }
+        }
+       }
+      ],
+      "returns": [],
+      "sighash": "aaaaaaaa",
+      "notpayable": true,
+      "stateMutability": "nonpayable",
+      "visibility": "external",
+      "paramNames": [
+       "a0"
+      ],
+      "isLibrary": false,
+      "contractName": "Box"
+     },
+     {
+      "name": "spawn",
+      "fullArgs": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "type": "Primitive",
+         "primitiveName": "uint256"
+        }
+       }
+      ],
+      "returns": [
+       {
+        "location": "stack",
+        "typeDesc": {
+         "type": "Primitive",
+         "primitiveName": "address"
+        }
+       }
+      ],
+      "sighash": "bbbbbbbb",
+      "notpayable": true,
+      "stateMutability": "nonpayable",
+      "visibility": "external",
+      "paramNames": [
+       "a0"
+      ],
+      "isLibrary": false,
+      "contractName": "Box"
+     }
+    ],
+    "bytecode": "",
+    "srcmap": "",
+    "storageLayout": null,
+    "solidityTypes": []
+   }
+  ]
+ }
+}

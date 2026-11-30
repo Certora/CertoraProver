@@ -23,6 +23,7 @@ import sbf.domains.PTAField
 import datastructures.stdcollections.*
 import dwarf.DebugInfoReader
 import utils.*
+import java.math.BigInteger
 
 /**
  * For cases that users should be able to solve themselves
@@ -60,7 +61,7 @@ class PtrExprErrStackDeref(val field: PTAField): PointerExpressionError()
 /**
  * Pointer analysis specific errors
  */
-open class PointerAnalysisError(val devInfo: DevErrorInfo, userInfo: UserErrorInfo)
+open class PointerAnalysisError(val devInfo: DevErrorInfo, val userInfo: UserErrorInfo)
     : SolanaError(FormattedErrorMessage(devInfo.locInst, devInfo.msg, userInfo).toString(), devInfo.locInst?.getSourceLocationInSourcesDir())
 
 private const val helpSummarizationIsNeeded = "check if there are unexpected external functions that return references (directly or indirectly) and summarize them explicitly.\n" +
@@ -167,6 +168,15 @@ private val stackCannotBeScalarizedAfterMemcpy = UserErrorInfo(
            "\t(3) consider restructuring code to avoid conditional pointer assignments",
     code = 3310)
 
+private val undecidedSolAllocFree = UserErrorInfo(
+    msg = "cannot tell whether a call to \"sol_alloc_free_\" allocates or frees memory",
+    note = "\"sol_alloc_free_(size, free_addr)\" allocates \"size\" bytes when \"free_addr\" is 0 and frees \"free_addr\" otherwise.\n" +
+           "Here \"free_addr\" is neither known to be 0 nor known to be a pointer.\n" +
+           "The call is most likely reached by inlining Rust's System allocator (e.g., \"__rdl_realloc\")",
+    help = "To resolve this error consider summarizing the function that calls the allocator " +
+        "in one of the summary files passed to the option \"solana_summaries\"",
+    code = 3311)
+
 class UnknownStackPointerError(devInfo: DevErrorInfo)
     : PointerAnalysisError(devInfo, userInfo = unknownStackPointer)
 
@@ -197,18 +207,28 @@ class ConflictingHeapUsage(devInfo: DevErrorInfo)
 class StackCannotBeScalarizedAfterMemcpyError(devInfo: DevErrorInfo)
     : PointerAnalysisError(devInfo, userInfo = stackCannotBeScalarizedAfterMemcpy)
 
-class NoAssertionError(rule: String) : SolanaError(
-    FormattedErrorMessage(
-        locInst = null,
-        userInfo = UserErrorInfo(
-            msg  = "Nothing to verify. Rule $rule has no assertions",
-            note = "Check the following:\n" +
-                "\t(1) there are calls to Certora asserts in the rule or functions that it calls\n" +
-                "\t(2) there are runtime errors or undefined behavior that allowed the compiler to establish that all specified assertions are unreachable",
-            help ="",
-            code = 4000
-        ),
-        devMsg = "").toString())
+class UndecidedSolAllocFreeError(devInfo: DevErrorInfo)
+    : PointerAnalysisError(devInfo, userInfo = undecidedSolAllocFree)
+
+class NoAssertionError private constructor(
+    val userInfo: UserErrorInfo,
+) : SolanaError(
+    FormattedErrorMessage(locInst = null, devMsg = "", userInfo = userInfo).toString(),
+) {
+    val locInst: LocatedSbfInstruction? = null
+    val devMsg: String = ""
+
+    constructor(rule: String) : this(noAssertionUserInfo(rule))
+}
+
+private fun noAssertionUserInfo(rule: String) = UserErrorInfo(
+    msg = "Nothing to verify. Rule $rule has no assertions",
+    note = "Check the following:\n" +
+        "\t(1) there are calls to Certora asserts in the rule or functions that it calls\n" +
+        "\t(2) there are runtime errors or undefined behavior that allowed the compiler to establish that all specified assertions are unreachable",
+    help = "",
+    code = 4000,
+)
 
 class NoAssertionAfterSlicerError(rule: String) : SolanaError(
     FormattedErrorMessage(
@@ -270,27 +290,108 @@ private fun nearestPowerOfTwo(n: Int): Int {
     }
 }
 
-class SmashedStack(locInst: LocatedSbfInstruction?, extraSpace: Int) : SolanaError(
-    FormattedErrorMessage(
+class SmashedStack private constructor(
+    val userInfo: UserErrorInfo,
+    val locInst: LocatedSbfInstruction?,
+    val devMsg: String,
+) : SolanaError(FormattedErrorMessage(locInst, devMsg, userInfo).toString()) {
+    constructor(locInst: LocatedSbfInstruction?, extraSpace: Int) : this(
+        userInfo = smashedStackUserInfo(extraSpace),
         locInst = locInst,
-        userInfo = UserErrorInfo(
-            msg  = "Current stack size is ${SolanaConfig.StackFrameSize.get()} and stack offset exceeded max offset by $extraSpace",
-            note = "",
-            help = "Please increase the stack size with option \"-${SolanaConfig.StackFrameSize.name} ${nearestPowerOfTwo(SolanaConfig.StackFrameSize.get() + extraSpace)}\".",
-            code = 6000
-        ),
-        devMsg = if (locInst != null) {"${locInst.inst}"} else { "" }).toString())
+        devMsg = if (locInst != null) { "${locInst.inst}" } else { "" },
+    )
+}
 
-class UnsupportedCall(locInst: LocatedSbfInstruction, msg: String, function: String) : SolanaError(
-    FormattedErrorMessage(
+private fun smashedStackUserInfo(extraSpace: Int) = UserErrorInfo(
+    msg = "Current stack size is ${SolanaConfig.StackFrameSize.get()} " +
+        "and stack offset exceeded max offset by $extraSpace",
+    note = "",
+    help = "Please increase the stack size with option \"-${SolanaConfig.StackFrameSize.name} ${
+        nearestPowerOfTwo(SolanaConfig.StackFrameSize.get() + extraSpace)
+    }\".",
+    code = 6000,
+)
+
+class FrameOverlapsStackArguments private constructor(
+    val userInfo: UserErrorInfo,
+    val locInst: LocatedSbfInstruction,
+    val devMsg: String,
+) : SolanaError(FormattedErrorMessage(locInst, devMsg, userInfo).toString()) {
+    constructor(function: String, lowestAccess: FrameAccess) : this(
+        userInfo = frameOverlapsStackArgumentsUserInfo(function, -lowestAccess.offset),
+        locInst = lowestAccess.locInst,
+        devMsg = "${lowestAccess.locInst.inst}",
+    )
+}
+
+private fun frameOverlapsStackArgumentsUserInfo(function: String, frameBytes: Long): UserErrorInfo {
+    val stackSizeOption = "-${SolanaConfig.StackFrameSize.name}"
+    return UserErrorInfo(
+        msg = "Function \"$function\" uses at least $frameBytes bytes of stack, more than the " +
+            "$SBF_COMPILED_STACK_FRAME_SIZE-byte frame it was compiled for, and it passes arguments on the stack",
+        note = "A call with more than five arguments stores the extra ones at the bottom of the compiled frame, " +
+            "from r10 - $SBF_COMPILED_STACK_FRAME_SIZE up. The locals of this function extend below that, so the " +
+            "compiled program overwrites some of its own locals with those arguments. This is undefined behavior " +
+            "on-chain, and \"$stackSizeOption\" cannot model it.",
+        help = "Reduce the stack usage of this function to at most $SBF_COMPILED_STACK_FRAME_SIZE bytes, " +
+            "for example by moving large locals to the heap with Box or by splitting the function.",
+        code = 6002,
+    )
+}
+
+class HeapExhausted private constructor(
+    val userInfo: UserErrorInfo,
+) : SolanaError(FormattedErrorMessage(locInst = null, devMsg = "", userInfo).toString()) {
+    constructor(capacity: ULong, reached: BigInteger) : this(heapExhaustedUserInfo(capacity, reached))
+}
+
+/** The largest value "-solanaHeapSize" accepts. */
+private val maxHeapSizeOption: BigInteger = BigInteger.valueOf(minOf(Int.MAX_VALUE.toLong(), MAX_HEAP_SIZE - 1))
+
+private fun heapExhaustedHelp(reached: BigInteger): String {
+    val option = "-${SolanaConfig.HeapSize.name}"
+    return if (reached > maxHeapSizeOption) {
+        "The rule needs more heap than the largest bound \"$option\" accepts ($maxHeapSizeOption). " +
+            "Reduce the allocations in the rule, or give the unknown-size ones a smaller default with " +
+            "\"-${SolanaConfig.TACHeapAllocSize.name}\"."
+    } else {
+        val nextPowerOfTwo = BigInteger.ONE.shiftLeft(reached.bitLength())
+        "Please increase the heap bound with option \"$option N\", " +
+            "where N is at least ${nextPowerOfTwo.min(maxHeapSizeOption)}."
+    }
+}
+
+private fun heapExhaustedUserInfo(capacity: ULong, reached: BigInteger) = UserErrorInfo(
+    msg = "Heap allocations in this rule reached $reached bytes, " +
+        "exceeding the bound of $capacity bytes set by \"-${SolanaConfig.HeapSize.name}\"",
+    note = "The bound counts the heap allocation sites in the translated rule: each site gets its own addresses " +
+        "and nothing is freed. It is not the program's runtime heap usage, which can be well within its limits.\n" +
+        "An allocation whose size is not known statically (e.g., in every msg! with arguments) counts as " +
+        "${SolanaConfig.TACHeapAllocSize.get()} bytes (\"-${SolanaConfig.TACHeapAllocSize.name}\").\n" +
+        "Translation stopped at the allocation that exceeded the bound, so $reached bytes is a lower bound " +
+        "on what the rule needs.",
+    help = heapExhaustedHelp(reached),
+    code = 6001,
+)
+
+class UnsupportedCall private constructor(
+    val locInst: LocatedSbfInstruction,
+    val userInfo: UserErrorInfo,
+) : SolanaError(FormattedErrorMessage(locInst, devMsg = "", userInfo).toString()) {
+    val devMsg: String = ""
+
+    constructor(locInst: LocatedSbfInstruction, msg: String, function: String) : this(
         locInst = locInst,
-        userInfo = UserErrorInfo(
-            msg  = msg,
-            note = "",
-            help = "To resolve this error consider changing the code to ensure that there are not calls to $function",
-            code = 7000
-        ),
-        devMsg = "").toString())
+        userInfo = unsupportedCallUserInfo(msg, function),
+    )
+}
+
+private fun unsupportedCallUserInfo(msg: String, function: String) = UserErrorInfo(
+    msg = msg,
+    note = "",
+    help = "To resolve this error consider changing the code to ensure that there are not calls to $function",
+    code = 7000,
+)
 
 class UnsupportedCallX(locInst: LocatedSbfInstruction) : SolanaError(
     FormattedErrorMessage(
@@ -312,37 +413,34 @@ class UnsupportedCallX(locInst: LocatedSbfInstruction) : SolanaError(
 )
 
 /**
- * To create formatted user messages
+ * The `source:` / `from:` block [FormattedErrorMessage] writes.
+ * Empty when [locInst] has no SBF address or DWARF has no frames for it.
  */
+internal fun inlinedSourceBlock(locInst: LocatedSbfInstruction?): String {
+    val address = locInst?.inst?.metaData?.getVal(SbfMeta.SBF_ADDRESS) ?: return ""
+    val lines = DebugInfoReader.getInlinedFrames(listOf(address))[address] ?: return ""
+    if (lines.isEmpty()) {
+        return ""
+    }
+    return buildString {
+        val first = lines.first()
+        append("source: ${first.file}:${first.lineNumber}\n")
+        for (line in lines.drop(1)) {
+            append("  from: ${line.file}:${line.lineNumber}\n")
+        }
+    }
+}
+
+/** Formatted text written for a Solana error. */
 private class FormattedErrorMessage(private val locInst: LocatedSbfInstruction?,
                                     private val devMsg: String,
                                     private val userInfo: UserErrorInfo) {
-
-    private fun getSourceLocation(): String {
-        val address = locInst?.inst?.metaData?.getVal(SbfMeta.SBF_ADDRESS)
-        if (address != null) {
-            val frames = DebugInfoReader.getInlinedFrames(listOf(address))
-            val lines = frames[address]
-            if (lines != null) {
-                val strB = StringBuilder()
-                if (lines.isNotEmpty()) {
-                    val firstLineRange = lines.first()
-                    strB.append("source: ${firstLineRange.file}:${firstLineRange.lineNumber}\n")
-                }
-                for (line in lines.drop(1)) {
-                    strB.append("  from: ${line.file}:${line.lineNumber}\n")
-                }
-                return strB.toString()
-            }
-        }
-        return ""
-    }
 
     override fun toString(): String {
         val strB = StringBuilder()
 
         strB.append("[${userInfo.code}] ${userInfo.msg}\n")
-        strB.append(getSourceLocation())
+        strB.append(inlinedSourceBlock(locInst))
         if (userInfo.note != "") {
             strB.append("\nnote: ${userInfo.note}\n")
         }

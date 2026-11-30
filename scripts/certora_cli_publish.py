@@ -28,6 +28,10 @@ from shutil import copy, copytree, rmtree
 from pathlib import Path
 import argparse
 import os
+import re
+import time
+import urllib.request
+import urllib.error
 
 
 # license text
@@ -68,6 +72,37 @@ MANIFEST_FILE = Path("MANIFEST.in")
 README_FILE = Path("README.md")
 SETUP_PY_FILE = Path("setup.py")
 CERTORA_CLI_VERSION_METADATA = Path("CERTORA-CLI-VERSION-METADATA.json")  # consider importing from certoraUtils.py
+
+
+def wait_until_installable(name: str, version: str, timeout_s: int = 600, interval_s: int = 15) -> None:
+    """Block until `name==version` is served by the PyPI simple index that `pip install`
+    resolves against. PyPI's upload endpoint accepts a file before the simple index serves
+    it, so a `pip install name==version` run right after a release can race the upload and
+    fail to find the version; this gates the publish on actual installability. Bounded by
+    timeout_s so a propagation stall degrades to a warning instead of hanging CI."""
+    normalized = re.sub(r"[-_.]+", "-", name).lower()  # PEP 503 project-name normalization
+    url = f"https://pypi.org/simple/{normalized}/"
+    needles = (f"-{version}-", f"-{version}.tar")  # wheel and sdist filename markers
+    deadline = time.time() + timeout_s
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            req = urllib.request.Request(url, headers={"Cache-Control": "no-cache", "Pragma": "no-cache"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                html = resp.read().decode("utf-8", "replace")
+            if any(n in html for n in needles):
+                print(f"PyPI simple index now serves {name}=={version} (after {attempt} check(s)).")
+                return
+            print(f"Attempt {attempt}: {name}=={version} not yet on the simple index, retrying in {interval_s}s...")
+        except urllib.error.URLError as e:
+            print(f"Attempt {attempt}: simple-index fetch failed ({e}); retrying in {interval_s}s...")
+        if time.time() >= deadline:
+            print(f"WARNING: {name}=={version} still not visible on the simple index after {timeout_s}s; "
+                  f"continuing anyway (a downstream install may need a retry).")
+            return
+        time.sleep(interval_s)
+
 
 if __name__ == '__main__':
     args = parse_args()
@@ -257,6 +292,7 @@ setuptools.setup(
             "certoraSorobanProver = certora_cli.certoraSorobanProver:entry_point",
             "certoraEVMProver = certora_cli.certoraEVMProver:entry_point",
             "certoraRanger = certora_cli.certoraRanger:entry_point",
+            "certoraConcord = certora_cli.certoraConcord:entry_point",
             "certoraSuiProver = certora_cli.certoraSuiProver:entry_point",
             "certoraCVLFormatter = certora_cli.certoraCVLFormatter:entry_point"
         ]
@@ -294,7 +330,17 @@ setuptools.setup(
 
     # Upload with twine https://twine.readthedocs.io/en/latest/internal/twine.commands.upload.html
 
-    upload_settings = Settings(username=USERNAME, password=PASSWORD, verbose=True)
+    # skip_existing: a re-run of a release (e.g. after a transient downstream failure) must not
+    # abort on the files already uploaded by the first run — PyPI rejects a duplicate upload with
+    # a 400, which fails the whole job. With skip_existing the upload treats an already-present
+    # file as success, so publish is idempotent across re-runs.
+    upload_settings = Settings(username=USERNAME, password=PASSWORD, verbose=True, skip_existing=True)
 
     dists = ["dist/*"]
     twine.commands.upload.upload(upload_settings, dists)
+
+    # Gate the job on the uploaded version actually being installable: PyPI is eventually
+    # consistent, and a downstream `pip install <name>==<version>` can run before the simple
+    # index serves the new files. uploaded_version mirrors the string setup.py publishes above.
+    uploaded_version = VERSION if tag else TIMESTAMP
+    wait_until_installable(NAME, uploaded_version)

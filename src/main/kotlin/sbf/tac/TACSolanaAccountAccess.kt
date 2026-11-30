@@ -50,24 +50,37 @@ class TACSolanaAccountAccess(
         return flags.map { flag -> assign(flag, sbfTacB.FALSE) }
     }
 
-    /** Emit TAC code that sets that the account where [loc] lives has been written **/
+    /**
+     * Record that the account containing [loc] has been written.
+     *
+     * [length] is the number of bytes stored at [loc]. Null, or a non-zero constant, means at least one byte was
+     * stored. A constant zero stores nothing. A symbolic length records the write only when that length is not zero.
+     */
     context(SbfCFGToTAC<TNum, TOffset, TFlags>)
     internal fun <TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags : IPTANodeFlags<TFlags>>
-    updateWrite(loc: TACSymbol.Var): List<TACCmd.Simple> {
+    updateWrite(loc: TACSymbol.Var, length: TACSymbol? = null): List<TACCmd.Simple> {
         if (!SolanaConfig.TACAccountWrites.get()) {
             return listOf()
         }
+        if (length is TACSymbol.Const && length.value.signum() == 0) {
+            return listOf()
+        }
+        val symbolicLength = length as? TACSymbol.Var
 
         val cmds = mutableListOf<TACCmd.Simple>()
         cmds += Debug.startFunction("UpdateWrite")
         cmds += flags.zip(ranges).map { (flag, range) ->
             assign(flag,
                 sbfTacB {
-                    switch(
+                    val inRange =
                         (loc.asSym() ge mkConst(range.start.toLong()).asSym()) and
-                            (loc.asSym() lt mkConst(range.end.toLong()).asSym()) to TRUE,
-                        default = flag.asSym()
-                    )
+                            (loc.asSym() lt mkConst(range.end.toLong()).asSym())
+                    val wrote = if (symbolicLength == null) {
+                        inRange
+                    } else {
+                        (symbolicLength.asSym() neq ZERO) and inRange
+                    }
+                    switch(wrote to TRUE, default = flag.asSym())
                 })
         }
         cmds += Debug.endFunction("UpdateWrite")

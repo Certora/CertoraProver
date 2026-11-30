@@ -137,6 +137,43 @@ class PatchingTACProgramTests {
         assertThrows<IllegalStateException> { p.toCode() }.also { assertEquals("cannot finalize program patch if there are open blocks: [$openBlock]", it.message) }
     }
 
+    @Test
+    fun testDeleteManyCommandsOfSplitBlock() {
+        val (block0, block1, block2) = List(3) { createBlock(it) }
+        val n = 1000
+        val cmds = List(n) { mkAnnotation("c$it") }
+        val code: BlockNodes<TACCmd.Simple> = mapOf(
+            block0 to cmds + TACCmd.Simple.JumpCmd(block1),
+            block1 to listOf(TACCmd.Simple.JumpCmd(block2)),
+            block2 to listOf(TACCmd.Simple.NopCmd),
+        )
+        val blockGraph = BlockGraph(
+            block0 to treapSetOf(block1),
+            block1 to treapSetOf(block2),
+            block2 to treapSetOf(),
+        )
+        val symbolTable = TACSymbolTable(treapSetOf(), treapSetOf(), treapSetOf(), mapOf())
+        val program = CoreTACProgram(code, blockGraph, "long block", symbolTable, UfAxioms.empty(), IProcedural.empty())
+
+        val p = program.toPatchingProgram()
+        val tail = p.splitBlockBefore(CmdPointer(block0, n / 2))
+
+        // The command just before the split is now the last command of `block0`, and the one after it is not.
+        assertDoesNotThrow { p.replaceCommand(CmdPointer(block0, n / 2 - 1), emptyList(), treapSetOf(tail)) }
+        assertThrows<IllegalArgumentException> {
+            p.replaceCommand(CmdPointer(block0, n / 2 + 1), listOf(TACCmd.Simple.JumpCmd(block2)))
+        }
+
+        (1 until n).filter { it != n / 2 }.forEach { p.delete(CmdPointer(block0, it)) }
+        p.replaceCommand(CmdPointer(block0, n), listOf(TACCmd.Simple.JumpCmd(block2)))
+
+        val (newCode, newGraph) = p.toCode()
+        assertEquals(listOf(cmds[0]), newCode[block0])
+        assertEquals(listOf(cmds[n / 2], TACCmd.Simple.JumpCmd(block2)), newCode[tail])
+        assertEquals(treapSetOf(tail), newGraph[block0])
+        assertEquals(treapSetOf(block2), newGraph[tail])
+    }
+
     private val META_KEY = MetaKey<String>("some.meta")
     private val TARGET_COMMAND = "target_command"
     private val MOVE_COMMAND_A = "moved_a"

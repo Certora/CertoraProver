@@ -26,6 +26,7 @@ import analysis.opt.intervals.ExtBig.Companion.asExtBig
 import analysis.opt.intervals.ExtBig.Inf
 import analysis.opt.intervals.ExtBig.MInf
 import analysis.opt.intervals.Intervals.Companion.S2To256
+import analysis.opt.intervals.Intervals.Companion.SEmpty
 import analysis.opt.intervals.Intervals.Companion.SFalse
 import analysis.opt.intervals.Intervals.Companion.SFull
 import analysis.opt.intervals.Intervals.Companion.SFull256
@@ -35,6 +36,7 @@ import evm.EVM_MOD_GROUP256
 import evm.MAX_EVM_UINT256
 import evm.MIN_EVM_INT256_2S_COMPLEMENT
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tac.Tag
 import utils.ModZm.Companion.to2s
@@ -448,6 +450,23 @@ class BiPropagationTest {
             listOf(S(1), S(1), S(0xff)),
             result
         )
+    }
+
+    @Test
+    fun unionExt() {
+        assertEquals(
+            listOf(S(0, 10, 20, 25), S(0, 10), S(20, 30)),
+            BiPropagation.unionExt(listOf(S(0, 25), S(0, 10), S(20, 30)))
+        )
+    }
+
+    @Test
+    fun unionExtCoveredReturnsInput() {
+        val l = listOf(S(5, 25), S(0, 10), SFull256)
+        assertTrue(l === BiPropagation.unionExt(l))
+        // an empty lhs stays empty
+        val empty = listOf(SEmpty, S(0, 10))
+        assertTrue(empty === BiPropagation.unionExt(empty))
     }
 
 }

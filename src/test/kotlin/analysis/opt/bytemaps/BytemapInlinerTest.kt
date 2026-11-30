@@ -338,5 +338,35 @@ class BytemapInlinerTest : TACBuilderAuxiliaries() {
         prog.checkRhs("query") { bS }
     }
 
+    /** A chain of constant additions collapses to its base; its first link already reads the base, and stays. */
+    @Test
+    fun constantAdditionChain() {
+        val prog = TACProgramBuilder {
+            havoc(a)
+            label("b")
+            b assign Add(aS, 0x20.asTACExpr)
+            label("c")
+            c assign Add(bS, 0x20.asTACExpr)
+            label("d")
+            d assign Add(cS, 0x20.asTACExpr)
+            assert(False)
+        }
+        prog.checkRhs("b") { Add(aS, 0x20.asTACExpr) }
+        prog.checkRhs("c") { Add(aS, 0x40.asTACExpr) }
+        prog.checkRhs("d") { Add(aS, 0x60.asTACExpr) }
+    }
 
+    /** The base is reassigned before the end of the chain, so reading it there would need a bypass, and is not done. */
+    @Test
+    fun constantAdditionChainOverReassignedBase() {
+        val prog = TACProgramBuilder {
+            havoc(a)
+            b assign Add(aS, 0x20.asTACExpr)
+            havoc(a)
+            label("c")
+            c assign Add(bS, 0x20.asTACExpr)
+            assert(False)
+        }
+        prog.checkRhs("c") { Add(bS, 0x20.asTACExpr) }
+    }
 }

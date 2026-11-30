@@ -292,7 +292,25 @@ interface SbfCFG {
     fun getStats(): CFGStats
 }
 
-class MutableSbfCFG(private val name: String): SbfCFG {
+/**
+ * Numbers the labels that CFGs invent. The next number exceeds the number of each label ever in a CFG that takes its
+ * labels from this numbering, so the labels it invents are new to all of them.
+ */
+private class LabelNumbering(private var next: Long = 0L) {
+    fun fresh(): Label = Label.fresh(next++)
+    fun refresh(label: Label): Label = label.refresh(next++)
+    fun reserve(label: Label) {
+        label.freshNumber?.let { next = maxOf(next, it + 1) }
+    }
+    fun copy() = LabelNumbering(next)
+}
+
+class MutableSbfCFG private constructor(
+    private val name: String,
+    private var numbering: LabelNumbering,
+): SbfCFG {
+    constructor(name: String) : this(name, LabelNumbering())
+
     /**
      *  @params entry and @params exit are initially null, but they must be set to non-null values
      *  before the CFG is considered well-formed.
@@ -303,9 +321,16 @@ class MutableSbfCFG(private val name: String): SbfCFG {
     private var exit: MutableSbfBasicBlock? = null
     private var blocks: MutableMap<Label, MutableSbfBasicBlock> = mutableMapOf()
 
+    /** A label that this CFG has never had */
+    fun freshLabel(): Label = numbering.fresh()
+
+    /** A label derived from [label] that this CFG has never had */
+    fun refreshLabel(label: Label): Label = numbering.refresh(label)
+
     fun getOrInsertBlock(label: Label): MutableSbfBasicBlock {
         var bb = blocks[label]
         if (bb == null) {
+            numbering.reserve(label)
             bb = MutableSbfBasicBlock(label)
             blocks[label] = bb
         }
@@ -359,6 +384,7 @@ class MutableSbfCFG(private val name: String): SbfCFG {
     }
 
     fun setBlock(label: Label, block: MutableSbfBasicBlock) {
+        numbering.reserve(label)
         blocks[label] = block
     }
 
@@ -372,7 +398,7 @@ class MutableSbfCFG(private val name: String): SbfCFG {
      * This is a deep copy of the CFG
      **/
     override fun clone(name: String): MutableSbfCFG {
-        val clonedCFG = MutableSbfCFG(name)
+        val clonedCFG = MutableSbfCFG(name, numbering.copy())
         for (label in blocks.keys) {
             clonedCFG.getOrInsertBlock(label)
         }
@@ -571,7 +597,7 @@ class MutableSbfCFG(private val name: String): SbfCFG {
             check(srcB != null)
             check(dstB != null)
 
-            val newLabel = src.refresh()
+            val newLabel = refreshLabel(src)
             val newBlock = getOrInsertBlock(newLabel)
             // add terminator in newBlock to jump to dst
             newBlock.add(SbfInstruction.Assume(cond, metaData = MetaData(SbfMeta.LOWERED_ASSUME())))
@@ -593,14 +619,24 @@ class MutableSbfCFG(private val name: String): SbfCFG {
     }
 
     /**
-     *  Rename IN-PLACE all block labels.
+     *  Rename IN-PLACE all block labels, to labels that [other] has never had, and from now on take new labels from
+     *  the same numbering as [other]. Then the blocks of this CFG can move into [other] without taking the labels of
+     *  its blocks.
+     */
+    fun shareLabelNumberingWith(other: MutableSbfCFG) {
+        numbering = other.numbering
+        renameLabels()
+    }
+
+    /**
+     *  Rename IN-PLACE all block labels, to labels that this CFG has never had.
      *  @return the labeling map (old labels to new labels)
      */
     fun renameLabels(): Map<Label,Label> {
         val labelMap : MutableMap<Label, Label> = mutableMapOf()
-        val normCFG = MutableSbfCFG(name)
+        val normCFG = MutableSbfCFG(name, numbering)
         for (label in blocks.keys) {
-            val normLabel = label.refresh()
+            val normLabel = refreshLabel(label)
             labelMap[label] = normLabel
             normCFG.getOrInsertBlock(normLabel)
         }
@@ -666,7 +702,7 @@ class MutableSbfCFG(private val name: String): SbfCFG {
     fun splitBlock(label: Label, index: Int): MutableSbfBasicBlock {
         val b = getMutableBlock(label)
         check(b != null) { "splitBlock failed because $label is not a label in the CFG"}
-        val newB = getOrInsertBlock(b.getLabel().refresh())
+        val newB = getOrInsertBlock(refreshLabel(b.getLabel()))
 
         // copy all instructions after index into newB
         for ((i, inst) in b.getInstructions().withIndex()) {
@@ -705,14 +741,14 @@ class MutableSbfCFG(private val name: String): SbfCFG {
         val entryB = entry!!
         if (entryB.getPreds().isNotEmpty()) {
             // Add dummy entry block
-            val dummyEntryBlock = getOrInsertBlock(entryB.getLabel().refresh())
+            val dummyEntryBlock = getOrInsertBlock(refreshLabel(entryB.getLabel()))
             dummyEntryBlock.add(SbfInstruction.Jump.UnconditionalJump(entryB.getLabel()))
             dummyEntryBlock.addSucc(entryB)
             entry = dummyEntryBlock
         }
 
         // Ensure that there is exactly one block with an Exit instruction
-        val newExitBB = getOrInsertBlock(Label.fresh())
+        val newExitBB = getOrInsertBlock(freshLabel())
         newExitBB.add(SbfInstruction.Exit())
         exit = newExitBB
 

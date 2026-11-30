@@ -32,14 +32,3 @@ fun SmtFormulaCheckerResult.withChecker(checker: SmtFormulaChecker?) =
     SmtFormulaCheckerResultWithChecker(checker, this)
 fun SmtFormulaCheckerResult.withNullChecker() =
     SmtFormulaCheckerResultWithChecker(null, this)
-
-fun List<SmtFormulaCheckerResultWithChecker>.closeAll() {
-    this.forEach { it.checker?.close() }
-}
-fun List<SmtFormulaCheckerResultWithChecker>.closeAllExcept(keepAliveId: Int) {
-    this.forEachIndexed { id, res ->
-        if (id != keepAliveId) {
-            res.checker?.close()
-        }
-    }
-}

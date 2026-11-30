@@ -161,28 +161,29 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
     class PTANonStackFields(val v: List<PTAField>): PTAFields()
 
     /**
-     *  @param [v] is the integer value.
-     *  @param [layout] whether the value was reconstructed by splitting or merging cells
+     * @param [v] is the loaded value, if the scalar domain knows it.
+     * @param [bytes] which bytes of which [T] make up the loaded value, if it is known for every path.
      **/
-    data class ReconstructedIntegerValue(
+    data class ReconstructedIntegerValue<out T>(
         val v: Constant,
-        val layout: PTAGraph.CellLayout
-    )
+        val bytes: List<ReconstructedBytes<T>>?
+    ) {
+        fun <R> withSource(f: (T) -> R) = ReconstructedIntegerValue(v, bytes?.map { it.withSource(f) })
+    }
 
     /**
      * Given a Deref `*(r+o)` from a load or store instruction:
      * @param c is the symbolic cell pointed by `r+o`.
      * @param stackPtr is the concrete cell pointed by `r10`.
-     * @param getReconstructedIntegerValue returns non-null only when [c] was reconstructed via split or merge (load/store width mismatch).
-     *   - `null`: no reconstruction — load width matches the last store width
-     *   - non-null with top value: reconstruction happened but the stored value is statically unknown
-     *   - non-null with concrete value: reconstruction happened and the exact stored value is known
+     * @param getReconstructedValue returns non-null only when [c] was reconstructed via split or merge
+     *   (load/store width mismatch), in which case it gives the value if the scalar domain knows it,
+     *   and which stack field holds each loaded byte.
      * @param killedFields overlapping cells killed by the pointer analysis during the transfer function if instruction is a store
      */
     data class PTALoadOrStoreInfo<Flags:IPTANodeFlags<Flags>>(
         val c: PTASymCell<Flags>,
         val stackPtr: PTACell<Flags>,
-        val getReconstructedIntegerValue: (PTACell<Flags>) -> ReconstructedIntegerValue?,
+        val getReconstructedValue: (PTACell<Flags>) -> ReconstructedIntegerValue<PTAField>?,
         val killedFields: PTAFields?
     ): PTAMemoryInfo<Flags>() {
         init {
@@ -242,18 +243,19 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
 
     /**
      * Given `memset(p, val, len)`:
-     * @param c is the cell pointed by pointer `p`
+     * @param c is the cell pointed by pointer `p`. Its offset can be statically unknown only if `p` does not point to
+     * the stack.
      * @param stackPtr: is the concrete cell pointed by `r10`.
      * @param storedVal is the `val`
      * @param length is value of `len`
-     * @param killedFields: overlapping cells killed by the pointer analysis during a memory transfer function.
+     * @param straddledWords the words a memset off the stack only partially overwrites
      */
     data class PTAMemsetInstInfo<Flags: IPTANodeFlags<Flags>>(
         val c: PTASymCell<Flags>,
         val stackPtr: PTACell<Flags>,
         val storedVal: Long?,
         val length: Long?,
-        val killedFields: PTAFields?
+        val straddledWords: TACMemSplitter.StraddledWords
     ): PTAMemoryInfo<Flags>() {
         init {
             if (c.getNode().isForwarding()) {
@@ -261,13 +263,11 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                     "PTAMemsetInstInfo should take only resolved cells"
                 )
             }
-            check(!c.getOffset().isTop() && !c.getOffset().isBottom()) {
-                "PTAMemsetInstInfo: statically unknown offset for $c"
+            check(!c.getOffset().isBottom()) {
+                "PTAMemsetInstInfo: bottom offset for $c"
             }
-            if (killedFields != null) {
-                check(c.getNode() != stackPtr.getNode() || killedFields is PTAStackFields) {
-                    "PTAMemsetInstInfo: unexpected killedFields type"
-                }
+            check(c.getNode() != stackPtr.getNode() || !c.getOffset().isTop()) {
+                "PTAMemsetInstInfo: statically unknown stack offset for $c"
             }
         }
     }
@@ -466,7 +466,9 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
             val reconstructedValues = derefSymOffset.toLongList()
                 .map { offset ->
                     PTAOffset(offset - stackPtrOffset.v) to
-                        memInfo.getReconstructedIntegerValue(derefN.createCell(offset))
+                        memInfo.getReconstructedValue(derefN.createCell(offset))?.withSource { field ->
+                            vFac.getByteStackVar(field.offset)
+                        }
                 }
                 .filter { it.second != null }
                 .associate { (offset, value) -> offset to value!! }
@@ -644,14 +646,13 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
      *  Create [TACMemSplitter.MemsetInfo] object from [PTAMemsetInstInfo]
      **/
     private fun processMemset(memInfo: PTAMemsetInstInfo<TFlags>): TACMemSplitter.MemsetInfo {
-        val len = memInfo.length ?: return TACMemSplitter.UnsupportedMemsetInfo
         val storedVal = memInfo.storedVal ?: return TACMemSplitter.UnsupportedMemsetInfo
         val isStack = memInfo.c.getNode() == memInfo.stackPtr.getNode()
 
-        // call `concretize` might raise an exception unnecessarily of access to stack at unknown offset
-        val c = memInfo.c.concretize()
         return if (isStack) {
+            val len = memInfo.length ?: return TACMemSplitter.UnsupportedMemsetInfo
             if (storedVal == 0L) {
+                val c = memInfo.c.concretize()
                 TACMemSplitter.StackZeroMemsetInfo(
                     TACMemSplitter.StackSlice(
                         c.getOffset().v,
@@ -661,8 +662,8 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                 TACMemSplitter.UnsupportedMemsetInfo
             }
         } else {
-            val byteMapVar = TACMemSplitter.ByteMapTarget.Base(vFac.getByteMapVar(c))
-            TACMemSplitter.NonStackMemsetInfo(byteMapVar, storedVal, len)
+            val byteMapVar = TACMemSplitter.ByteMapTarget.Base(vFac.getByteMapVar(memInfo.c.getNode()))
+            TACMemSplitter.NonStackMemsetInfo(byteMapVar, storedVal, memInfo.length, memInfo.straddledWords)
         }
     }
 
@@ -679,7 +680,7 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
             stackPtrC,
             storedVal = 0,
             length = 8-i,
-            memInfo.killedFields
+            TACMemSplitter.StraddledWords.Unknown
             )
 
         val tacMemcpy = processMemcpy(ptaMemcpy)
@@ -694,7 +695,13 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
         // ByteMap-keyed-by-node lookup loses that shift. Restore the offset explicitly so the
         // consumer writes at `r1 + i, ..., r1 + 7` rather than `r1 + 0, ..., r1 + (7-i)`.
         val tacMemsetAdjusted = if (tacMemset is TACMemSplitter.NonStackMemsetInfo) {
-            TACMemSplitter.NonStackMemsetInfo(tacMemset.byteMap, tacMemset.value, tacMemset.length, offset = i)
+            TACMemSplitter.NonStackMemsetInfo(
+                tacMemset.byteMap,
+                tacMemset.value,
+                tacMemset.length,
+                tacMemset.straddledWords,
+                offset = i
+            )
         } else {
             tacMemset
         }
@@ -732,6 +739,12 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
          * This is produced in [instructionEventBefore] and consumed in [instructionEventAfter]
          **/
         private var killedFieldsByMemcpy: PTAFields? = null
+
+        /**
+         * The words partially overwritten by the **last** memset instruction.
+         * This is produced in [instructionEventBefore] and consumed in [instructionEventAfter]
+         **/
+        private var straddledWordsByMemset: TACMemSplitter.StraddledWords = TACMemSplitter.StraddledWords.Unknown
 
         // Sanity check
         private fun checkNoOverlaps(n: PTANode<TFlags>, locInst: LocatedSbfInstruction) {
@@ -893,6 +906,41 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
             return null
          }
 
+        /**
+         *  Return the words that a `memset` on a non-stack node only partially overwrites, from the fields of the
+         *  node. As for a store (see [getKilledFields]), this is only possible if the node is exact and the offset
+         *  of the memset is statically known.
+         **/
+        private fun getStraddledWords(absVal: MemoryDomain<TNum, TOffset, TFlags>): TACMemSplitter.StraddledWords {
+            val g = absVal.getPTAGraph()
+            val dstSc = g.getRegCell(Value.Reg(SbfRegister.R1))
+                ?.takeIf { it.getNode() != g.getStack() && it.isConcrete() }
+                ?: return TACMemSplitter.StraddledWords.Unknown
+            val dstC = dstSc.concretize()
+            val node = dstC.getNode()
+            if (!node.isExactNode()) {
+                return TACMemSplitter.StraddledWords.Unknown
+            }
+            val len = (absVal.getScalars().getAsScalarValue(Value.Reg(SbfRegister.R3)).type() as? SbfType.NumType)
+                ?.value?.toLongOrNull()
+            if (len != null && len <= 0) {
+                return TACMemSplitter.StraddledWords.Known(listOf(), listOf())
+            }
+            val start = dstC.getOffset()
+            fun fieldsOverlappingByteAt(o: PTAOffset) =
+                node.getLinksInRange(o, 1, isStrict = false).map { it.field }
+
+            val below = fieldsOverlappingByteAt(start).filter { it.offset < start }.map { it.offset - start }
+            // The words that reach past the end of a memset of statically unknown length are not known.
+            val above = if (len == null) {
+                listOf()
+            } else {
+                val end = start + len
+                fieldsOverlappingByteAt(end - 1).filter { it.offset + it.size.toLong() > end }.map { it.offset - start }
+            }
+            return TACMemSplitter.StraddledWords.Known(below, above)
+        }
+
         class MemPartitioningSummaryVisitor<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> (
             private val absVal: MemoryDomain<TNum, TOffset, TFlags>
         ) : SummaryVisitor {
@@ -952,8 +1000,8 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
             return stackPtrSc.concretize()
         }
 
-        /** Get symbolic cell pointed by [reg] + [offset] **/
-        private fun getSymCell(
+        /** Get symbolic cell pointed by [reg] + [offset]. The offset of the returned cell might be statically unknown **/
+        private fun getSymCellWithAnyOffset(
             reg: Value.Reg,
             offset: Short,
             locInst: LocatedSbfInstruction,
@@ -965,10 +1013,21 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                         "cannot find a cell for $reg (${locInst.inst}) in the local graph ${locInst.label}"
                 )
 
-            val sc = baseSc.getNode().createSymCell(
+            return baseSc.getNode().createSymCell(
                 baseSc.getOffset().add(PTASymOffset(offset.toLong()))
             )
+        }
 
+        /** Get symbolic cell pointed by [reg] + [offset] **/
+        private fun getSymCell(
+            reg: Value.Reg,
+            offset: Short,
+            locInst: LocatedSbfInstruction,
+            absVal: MemoryDomain<TNum, TOffset, TFlags>
+        ): PTASymCell<TFlags> =
+            getSymCellWithAnyOffset(reg, offset, locInst, absVal).also { checkKnownOffset(it, reg, locInst) }
+
+        private fun checkKnownOffset(sc: PTASymCell<TFlags>, reg: Value.Reg, locInst: LocatedSbfInstruction) {
             val symOffset = sc.getOffset()
             if (symOffset.isBottom() || symOffset.isTop()) {
                 // it should never be bottom at this point but just being conservative
@@ -976,7 +1035,6 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                     "memory partitioning failed at $locInst because unknown offset for $reg"
                 )
             }
-            return sc
         }
 
         override fun instructionEventBefore(
@@ -1017,11 +1075,8 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                                 pre.getPTAGraph().reconstructFromIntegerCells(
                                     locInst, c,
                                     inst.access.width,
-                                    pre.getScalars())?.let{
-                                    ReconstructedIntegerValue(
-                                        Constant(it.getIntegerValue(pre.getScalars())),
-                                        it.cellLayout()
-                                    )
+                                    pre.getScalars())?.let {
+                                    ReconstructedIntegerValue(Constant(it.getIntegerValue(pre.getScalars())), it.bytes())
                                 }
                             },
                             if (inst.isLoad) { null } else { getKilledFields(inst, pre) })
@@ -1033,6 +1088,11 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                                 // see notes above
                                 pre.reductionFromScalarsToPtaGraph(locInst)
                                 killedFieldsByMemcpy = getKilledFields(inst, pre)
+                            }
+                            SolanaFunction.SOL_MEMSET -> {
+                                // see notes above
+                                pre.reductionFromScalarsToPtaGraph(locInst)
+                                straddledWordsByMemset = getStraddledWords(pre)
                             }
                             else -> {}
                         }
@@ -1112,14 +1172,18 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                             }
                             SolanaFunction.SOL_MEMSET -> {
                                 val stackPtrC = getCellFromStackPtr(locInst, post)
-                                val dstSc = getSymCell(r1, 0, locInst, post)
+                                // Non-stack memory is encoded as a byte map indexed by the runtime value of r1,
+                                // so only a memset on the stack needs a statically known offset.
+                                val dstSc = getSymCellWithAnyOffset(r1, 0, locInst, post)
+                                if (dstSc.getNode() == stackPtrC.getNode()) {
+                                    checkKnownOffset(dstSc, r1, locInst)
+                                }
                                 val storedVal = (post.getAsScalarValue(r2).type() as? SbfType.NumType)?.value?.toLongOrNull()
                                 val len = (post.getAsScalarValue(r3).type() as? SbfType.NumType)?.value?.toLongOrNull()
 
                                 sanityCheckStackOverlap(locInst, stackPtrC.getNode(), dstSc)
 
-                                @Suppress("ForbiddenComment")
-                                PTAMemsetInstInfo(dstSc, stackPtrC, storedVal,  len, null /* TODO: infer killed fields */)
+                                PTAMemsetInstInfo(dstSc, stackPtrC, storedVal, len, straddledWordsByMemset)
                             }
                             else -> { /* solana system call or any external call */
                                 when(memSummaries.getSummary(inst.name)) {

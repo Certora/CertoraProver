@@ -157,7 +157,7 @@ internal fun nonPatternReadsPatternWrites(
                 // from here, the result regs are not intermediate and may stay live
                 patternWriteRegs.removeAll(results)
             }
-        } else if (inst.readRegisters.intersect(patternWriteRegs).isNotEmpty()) {
+        } else if (inst !is SbfInstruction.Debug && inst.readRegisters.intersect(patternWriteRegs).isNotEmpty()) {
             // this instruction is not part of the pattern but reads a register written by the pattern
             return true
         } else {

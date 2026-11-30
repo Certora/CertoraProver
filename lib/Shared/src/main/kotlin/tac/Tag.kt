@@ -121,27 +121,32 @@ sealed class Tag : AmbiSerializable {
     @KSerializable
     object Bit32: Bits(32) {
         fun readResolve(): Any = Bit32
-        override fun hashCode(): kotlin.Int = hashObject(this)
+        private val cachedHashCode = hashObject(this)
+        override fun hashCode(): kotlin.Int = cachedHashCode
     }
     @KSerializable
     object Bit64: Bits(64) {
         fun readResolve(): Any = Bit64
-        override fun hashCode(): kotlin.Int = hashObject(this)
+        private val cachedHashCode = hashObject(this)
+        override fun hashCode(): kotlin.Int = cachedHashCode
     }
     @KSerializable
     object Bit128: Bits(128) {
         fun readResolve(): Any = Bit128
-        override fun hashCode(): kotlin.Int = hashObject(this)
+        private val cachedHashCode = hashObject(this)
+        override fun hashCode(): kotlin.Int = cachedHashCode
     }
     @KSerializable
     object Bit256: Bits(256) {
         fun readResolve(): Any = Bit256
-        override fun hashCode(): kotlin.Int = hashObject(this)
+        private val cachedHashCode = hashObject(this)
+        override fun hashCode(): kotlin.Int = cachedHashCode
     }
     @KSerializable
     object Bit512: Bits(512) {
         fun readResolve(): Any = Bit512
-        override fun hashCode(): kotlin.Int = hashObject(this)
+        private val cachedHashCode = hashObject(this)
+        override fun hashCode(): kotlin.Int = cachedHashCode
     }
 
     @KSerializable
@@ -149,7 +154,8 @@ sealed class Tag : AmbiSerializable {
         fun readResolve(): Any {
             return Bool
         }
-        override fun hashCode(): kotlin.Int = hashObject(this)
+        private val cachedHashCode = hashObject(this)
+        override fun hashCode(): kotlin.Int = cachedHashCode
         override fun equals(other: Any?): Boolean = (this === other)
     }
 
@@ -165,7 +171,8 @@ sealed class Tag : AmbiSerializable {
             fun readResolve(): Any {
                 return RawArray
             }
-            override fun hashCode(): kotlin.Int = hashObject(this)
+            private val cachedHashCode = hashObject(this)
+            override fun hashCode(): kotlin.Int = cachedHashCode
         }
 
         /**
@@ -235,7 +242,8 @@ sealed class Tag : AmbiSerializable {
     @KSerializable
     object BlockchainState : Tag(), TransientTag {
         fun readResolve(): Any = BlockchainState
-        override fun hashCode(): kotlin.Int = hashObject(this)
+        private val cachedHashCode = hashObject(this)
+        override fun hashCode(): kotlin.Int = cachedHashCode
     }
 
     @KSerializable
@@ -283,7 +291,9 @@ sealed class Tag : AmbiSerializable {
             return ByteMap
         }
 
-        override fun hashCode(): kotlin.Int = hashObject(this)
+        private val cachedHashCode = hashObject(this)
+
+        override fun hashCode(): kotlin.Int = cachedHashCode
         override fun equals(other: Any?): Boolean = (this === other)
 
         override val paramSorts: List<Tag>
@@ -297,7 +307,8 @@ sealed class Tag : AmbiSerializable {
         fun readResolve(): Any {
             return WordMap
         }
-        override fun hashCode(): kotlin.Int = hashObject(this)
+        private val cachedHashCode = hashObject(this)
+        override fun hashCode(): kotlin.Int = cachedHashCode
         override fun equals(other: Any?): Boolean = (this === other)
 
         override val paramSorts: List<Tag>
@@ -311,7 +322,8 @@ sealed class Tag : AmbiSerializable {
         fun readResolve(): Any {
             return Int
         }
-        override fun hashCode(): kotlin.Int = hashObject(this)
+        private val cachedHashCode = hashObject(this)
+        override fun hashCode(): kotlin.Int = cachedHashCode
         override fun equals(other: Any?): Boolean = (this === other)
     }
 

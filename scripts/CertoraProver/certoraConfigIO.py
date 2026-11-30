@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Dict, Any, cast
 
 import CertoraProver.certoraContext as Ctx
-import CertoraProver.certoraApp as App
 from CertoraProver.certoraContextClass import CertoraContext
 from Shared import certoraUtils as Util
 
@@ -150,8 +149,4 @@ def check_conf_content(context: CertoraContext) -> None:
 
     if Ctx.is_evm_app_class(context) and not context.files and not context.project_sanity and not context.foundry:
         raise Util.CertoraUserInputError("Mandatory 'files' attribute is missing from the configuration")
-    context.files = context.conf_file_attr.get('files')
-    if context.app == App.SorobanApp and not context.files and not context.build_script:
-        raise Util.CertoraUserInputError("'files' or 'build script' must be set for Soroban runs")
-
     context.files = context.conf_file_attr.get('files')

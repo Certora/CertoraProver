@@ -62,7 +62,8 @@ private val logger = Logger(LoggerTypes.INTERVALS_SIMPLIFIER)
 class IntervalsRewriter(
     val code: CoreTACProgram,
     private val handleLeinoVars: Boolean,
-    private val preserve : (TACSymbol.Var) -> Boolean,
+    /** Variables to leave alone; null for none */
+    private val preserve: ((TACSymbol.Var) -> Boolean)? = null,
     private val calcJumpPostConditions : Boolean = true,
 ) {
 
@@ -72,7 +73,7 @@ class IntervalsRewriter(
             repeat : Int = Config.intervalsRewriter.get(),
             handleLeinoVars: Boolean,
             removeRemovableAsserts: Boolean = false,
-            preserve : (TACSymbol.Var) -> Boolean = { false }//  = { it.namePrefix == IntervalsCalculator.tacM40Prefix }
+            preserve: ((TACSymbol.Var) -> Boolean)? = null
         ) =
             code.letIf(repeat > 0) {
                 var result = ConstantPropagatorAndSimplifier(it, handleLeinoVars).rewrite()
@@ -201,7 +202,7 @@ class IntervalsRewriter(
 
         graph.commands
             .mapNotNull { it.maybeNarrow<TACCmd.Simple.AssigningCmd.AssignHavocCmd>() }
-            .filter { it.cmd.lhs.let { it.tag.isPrimitive() && !preserve(it) } }
+            .filter { it.cmd.lhs.let { it.tag.isPrimitive() && preserve?.invoke(it) != true } }
             .forEach { (ptr, cmd) ->
                 intervals.getLhs(ptr).asConstOrNull?.let {
                     patcher.replace(ptr, AssignExpCmd(cmd.lhs, it.asTACExpr(cmd.lhs.tag), cmd.meta))
@@ -224,7 +225,7 @@ class IntervalsRewriter(
             .filter(::goodTag)
             .forEach { v ->
                 val forward =
-                    if (preserve(v)) {
+                    if (preserve?.invoke(v) == true) {
                         intervalOfTag(v.tag)
                     } else {
                         val calculated = intervals.siteAnalysis.backwardsSitesOf(ptr, v)

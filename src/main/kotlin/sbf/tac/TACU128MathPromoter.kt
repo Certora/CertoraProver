@@ -31,6 +31,7 @@ import java.math.BigInteger
 import log.*
 import sbf.cfg.CondOp
 import tac.Tag
+import utils.*
 import vc.data.*
 import wasm.analysis.intervals.IntervalAnalysis
 
@@ -69,7 +70,8 @@ object TACU128MathPromoter {
      * unique definition so consistency is checked via PatternRewriter's src() equivalence.
      */
     private fun insertU128BinRelOperations(prog: CoreTACProgram): CoreTACProgram {
-        val intervals = prog.analysisCache[IntervalAnalysis]
+        // Only programs with a matching comparison pay for the whole-program interval analysis
+        val intervals by lazy { prog.analysisCache[IntervalAnalysis] }
         val bigPow64Minus1: BigInteger = (BigInteger.ONE shl 64) - BigInteger.ONE
         return PatternRewriter.rewrite(prog, {
             listOf(PatternHandler(

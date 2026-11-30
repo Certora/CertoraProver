@@ -21,6 +21,7 @@ import compiler.SourceSegment
 import utils.*
 import datastructures.stdcollections.*
 import sbf.dwarf.DWARFCfgEdgeLabel
+import vc.data.GeneratedAssertKind
 
 class MetaData private constructor(private val meta: Map<MetaKey<*>, Any>) {
     constructor(): this(mutableMapOf())
@@ -92,6 +93,10 @@ object SbfMeta {
     val UNHOISTED_MEMCPY = MetaKey<Unit>("unhoisted_memcpy")
     val UNHOISTED_MEMCMP = MetaKey<Unit>("unhoisted_memcmp")
     val LOWERED_SELECT = MetaKey<Unit>("lowered_select")
+    // On a select a removed diamond made: the address of the assignment whose value it takes when its condition is
+    // true (a constant definition folded into it) or false (the false arm's assignment)
+    val SELECT_TRUE_ADDRESS = MetaKey<ULong>("select_true_address")
+    val SELECT_FALSE_ADDRESS = MetaKey<ULong>("select_false_address")
     val REMOVED_MEMMOVE = MetaKey<Unit>("sol_memmove_")
     val LOWERED_ASSUME = MetaKey<Unit>("lowered_assume")
     val LOWERED_OR = MetaKey<Unit>("lowered_or")
@@ -102,6 +107,8 @@ object SbfMeta {
     val NARROWED_LOAD = MetaKey<Unit>("narrowed_load")
     // the assert comes from an assertion of the user, and not from one that the Prover inserted itself
     val USER_ASSERT = MetaKey<Unit>("user_assert")
+    // the kind of an assert that the Prover inserted itself, lowered to [vc.data.TACMeta.GENERATED_ASSERT_KIND]
+    val GENERATED_ASSERT_KIND = MetaKey<GeneratedAssertKind>("generated_assert_kind")
 }
 
 data class MetaKey<T>(val name: String)
@@ -155,6 +162,7 @@ fun toString(metaData: MetaData): String {
             }
             SbfMeta.MANGLED_NAME -> {}
             SbfMeta.CVLR_RANGE -> {}
+            SbfMeta.SELECT_TRUE_ADDRESS, SbfMeta.SELECT_FALSE_ADDRESS -> {}
         }
     }
     return strB.toString()

@@ -264,7 +264,8 @@ object Inliner {
         } else {
             listOf(
                 TACCmd.Simple.AssertCmd(o = TACSymbol.False, "Contract recursion limit reached (failing). " +
-                    "Consider enabling ${Config.OptimisticContractRecursion.userFacingName()} and setting ${Config.ContractRecursionLimit.userFacingName()} to a value >= 1.")
+                    "Consider enabling ${Config.OptimisticContractRecursion.userFacingName()} and setting ${Config.ContractRecursionLimit.userFacingName()} to a value >= 1.",
+                    MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.RECURSION_LIMIT))
             )
         }
     }

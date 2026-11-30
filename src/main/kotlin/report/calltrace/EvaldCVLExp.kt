@@ -282,7 +282,7 @@ class EValdCVLExpAstBuilder(val model: CounterexampleModel, val formatter: CallT
 
         val associativeExpId = meta.exp.toAssociativeExpId()
         return meta.getOperands().flatMapIndexed { operandIdx: Int, operand: CVLExpToTACExprMeta.Operand ->
-            val evaldOfOperand = evaldCVlExpOfOrNull(operand)
+            val evaldOfOperand = evaldCVlExpOfOrNull(operand) ?: evaldCVLExpOfFoldedOperand(operand)
 
             if (evaldOfOperand != null && evaldOfOperand.matchesOperandLabel(operand)) {
                 getSubExpressionsIfAssociative(evaldOfOperand, operand.exp.toAssociativeExpId(), associativeExpId, operandIdx)
@@ -350,7 +350,21 @@ class EValdCVLExpAstBuilder(val model: CounterexampleModel, val formatter: CallT
         )
 
         builderState[sym] = evaldExp
+        latestOfExp[label.exp] = evaldExp
     }
+
+    /** The latest [EvaldCVLExp] built for each CVL expression. */
+    private val latestOfExp: MutableMap<CVLExp, EvaldCVLExp> = mutableMapOf()
+
+    /**
+     * An optimization that knows the value of [operand]'s out symbol replaces it with that constant, and the link to
+     * the syntax-tree of the operand is gone, though the tree was built. It is the latest one built for the same
+     * expression, as long as it evaluates to that constant.
+     */
+    private fun evaldCVLExpOfFoldedOperand(operand: CVLExpToTACExprMeta.Operand): EvaldCVLExp? =
+        (operand.out as? TACSymbol.Const)
+            ?.takeIf { !operand.isCVLConstExp }
+            ?.let { const -> latestOfExp[operand.exp]?.takeIf { it.formattedValue == model.valueAsTACValue(const) } }
 
     private fun isCVLExpOutVar(v: TACSymbol.Var): Boolean = v in builderState
 

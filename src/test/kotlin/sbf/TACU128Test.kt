@@ -17,15 +17,25 @@
 
 package sbf
 
+import config.Config
 import config.ConfigScope
 import cvlr.CvlrFunctions
 import sbf.cfg.*
+import sbf.tac.levelZeroOptimizations
 import sbf.testing.SbfTestDSL
 import org.junit.jupiter.api.*
 import org.junit.jupiter.params.*
 import org.junit.jupiter.params.provider.*
+import java.math.BigInteger
 
 class TACU128Test {
+    companion object {
+        @JvmStatic
+        fun lshrti3Cases(): List<Arguments> =
+            listOf(0, 1, 63, 64, 65, 127).flatMap { shift ->
+                listOf(true, false).map { sound -> Arguments.of(sound, shift) }
+            }
+    }
 
     /** 128-bits unsigned ceil division **/
     @ParameterizedTest
@@ -426,5 +436,113 @@ class TACU128Test {
                 Assertions.assertEquals(true, verify(tacProg))
             }
         }
+    }
+
+    /**
+     * A 128-bit nondet called in a loop returns a fresh value in every iteration:
+     * ```
+     * for i in 0..2 { prev = cur; cur = low(nondet_u128()) }
+     * assert(prev == cur)   <-- must fail
+     * ```
+     **/
+    @ParameterizedTest
+    @ValueSource(strings = [CvlrFunctions.CVT_nondet_u128, CvlrFunctions.CVT_nondet_i128])
+    fun nondetInLoop(nondet: String) {
+        val cfg = SbfTestDSL.makeCFG("nondetInLoop") {
+            bb(1) {
+                r6 = 0
+                r7 = 0
+                r8 = 0
+                goto(2)
+            }
+            bb(2) {
+                br(CondOp.LT(r6, 2), 3, 4)
+            }
+            bb(3) {
+                r1 = r10
+                BinOp.SUB(r1, 104)
+                nondet()
+                BinOp.MOV(r7, r8)
+                r8 = r1[0]
+                BinOp.ADD(r6, 1)
+                goto(2)
+            }
+            bb(4) {
+                assert(CondOp.EQ(r7, r8))
+                exit()
+            }
+        }
+
+        ConfigScope(SolanaConfig.UseTACSignedMath, true).use {
+            ConfigScope(Config.LoopUnrollConstant, 2).use {
+                println("$cfg")
+                val tacProg = levelZeroOptimizations(toTAC(cfg), false)
+                println(dumpTAC(tacProg))
+                Assertions.assertEquals(false, verify(tacProg))
+            }
+        }
+    }
+
+    /** `2^127 + 1`, whose top bit is what tells a logical right shift from an arithmetic one **/
+    private val lshrti3Operand = BigInteger.ONE.shiftLeft(127) + BigInteger.ONE
+
+    /**
+     * Load the 64-bit [value] into `r0`.
+     *
+     * Goes through `CVT_mask_64` since a constant with its top bit set is sign extended to 256 bits in
+     * "lazy masking" mode.
+     **/
+    private fun SbfTestDSL.BlockBuilderScope.loadU64(value: BigInteger) {
+        r1 = value.toLong()
+        "CVT_mask_64"()
+    }
+
+    /**
+     * `__lshrti3` with [lshrti3Operand] shifted right by [shift], leaving the low and high 64 bits of the result in
+     * `r6` and `r7`.
+     **/
+    private fun SbfTestDSL.BlockBuilderScope.lshrti3(shift: Int) {
+        val mask64 = BigInteger.ONE.shiftLeft(64) - BigInteger.ONE
+        loadU64(lshrti3Operand.shiftRight(64))
+        r3 = r0
+        loadU64(lshrti3Operand.and(mask64))
+        r2 = r0
+        r1 = r10
+        BinOp.SUB(r1, 100)
+        r4 = shift
+        "__lshrti3"()
+        r6 = r1[0]
+        r7 = r1[8]
+    }
+
+    @ParameterizedTest
+    @MethodSource("lshrti3Cases")
+    fun `u128 logical shift right`(sound: Boolean, shift: Int) {
+        val expected = lshrti3Operand.shiftRight(shift)
+        val mask64 = BigInteger.ONE.shiftLeft(64) - BigInteger.ONE
+        verifyU128(sound, SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                lshrti3(shift)
+                loadU64(expected.and(mask64))
+                assert(CondOp.EQ(r6, r0))
+                loadU64(expected.shiftRight(64))
+                assert(CondOp.EQ(r7, r0))
+                exit()
+            }
+        })
+    }
+
+    /** The high word an arithmetic shift would produce is refuted **/
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `u128 logical shift right does not sign extend`(sound: Boolean) {
+        verifyU128(sound, SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                lshrti3(1)
+                loadU64(BigInteger("C000000000000000", 16))
+                assert(CondOp.EQ(r7, r0))
+                exit()
+            }
+        }, expected = false)
     }
 }

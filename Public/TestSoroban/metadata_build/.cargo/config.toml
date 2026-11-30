@@ -1,0 +1,6 @@
+# For building by hand. cvlr declares CVT_assert and friends as plain `extern "C"` functions that the prover
+# resolves; since Rust 1.96 wasm-ld refuses such undefined functions unless told to import them. The prover
+# passes this flag itself through RUSTFLAGS, which shadows this file, so a prover run works with or without it.
+# It also sits above the package so the config-file ancestor walk has to pick it up.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--allow-undefined"]

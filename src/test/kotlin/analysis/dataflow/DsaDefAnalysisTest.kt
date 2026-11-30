@@ -315,4 +315,46 @@ class DsaDefAnalysisTest : TACBuilderAuxiliaries() {
         prog.assertDef(a, "use1", "def1")
         prog.assertDef(a, "use2", "def2")
     }
+
+    /**
+     * An arm was cut into a leaf and still defines `a`, beside two arms that define it and join: the leaf's
+     * definition answers only the reads in it, and below the join only the two joining arms' definitions do.
+     */
+    @Test
+    fun armCutIntoALeafBesideAJoin() {
+        val prog = TACProgramBuilder {
+            havoc(x)
+            havoc(y)
+            jumpCond(x)
+            jump {
+                label("def1")
+                a assign 1
+                label("use1")
+                assumeExp(Eq(aS, 1.asTACExpr))
+            }
+            jump {
+                jumpCond(y)
+                jump {
+                    label("def2")
+                    a assign 2
+                    jump(1) {
+                        label("use2")
+                        assumeExp(Eq(aS, 2.asTACExpr))
+                    }
+                }
+                jump {
+                    label("def3")
+                    a assign 3
+                    jump(1)
+                }
+            }
+        }
+        DSAChecker.checkDSA(prog.code)
+        prog.assertDef(a, "use1", "def1")
+        prog.assertDef(a, "use2", "def2", "def3")
+        assertEquals(
+            setOf(prog.ptr("def1"), prog.ptr("def2"), prog.ptr("def3")),
+            prog.code.analysisCache.dsaDef.defSitesOf(a),
+        )
+    }
 }

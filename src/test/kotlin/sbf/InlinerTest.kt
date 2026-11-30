@@ -22,7 +22,12 @@ import sbf.callgraph.MutableSbfCallGraph
 import sbf.disassembler.*
 import sbf.domains.*
 import sbf.inliner.InlinerConfigFromFile
+import sbf.callgraph.SbfCallGraph
+import sbf.inliner.checkFramesOverlappingStackArguments
 import sbf.inliner.inline
+import sbf.support.FrameOverlapsStackArguments
+import sbf.cfg.BinOp
+import sbf.cfg.CondOp
 import sbf.testing.SbfTestDSL
 import org.junit.jupiter.api.*
 
@@ -195,4 +200,230 @@ class InlinerTest {
         assert(inlinedProg.getCFG("bar") == null) { "CFG `bar` has been preserved" }
     }
 
+    private val noInlinerConfig = InlinerConfigFromFile(listOf(), listOf())
+
+    /** A program whose `entrypoint` runs [entryBody] and then calls `foo`, which runs [fooBody]. */
+    private fun callToFoo(
+        entryBody: SbfTestDSL.BlockBuilderScope.() -> Unit,
+        fooBody: SbfTestDSL.BlockBuilderScope.() -> Unit = { r0 = r5[-4096] },
+    ): MutableSbfCallGraph {
+        val entrypoint = SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                entryBody()
+                "foo"()
+                exit()
+            }
+        }
+        val foo = SbfTestDSL.makeCFG("foo") {
+            bb(0) {
+                fooBody()
+                exit()
+            }
+        }
+        entrypoint.normalize()
+        foo.normalize()
+        return MutableSbfCallGraph(mutableListOf(entrypoint, foo), setOf("entrypoint"), globals)
+    }
+
+    private fun checkFrames(prog: SbfCallGraph) =
+        checkFramesOverlappingStackArguments("entrypoint", prog, noInlinerConfig)
+
+    private fun assertOverlapReported(function: String, frameBytes: Int, prog: SbfCallGraph) {
+        val error = assertThrows<FrameOverlapsStackArguments> { checkFrames(prog) }
+        Assertions.assertEquals(6002, error.userInfo.code)
+        Assertions.assertTrue(
+            error.userInfo.msg.startsWith("Function \"$function\" uses at least $frameBytes bytes of stack")
+        ) { error.userInfo.msg }
+    }
+
+    @Test
+    fun `a frame larger than the compiled frame that passes stack arguments is reported`() {
+        assertOverlapReported("entrypoint", 4200, callToFoo({
+            r1 = r10[-4200]
+            r10[-4096] = r1
+            r5 = r10
+        }))
+    }
+
+    @Test
+    fun `a stack address below the compiled frame counts as frame use`() {
+        assertOverlapReported("entrypoint", 4400, callToFoo({
+            r1 = r10
+            BinOp.ADD(r1, -4400)
+            r10[-4096] = r1
+            r5 = r10
+        }))
+    }
+
+    @Test
+    fun `a stack address computed by subtraction and copies counts as frame use`() {
+        assertOverlapReported("entrypoint", 4500, callToFoo({
+            r1 = r10
+            BinOp.SUB(r1, 4000)
+            r2 = r1
+            BinOp.SUB(r2, 500)
+            r10[-4096] = r2
+            r5 = r10
+        }))
+    }
+
+    @Test
+    fun `a callee whose only call is external is checked`() {
+        assertOverlapReported("foo", 4200, callToFoo({}, fooBody = {
+            r1 = r10[-4200]
+            r5 = r10
+            "sol_memset_"()
+        }))
+    }
+
+    /**
+     * A program whose `entrypoint` reads `r10 - 4200` and calls `foo` from a block shared by two paths, where the
+     * paths set `r5` to [r5OnLeft] and [r5OnRight].
+     */
+    private fun sharedCallToFoo(
+        r5OnLeft: SbfTestDSL.BlockBuilderScope.() -> Unit,
+        r5OnRight: SbfTestDSL.BlockBuilderScope.() -> Unit,
+    ): MutableSbfCallGraph {
+        val entrypoint = SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                r1 = r10[-4200]
+                br(CondOp.EQ(r1, 0UL), 1, 2)
+            }
+            bb(1) {
+                r5OnLeft()
+                goto(3)
+            }
+            bb(2) {
+                r5OnRight()
+                goto(3)
+            }
+            bb(3) {
+                "foo"()
+                exit()
+            }
+        }
+        val foo = SbfTestDSL.makeCFG("foo") {
+            bb(0) {
+                r0 = r5[-4096]
+                exit()
+            }
+        }
+        entrypoint.normalize()
+        foo.normalize()
+        return MutableSbfCallGraph(mutableListOf(entrypoint, foo), setOf("entrypoint"), globals)
+    }
+
+    @Test
+    fun `stack arguments passed from a call shared by several paths are seen`() {
+        assertOverlapReported("entrypoint", 4200, sharedCallToFoo({ r5 = r10 }, { r5 = r10 }))
+    }
+
+    @Test
+    fun `r5 is not a stack argument when only some paths set it to r10`() {
+        checkFrames(sharedCallToFoo({ r5 = r10 }, {
+            r5 = r10
+            BinOp.ADD(r5, -40)
+        }))
+    }
+
+    @Test
+    fun `restoring scratch registers keeps r10 a stack address`() {
+        val entrypoint = SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                push("__muloti4", 0UL)
+                pop("__muloti4", 0UL)
+                goto(1)
+            }
+            bb(1) {
+                r1 = r10[-4200]
+                r5 = r10
+                "foo"()
+                exit()
+            }
+        }
+        val foo = SbfTestDSL.makeCFG("foo") {
+            bb(0) {
+                r0 = r5[-4096]
+                exit()
+            }
+        }
+        entrypoint.normalize()
+        foo.normalize()
+        val prog = MutableSbfCallGraph(mutableListOf(entrypoint, foo), setOf("entrypoint"), globals)
+        assertOverlapReported("entrypoint", 4200, prog)
+    }
+
+    @Test
+    fun `an indirect call can pass stack arguments`() {
+        assertOverlapReported("entrypoint", 4200, callToFoo({
+            r1 = r10[-4200]
+            r5 = r10
+            callx(r2)
+            r5 = 0
+        }))
+    }
+
+    @Test
+    fun `a register clobbered by an indirect call is no longer a stack address`() {
+        checkFrames(callToFoo({
+            r2 = r10
+            BinOp.SUB(r2, 4000)
+            callx(r3)
+            BinOp.SUB(r2, 200)
+            r1 = r2[0]
+            r5 = r10
+        }))
+    }
+
+    @Test
+    fun `a frame larger than the compiled frame without stack arguments is not reported`() {
+        checkFrames(callToFoo({
+            r1 = r10[-4200]
+        }))
+    }
+
+    @Test
+    fun `the address of a local in r5 is not a stack argument`() {
+        checkFrames(callToFoo({
+            r1 = r10[-4200]
+            r5 = r10
+            BinOp.ADD(r5, -40)
+        }))
+    }
+
+    @Test
+    fun `a register clobbered by a call is no longer a stack address`() {
+        checkFrames(callToFoo({
+            r2 = r10
+            BinOp.SUB(r2, 4000)
+            r5 = r10
+            "foo"()
+            BinOp.SUB(r2, 200)
+            r1 = r2[0]
+        }))
+    }
+
+    @Test
+    fun `stack arguments within the compiled frame are not reported`() {
+        checkFrames(callToFoo({
+            r1 = r10[-4000]
+            r10[-4096] = r1
+            r5 = r10
+        }))
+    }
+
+    @Test
+    fun `inlining an already inlined program does not check frames`() {
+        val prog = callToFoo({
+            r1 = r10[-4000]
+            r10[-4096] = r1
+            r5 = r10
+        }, fooBody = {
+            r0 = r5[-4096]
+            r1 = r10[-200]
+        })
+        checkFrames(prog)
+        val inlined = inline("entrypoint", prog, MemorySummaries(), noInlinerConfig)
+        inline("entrypoint", inlined, MemorySummaries(), noInlinerConfig)
+    }
 }

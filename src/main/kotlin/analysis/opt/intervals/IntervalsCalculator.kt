@@ -29,6 +29,7 @@ import analysis.opt.intervals.ExtBig.MInf
 import analysis.opt.intervals.Intervals.Companion.SEmpty
 import analysis.opt.intervals.Intervals.Companion.SFalse
 import analysis.opt.intervals.Intervals.Companion.SFull
+import analysis.opt.intervals.Intervals.Companion.SFull256
 import analysis.opt.intervals.Intervals.Companion.SFullBool
 import analysis.opt.intervals.Intervals.Companion.STrue
 import analysis.opt.intervals.Intervals.Companion.sFull
@@ -60,7 +61,8 @@ import analysis.opt.intervals.Intervals as S
 class IntervalsCalculator(
     private val code: CoreTACProgram,
     private val maxNumIntervals: Int = 10,
-    private val preserve: (TACSymbol.Var) -> Boolean,
+    /** Variables whose values should be kept as the full range of their tag; null for none */
+    private val preserve: ((TACSymbol.Var) -> Boolean)? = null,
     seed: List<Pair<Spot, S>> = listOf(),
     calcJumpPostConditions: Boolean = true
 ) {
@@ -72,6 +74,7 @@ class IntervalsCalculator(
 
         fun intervalOfTag(tag: Tag) =
             when (tag) {
+                Tag.Bit256 -> SFull256
                 is Tag.Bits -> sFull(tag)
                 Tag.Bool -> SFullBool
                 else -> SFull
@@ -173,7 +176,7 @@ class IntervalsCalculator(
 
         /** Used for examining the calculated intervals of a program */
         fun printIntervals(code: CoreTACProgram, calcJumpPostConditions : Boolean = false) {
-            val ic = IntervalsCalculator(code, preserve = { false }, calcJumpPostConditions = calcJumpPostConditions)
+            val ic = IntervalsCalculator(code, calcJumpPostConditions = calcJumpPostConditions)
             TACProgramPrinter.standard()
                 .extraLines { (ptr, _) ->
                     code.analysisCache.graph.getLhs(ptr)?.let {
@@ -269,12 +272,20 @@ class IntervalsCalculator(
         }
 
 
+    /**
+     * Commands with a spot that became empty through [normalize]. Values only shrink, so such a spot stays empty, and
+     * [removeDeadBlocks] only looks for empty spots of commands in this set. Erased commands are not added, as they
+     * are not looked at again.
+     */
+    private val ptrsWithEmptySpots = mutableSetOf<CmdPointer>()
+
     private val hGraph = HyperGraphFixedPointCalculator<Spot, S>(
         defaultValue = { it.defaultInterval },
         normalize = { spot, old, new ->
-            spot.vOrNull?.takeIf(preserve)?.let { v ->
-                intervalOfTag(v.tag)
-            } ?: run {
+            val preserved = preserve?.let { spot.vOrNull?.takeIf(it) }
+            val result = if (preserved != null) {
+                intervalOfTag(preserved.tag)
+            } else {
                 val r = new.simplify(maxNumIntervals)
                 // simplification may make stuff worse, so we don't record it.
                 // note that we assume that `new` is always contained in `old`. Otherwise this doesn't make much sense.
@@ -284,6 +295,10 @@ class IntervalsCalculator(
                     old
                 }
             }
+            if (result.isEmpty() && old.isNotEmpty() && spot !is Spot.Aux) {
+                ptrsWithEmptySpots += spot.ptr
+            }
+            result
         }
     )
 
@@ -337,31 +352,6 @@ class IntervalsCalculator(
     private fun limitTo(spot: Spot, i: S) {
         h.set(spot, h.get(spot) intersect i)
     }
-
-    /** asserts that cant reach any other assert */
-    private val lastAssserts =
-        if (code.destructiveOptimizations) {
-            buildSet {
-                // we traverse backwards from the leaves, only looking at a block if we know that all its successors
-                // were already checked. when hitting an assert, then anything leading that that block can't be in the result,
-                // so we mark it as bad, and propagate that backwards.
-                val badBlocks = mutableSetOf<NBId>()
-                for (b in topologicalOrder(origGraph.blockSucc)) {
-                    if (origGraph.succ(b).any { it in badBlocks }) {
-                        badBlocks += b
-                        continue
-                    }
-                    val assert = origGraph.elab(b).commands.findLast { (_, cmd) ->
-                        cmd is TACCmd.Simple.AssertCmd && cmd.o != TACSymbol.True
-                    } ?: continue
-                    badBlocks += b
-                    add(assert.ptr)
-                }
-            }
-        } else {
-            emptySet()
-        }
-
 
     /**
      * This uses local calculations to understand jump conditions and propagate the result to the destination blocks.
@@ -467,18 +457,20 @@ class IntervalsCalculator(
     }
 
 
+    private fun isPreserved(v: TACSymbol.Var) = preserve?.invoke(v) == true
+
     private fun processCmd(lcmd: LTACCmd) {
         val (ptr, cmd) = lcmd
 
         cmd.getFreeVarsOfRhs()
-            .filter { goodTag(it) && !preserve(it) }
+            .filter { goodTag(it) && !isPreserved(it) }
             .forEach { v ->
                 connectBackward(v, ptr)
                 connectForward(Spot.Expr(ptr, v))
             }
 
         cmd.getLhs()
-            ?.takeIf { goodTag(it) && !preserve(it) }
+            ?.takeIf { goodTag(it) && !isPreserved(it) }
             ?.let { connectForward(Spot.Lhs(ptr)) }
 
         when (cmd) {
@@ -512,13 +504,6 @@ class IntervalsCalculator(
             is TACCmd.Simple.JumpiCmd ->
                 check(cmd.dst != cmd.elseDst) {
                     "Can a JumpICmd have dst == elseDst? $cmd"
-                }
-
-            is TACCmd.Simple.AssertCmd ->
-                if (ptr in lastAssserts) {
-                    // this essentially translates the assert to `assume !cond; assert false`, which leaves only
-                    // the paths violating the assert, and lets us propagate `!cond` backwards.
-                    limitTo(Spot.Expr(ptr, cmd.o), SFalse)
                 }
 
             is TACCmd.Simple.ByteLongCopy ->
@@ -641,7 +626,12 @@ class IntervalsCalculator(
 
         fun erase(ptr: CmdPointer) =
             spotsOfCmd(ptr).forEach {
-                h.set(it, SEmpty)
+                // without preserved variables, normalizing an empty value gives an empty value
+                if (preserve == null) {
+                    h.setNormalized(it, SEmpty)
+                } else {
+                    h.set(it, SEmpty)
+                }
                 changedSpots += it
             }
 
@@ -678,7 +668,7 @@ class IntervalsCalculator(
                         }
                     }
                 }
-                if (spotsOfCmd(ptr).any { h.get(it) == SEmpty }) {
+                if (ptr in ptrsWithEmptySpots && spotsOfCmd(ptr).any { h.get(it) == SEmpty }) {
                     erasingMode = true
                 }
                 if (erasingMode) {
@@ -706,7 +696,8 @@ class IntervalsCalculator(
         }
 
         // now clean whatever was erased because it is no longer reachable.
-        (origBlocks - g.vertices)
+        origBlocks
+            .filter { it !in g.vertices }
             .forEach {
                 for ((ptr, _) in blockCommands(it)) {
                     erase(ptr)

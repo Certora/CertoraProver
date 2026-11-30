@@ -17,19 +17,23 @@
 
 package analysis.controlflow
 
+import analysis.TACCommandGraph
 import analysis.TACTypeChecker
 import config.ReportTypes
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
+import tac.MetaKey
 import tac.Tag
 import testing.ttl.TACMockLanguage
 import vc.data.CoreTACProgram
 import vc.data.TACBuilderAuxiliaries
 import vc.data.TACCmd
 import vc.data.TACExpr
+import vc.data.TACMeta
 import vc.data.TACProgramBuilder
 import vc.data.asTACExpr
 import vc.data.TACSymbol
+import vc.data.plusMeta
 import verifier.CoreToCoreTransformer
 
 class InfeasiblePathAnalysisTester : TACBuilderAuxiliaries() {
@@ -555,6 +559,136 @@ class InfeasiblePathAnalysisTester : TACBuilderAuxiliaries() {
         Assertions.assertEquals(6, pOptimized.blockgraph.size) // not sure we expect this
     }
 
+
+    private fun program(g: TACCommandGraph, vararg decls: TACSymbol.Var, assertMeta: MetaKey<Nothing>? = null) =
+        CoreTACProgram.empty("").copy(
+            code = g.code.mapValues { (_, cmds) ->
+                cmds.map { cmd ->
+                    if (cmd is TACCmd.Simple.AssertCmd && assertMeta != null) {
+                        cmd.plusMeta(assertMeta)
+                    } else {
+                        cmd
+                    }
+                }
+            },
+            blockgraph = g.blockSucc,
+            symbolTable = g.symbolTable.mergeDecls(decls.toSet())
+        ).let { TACTypeChecker.checkProgram(it) }
+
+    private fun CoreTACProgram.assigns(v: String, value: TACSymbol.Const) =
+        code.values.flatten().any {
+            it is TACCmd.Simple.AssigningCmd.AssignExpCmd && it.lhs.namePrefix == v && it.rhs == value.asSym()
+        }
+
+    /**
+     * Only the two branches together (`f` and `L1003`) are infeasible: the `f := true` arm still reaches the assert
+     * when `!L1003`.
+     */
+    @Test
+    fun conjunctionOfBranchesIsNotPruned() {
+        val g = TACMockLanguage.make {
+            L(1000) `=` 1
+            `if`(L(1001, Tag.Bool)) {
+                L(1002, Tag.Bool) `=` "true"
+            } `else` {
+                L(1002, Tag.Bool) `=` "false"
+            }
+            `if`(L(1002, Tag.Bool)) {
+                `if`(L(1003, Tag.Bool)) {
+                    L(1006) `=` 1
+                    L(1004, Tag.Bool) `=` "!L1000 == L1006"
+                    assume(L(1004, Tag.Bool))
+                } `else` {
+                    L(1005, Tag.Bool) `=` "false"
+                    assert(L(1005, Tag.Bool), "reachable")
+                }
+            } `else` {
+                nop
+            }
+        }
+        val p = program(
+            g, TACSymbol.Var("L1000", Tag.Bit256), TACSymbol.Var("L1001", Tag.Bool), TACSymbol.Var("L1002", Tag.Bool),
+            TACSymbol.Var("L1003", Tag.Bool), TACSymbol.Var("L1004", Tag.Bool), TACSymbol.Var("L1005", Tag.Bool),
+            TACSymbol.Var("L1006", Tag.Bit256),
+        )
+        Assertions.assertTrue(run(p).assigns("L1002", TACSymbol.True))
+    }
+
+    /** `r := 1; assert c; ...; assume r != 1`: the arm is infeasible, but it reaches the assert first */
+    private fun revertFlagDiamond(assertInTheArm: Boolean) = TACMockLanguage.make {
+        `if`(L(1001, Tag.Bool)) {
+            L(1002) `=` 1
+            if (assertInTheArm) {
+                assert(L(1003, Tag.Bool), "in the arm")
+            }
+        } `else` {
+            L(1002) `=` 0
+        }
+        if (!assertInTheArm) {
+            assert(L(1003, Tag.Bool), "before the assume")
+        }
+        L(1006) `=` 1
+        L(1004, Tag.Bool) `=` "!L1002 == L1006"
+        assume(L(1004, Tag.Bool))
+    }
+
+    private val revertFlagDecls = arrayOf(
+        TACSymbol.Var("L1001", Tag.Bool), TACSymbol.Var("L1002", Tag.Bit256), TACSymbol.Var("L1003", Tag.Bool),
+        TACSymbol.Var("L1004", Tag.Bool), TACSymbol.Var("L1006", Tag.Bit256)
+    )
+
+    @Test
+    fun anAssertInTheArmStopsPruning() {
+        val p = program(revertFlagDiamond(assertInTheArm = true), *revertFlagDecls)
+        Assertions.assertTrue(run(p).assigns("L1002", TACSymbol.lift(1)))
+    }
+
+    @Test
+    fun anAssertBeforeTheAssumeStopsPruning() {
+        val p = program(revertFlagDiamond(assertInTheArm = false), *revertFlagDecls)
+        Assertions.assertTrue(run(p).assigns("L1002", TACSymbol.lift(1)))
+    }
+
+    /**
+     * The vacuity check of a rule with two independent `satisfy r` and `satisfy !r`:
+     * `assume r != 0; assert false; assume r != 1; assert false`. The first assume prunes the `r := 0` arm, but the
+     * second must not prune the `r := 1` arm, because it reaches the first assert.
+     */
+    @Test
+    fun contradictingAssumesSeparatedByAnAssert() {
+        val g = TACMockLanguage.make {
+            `if`(L(1001, Tag.Bool)) {
+                L(1002) `=` 1
+            } `else` {
+                L(1002) `=` 0
+            }
+            L(1006) `=` 1
+            L(1007) `=` 0
+            L(1003, Tag.Bool) `=` "false"
+            L(1004, Tag.Bool) `=` "!L1002 == L1007"
+            assume(L(1004, Tag.Bool))
+            assert(L(1003, Tag.Bool), "first satisfy")
+            L(1005, Tag.Bool) `=` "!L1002 == L1006"
+            assume(L(1005, Tag.Bool))
+            assert(L(1003, Tag.Bool), "second satisfy")
+        }
+        val p = program(
+            g, *revertFlagDecls, TACSymbol.Var("L1005", Tag.Bool), TACSymbol.Var("L1007", Tag.Bit256)
+        )
+        val result = run(p)
+        Assertions.assertFalse(result.assigns("L1002", TACSymbol.lift(0)))
+        Assertions.assertTrue(result.assigns("L1002", TACSymbol.lift(1)))
+    }
+
+    @Test
+    fun anEncodingBoundsCheckDoesNotStopPruning() {
+        for (assertInTheArm in listOf(true, false)) {
+            val p = program(
+                revertFlagDiamond(assertInTheArm), *revertFlagDecls, assertMeta = TACMeta.CVL_ENCODING_BOUNDS_CHECK
+            )
+            Assertions.assertFalse(run(p).assigns("L1002", TACSymbol.lift(1)), "assertInTheArm = $assertInTheArm")
+        }
+    }
 
     /**
      * The assume's condition goes through a builtin: `!(safe_math_narrow(i) == 5)`. Fixing `i` to the value an arm

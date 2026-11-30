@@ -165,6 +165,8 @@ class U128Summarizer(mkFreshIntVar: (String) -> TACSymbol.Var) {
 
         val cmds = mutableListOf<TACCmd.Simple>()
         cmds += Debug.startFunction(inst.name)
+        // An explicit havoc gives every execution of the call (e.g., every unrolled loop iteration) its own value
+        cmds += havoc(res)
         cmds += inRange(res, BigInteger.ZERO ..< BigInteger.TWO.pow(128))
         cmds += splitU128(res.asSym(), resLow.tacVar, resHigh.tacVar)
         cmds += Debug.endFunction(inst.name)

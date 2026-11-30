@@ -137,6 +137,12 @@ open class UnionFind<E> private constructor(
         check(isRegistered(e)) { "$e hasn't been registered yet; register it before calling this method" }
         return find(e)
     }
+
+    @Synchronized
+    fun getRepresentativeOrNull(e: E): E? =
+        runIf(isRegistered(e)) {
+            find(e)
+        }
 }
 
 interface EquivalenceRelation<E> {

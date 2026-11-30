@@ -1,0 +1,57 @@
+{
+ "calls": [
+  {
+   "contract": "vault",
+   "method": "deposit",
+   "sighash": "b6b55f25",
+   "sender": "alice",
+   "args": [
+    "boundVar1"
+   ],
+   "returns": []
+  },
+  {
+   "contract": "vault",
+   "method": "withdraw",
+   "sighash": "2e1a7d4d",
+   "sender": "alice",
+   "args": [
+    "boundVar5"
+   ],
+   "returns": []
+  },
+  {
+   "contract": "vault",
+   "method": "setPaused",
+   "sighash": "16c38b3c",
+   "sender": "owner",
+   "args": [
+    "boundVar9"
+   ],
+   "returns": []
+  },
+  {
+   "contract": "vault",
+   "method": "setFee",
+   "sighash": "8e005553",
+   "sender": "owner",
+   "args": [
+    "boundVar13"
+   ],
+   "returns": []
+  }
+ ],
+ "fresh": {
+  "boundVar1": "4097",
+  "boundVar5": "1000",
+  "boundVar9": "true",
+  "boundVar13": "5"
+ },
+ "aliases": {
+  "phantomRef2": "alice",
+  "phantomRef6": "alice",
+  "phantomRef10": "owner",
+  "phantomRef14": "owner"
+ },
+ "array_lines": []
+}

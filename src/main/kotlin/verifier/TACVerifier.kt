@@ -18,6 +18,8 @@
 package verifier
 
 import analysis.TACProgramPrinter
+import analysis.opt.LastAssertsAsAssumes
+import analysis.opt.StorageHashSimplifier
 import analysis.opt.intervals.IntervalsRewriter
 import annotations.PollutesGlobalState
 import config.Config
@@ -309,10 +311,14 @@ class TACVerifier private constructor(
         loggerTimes.info { "Time for all contracts, processing and verification: ${(end - start) / 1000} seconds" }
 
         if (vRes.unsolvedSplitsInfo != null) {
-            HTMLReporter.dumpCodeMapToHTMLReport(
-                generateUnsolvedSplitCodeMap(vRes.unsolvedSplitsInfo),
-                ReportTypes.REPORT
-            )
+            // under -skipFormulaChecking nothing was solved, so every split is "unsolved" and the code map says
+            // nothing, while building it is a good part of a compile-only run
+            if (!Config.SkipCallsToSolver.get()) {
+                HTMLReporter.dumpCodeMapToHTMLReport(
+                    generateUnsolvedSplitCodeMap(vRes.unsolvedSplitsInfo),
+                    ReportTypes.REPORT
+                )
+            }
         } else if (vRes.unsatCoreSplitsData != null) {
             UnsatCoreAnalysis(vRes.unsatCoreSplitsData, tacObject).dumpToJsonAndRenderCodemaps()
         }
@@ -327,21 +333,21 @@ class TACVerifier private constructor(
         )
         oneStateInvariant(tacObject, ReportTypes.PRESIMPLIFIED_RULE)
 
-        // returns a Presolver tac
-        val finalTac = toSimpleSimpleSSAAndFold(
-            tacObject = tacObject,
+        val finalTac = toSimpleSimpleDSAAndFold(
+            // past every optimization, so that only the array accesses that are still there bound their indices
+            tacObject = StorageHashSimplifier.boundArrayIndices(tacObject),
             enableHeuristicalFolding = Config.CoverageInfoMode.get() != CoverageInfoEnum.ADVANCED
         ).letIf(
             Config.CoverageInfoMode.get() != CoverageInfoEnum.ADVANCED && Config.intervalsRewriter.get() > 0
         ) {
             IntervalsRewriter.rewrite(
-                it,
+                LastAssertsAsAssumes.rewrite(it),
                 repeat = Config.LastIntervalsRewriter.get(),
-                handleLeinoVars = true
+                handleLeinoVars = false
             )
         }.letIf(Config.PurifyDivisions.get() || Config.PurifyConstDivisions.get()) {
             purifyDivisions(it)
-        }
+        }.let(::dsaToSsa)
 
         when (Config.printFinalTac.get()) {
             1 -> TACProgramPrinter.standard().dontShowCmds<TACCmd.Simple.AnnotationCmd>().print(finalTac, "FINAL-TAC")
@@ -349,8 +355,8 @@ class TACVerifier private constructor(
             else -> {}
         }
 
-        // Pre-solver invariant: non-map vars are in DSA. New passes between `DSAToSSA` and here must preserve this -
-        // see [DSAChecker] for the precise predicate and the reasoning behind the Map exemption.
+        // Pre-solver invariant: non-map vars are in DSA - see [DSAChecker] for the precise predicate and the reasoning
+        // behind the Map exemption.
         DSAChecker.checkFinalDSA(finalTac)
 
         ArtifactManagerFactory().dumpMandatoryCodeArtifacts(
@@ -364,7 +370,15 @@ class TACVerifier private constructor(
         return handlePresolver(finalTac)
     }
 
-    suspend fun handlePresolver(finalTac: CoreTACProgram): VerifierResult {
+    /**
+     * Solves [presolverTac], a program past every optimization, whether this run made it or loaded it from a file.
+     * Its quantifiers get their polarity and skolem names here, where both kinds of program meet, so that a dump
+     * does not carry them and an edited dump cannot carry them wrong.
+     */
+    suspend fun handlePresolver(presolverTac: CoreTACProgram): VerifierResult {
+        val finalTac = CoreTACProgram.Linear(presolverTac)
+            .map(CoreToCoreTransformer(ReportTypes.QUANTIFIER_POLARITY) { QuantifierAnnotator(it).annotate() })
+            .ref
         fun anyAssertCmds(tacToLeinoVCWithSplitting: CoreTACProgram): Boolean =
             tacToLeinoVCWithSplitting.analysisCache.graph.commands.any {
                 it.cmd is TACCmd.Simple.AssertCmd
@@ -810,14 +824,21 @@ class TACVerifier private constructor(
     }
 
     private fun reportRuleDifficultyStats() {
+        // the standalone TAC entry flow (`handleTACFlow` -> `verifyPresolver`) never initializes the collector;
+        // stats are best-effort there, as in [reportSplitDifficultyStats]'s null guard
+        val collector = difficultyStatsCollector ?: run {
+            logger.info { "no difficulty stats collector (standalone TAC flow)" }
+            return
+        }
         // it's important to pick the tac program that's annotated with internal functions here, since this affects all
         // the default-visible live difficulty stats; the per-split stats with depth > 0 don't get the internal-function
         // treatment right now
-        val withInternalFunctions =
-            difficultyStatsCollector!!.codeMap.withInternalFunctions as? CoreTACProgram ?: run {
-                logger.warn { "failed to return per-rule difficulty stats, due to cast to CoreTACProgram failing (very surprising)" }
-                return
+        val withInternalFunctions = collector.codeMap.withInternalFunctions as? CoreTACProgram ?: run {
+            logger.warn {
+                "failed to return per-rule difficulty stats, due to cast to CoreTACProgram failing (very surprising)"
             }
+            return
+        }
         reportSplitDifficultyStats(SplitAddress.Root, withInternalFunctions)
     }
 

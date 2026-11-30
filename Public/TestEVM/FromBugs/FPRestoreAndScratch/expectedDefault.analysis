@@ -1,0 +1,11 @@
+{
+  "CALLGRAPH": {
+    "scratch(uint256)": false
+  },
+  "POINTSTO": {
+    "ScratchSlot-scratch(uint256)": false,
+    "ScratchSlot-reclaim(uint256)": false,
+    "scratch(uint256)": false,
+    "reclaim(uint256)": false
+  }
+}

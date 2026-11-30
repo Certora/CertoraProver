@@ -42,12 +42,19 @@ import kotlin.collections.last
 @KSerializable
 @Treapable
 data class CmdPointer(val block: NBId, val pos: Int) : AmbiSerializable, Comparable<CmdPointer> {
-    companion object {
-        val comparator = Comparator.comparing<CmdPointer, NBId> { it.block }.thenComparing { it: CmdPointer -> it.pos }
-    }
+    /** [pos] first: it fails most mismatches (e.g., hash-bucket neighbours) without loading the other [block]. */
+    override fun equals(other: Any?): Boolean =
+        this === other || other is CmdPointer && pos == other.pos && block == other.block
+
+    override fun hashCode(): Int = block.hashCode() * 31 + pos
 
     override fun compareTo(other: CmdPointer): Int {
-        return comparator.compare(this, other)
+        val byBlock = block.compareTo(other.block)
+        return if (byBlock != 0) {
+            byBlock
+        } else {
+            pos.compareTo(other.pos)
+        }
     }
 
     operator fun plus(by: Int) = CmdPointer(block, pos + by)

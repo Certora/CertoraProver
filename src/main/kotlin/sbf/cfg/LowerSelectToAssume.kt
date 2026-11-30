@@ -76,19 +76,25 @@ private fun replaceSelectWithAssignAndAssume(
         }
         val trueCst = Condition(CondOp.EQ, select.dst, select.trueVal)
         val falseCst = Condition(CondOp.EQ, select.dst, select.falseVal)
-        val newMetadata = select.metaData.plus(SbfMeta.LOWERED_SELECT())
+        val newMetadata = select.loweredMetadata(falseValue = null)
 
         val (newAssumeInst, newAssignInst) =
             when {
                 // case 1: the true value always holds after select
                 npAnalysis.contains(np, trueCst) && npAnalysis.isBottom(np, locSelectInst, falseCst) -> {
                     SbfInstruction.Assume(select.cond, newMetadata) to
-                        SbfInstruction.Bin(BinOp.MOV, select.dst, select.trueVal, is64 = true, metaData = newMetadata)
+                        SbfInstruction.Bin(
+                            BinOp.MOV, select.dst, select.trueVal, is64 = true,
+                            metaData = select.loweredMetadata(falseValue = false)
+                        )
                 }
                 // case 2: the false value always holds after select
                 npAnalysis.contains(np, falseCst) && npAnalysis.isBottom(np, locSelectInst, trueCst) -> {
                     SbfInstruction.Assume(select.cond.negate(), newMetadata) to
-                        SbfInstruction.Bin(BinOp.MOV, select.dst, select.falseVal, is64 = true, metaData = newMetadata)
+                        SbfInstruction.Bin(
+                            BinOp.MOV, select.dst, select.falseVal, is64 = true,
+                            metaData = select.loweredMetadata(falseValue = true)
+                        )
                 }
                 // case 3: lhs appears on the rhs -> r7 := select(cond, r7, 0)
                 select.dst == select.trueVal && npAnalysis.isBottom(np, locSelectInst, falseCst, useForwardInvariants = false)-> {
@@ -158,15 +164,20 @@ private fun replaceSelectWithAssign(
             continue
         }
 
-        val newMetadata = select.metaData.plus(SbfMeta.LOWERED_SELECT())
         val newAssignInst = when {
             // cond is always false -> dst := falseVal
             npAnalysis.isBottom(np, locSelectInst, select.cond) ->
-                SbfInstruction.Bin(BinOp.MOV, select.dst, select.falseVal, is64 = true, metaData = newMetadata)
+                SbfInstruction.Bin(
+                    BinOp.MOV, select.dst, select.falseVal, is64 = true,
+                    metaData = select.loweredMetadata(falseValue = true)
+                )
 
             // cond is always true -> dst := trueVal
             npAnalysis.isBottom(np, locSelectInst, select.cond.negate()) ->
-                SbfInstruction.Bin(BinOp.MOV, select.dst, select.trueVal, is64 = true, metaData = newMetadata)
+                SbfInstruction.Bin(
+                    BinOp.MOV, select.dst, select.trueVal, is64 = true,
+                    metaData = select.loweredMetadata(falseValue = false)
+                )
 
             else -> null
         }
@@ -176,4 +187,19 @@ private fun replaceSelectWithAssign(
             block.replaceInstruction(locSelectInst.pos, newAssignInst)
         }
     }
+}
+
+/**
+ * The metadata of an instruction lowering this select: a move of its true or false value takes the address of the
+ * assignment the select took that value from ([SbfMeta.SELECT_TRUE_ADDRESS], [SbfMeta.SELECT_FALSE_ADDRESS]), if any.
+ */
+private fun SbfInstruction.Select.loweredMetadata(falseValue: Boolean?): MetaData {
+    val lowered = metaData.minus(SbfMeta.SELECT_TRUE_ADDRESS).minus(SbfMeta.SELECT_FALSE_ADDRESS)
+        .plus(SbfMeta.LOWERED_SELECT())
+    val address = when (falseValue) {
+        true -> metaData.getVal(SbfMeta.SELECT_FALSE_ADDRESS)
+        false -> metaData.getVal(SbfMeta.SELECT_TRUE_ADDRESS)
+        null -> null
+    }
+    return address?.let { lowered.plus(SbfMeta.SBF_ADDRESS to it) } ?: lowered
 }

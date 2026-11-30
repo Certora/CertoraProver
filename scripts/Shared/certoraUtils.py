@@ -422,6 +422,43 @@ def is_ci_or_git_action() -> bool:
     return False
 
 
+# Sources: github.com/vercel/vercel packages/detect-agent/src/index.ts and github.com/unjs/std-env src/agents.ts
+# Order matters: CLI agents first, IDE-hosted agents (Cursor) last.
+_AGENT_ENV_VARS = {
+    "CLAUDECODE": "claude-code",
+    "CLAUDE_CODE": "claude-code",
+    "CODEX_SANDBOX": "codex",
+    "CODEX_THREAD_ID": "codex",
+    "CODEX_CI": "codex",
+    "GEMINI_CLI": "gemini-cli",
+    "COPILOT_AGENT": "copilot",
+    "COPILOT_CLI": "copilot",
+    "COPILOT_MODEL": "copilot",
+    "ANTIGRAVITY_AGENT": "antigravity",
+    "AUGMENT_AGENT": "augment",
+    "OPENCODE": "opencode",
+    "OPENCODE_CLIENT": "opencode",
+    "JUNIE_DATA": "junie",
+    "GOOSE_PROVIDER": "goose",
+    "REPL_ID": "replit",
+    "CURSOR_AGENT": "cursor",
+    "CURSOR_TRACE_ID": "cursor",
+}
+
+# AI_AGENT is free text that anything in the process tree can set. Keep only printable characters and
+# send at most this many. 64 is the limit that the proposed AI_AGENT standard (agentsmd/agents.md#136) uses.
+_MAX_AGENT_LENGTH = 64
+
+
+def detect_agent() -> Optional[str]:
+    raw = os.environ.get("AI_AGENT", "")
+    if agent := "".join(c for c in raw[:_MAX_AGENT_LENGTH] if c.isprintable()).strip():
+        return agent
+    return next(
+        (name for var, name in _AGENT_ENV_VARS.items() if os.environ.get(var)), None
+    )
+
+
 def get_certora_ci_name() -> Union[str, None]:
     return os.environ.get('CERTORA_CI_CLIENT', None)
 
@@ -1348,6 +1385,7 @@ class TestValue(NoValEnum):
     AFTER_BUILD_RUST = auto()
     AFTER_RULE_SPLIT = auto()
     SOLANA_BUILD_CMD = auto()
+    SOROBAN_BUILD_CMD = auto()
     CHECK_ZIP = auto()
     STORAGE_EXTENSION_LAYOUT = auto()
 
@@ -1383,6 +1421,13 @@ def check_packages_arguments(context: SimpleNamespace) -> None:
     if getattr(context, 'packages_path', None) is None:
         setattr(context, 'packages_path', os.getenv("NODE_PATH", f"{Path.cwd() / 'node_modules'}"))
         context_logger.debug(f"context.packages_path is {context.packages_path}")
+
+    # Capture the complete forge-resolved remappings (including nested submodule remappings.txt that foundry
+    # auto-resolves) so build_source_tree persists them into .certora_sources/remappings.txt. Done regardless of
+    # whether context.packages was pre-populated from the conf, because the project's own top-level remappings.txt
+    # may be partial.
+    if find_nearest_foundry_toml() and shutil.which("forge") is not None:
+        context.forge_remappings = get_mappings_from_forge_remappings()
 
     if getattr(context, 'packages', None) and len(context.packages) > 0:
         context.package_name_to_path = dict()

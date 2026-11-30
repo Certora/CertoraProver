@@ -80,7 +80,7 @@ object ProgramExitTracer : TraceEquivalenceChecker.VCGenerator<Any?>, TraceEvent
                     )
                 )
             ) andThen ExprUnfolder.unfoldPlusOneCmd("storageEq", TACExprFactoryExtensions.run {
-                reprA eq reprB
+                (reprA eq reprB) or progAInstrumentation.result.traceVariables.isRevertingPath or progBInstrumentation.result.traceVariables.isRevertingPath
             }) {
                 TACCmd.Simple.AssertCmd(
                     it.s,

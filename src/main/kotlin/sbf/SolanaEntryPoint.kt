@@ -21,6 +21,7 @@ import analysis.maybeAnnotation
 import cli.SanityValues
 import config.Config
 import config.isTwoStageMode
+import config.DebugAdapterProtocolMode
 import vc.data.CoreTACProgram
 import datastructures.stdcollections.*
 import dwarf.DebugInfoReader
@@ -33,7 +34,11 @@ import sbf.slicer.*
 import sbf.support.*
 import sbf.tac.*
 import log.*
+import report.CVTAlertReporter
+import report.CVTAlertSeverity
+import report.CVTAlertType
 import sbf.analysis.cpis.InvokeInstructionListener
+import sbf.dwarf.DebugRegisterProvenance
 import sbf.analysis.cpis.getInvokes
 import sbf.analysis.cpis.cpisSubstitutionMap
 import sbf.cfg.*
@@ -73,12 +78,10 @@ private val ptaFlagsFac = { SolanaPTANodeFlags() }
 
 
 
-/* Entry point to the Solana SBF front-end */
+/** The rules named by [Config.SolanaEntrypoint] */
 @Suppress("ForbiddenMethodCall")
-fun solanaSbfToTAC(elfFile: String): List<SolanaEncodeResult> {
-    sbfLogger.info { "Started Solana front-end" }
-    val start0 = System.currentTimeMillis()
-    val targets = Config.SolanaEntrypoint.get().map { ruleName ->
+fun solanaUserRules(): List<EcosystemAgnosticRule> =
+    Config.SolanaEntrypoint.get().map { ruleName ->
         EcosystemAgnosticRule(
             ruleIdentifier = RuleIdentifier.freshIdentifier(ruleName),
             ruleType = SpecType.Single.FromUser.SpecFile,
@@ -86,84 +89,149 @@ fun solanaSbfToTAC(elfFile: String): List<SolanaEncodeResult> {
         )
     }
 
-    val sanityRules =
-        if (Config.DoSanityChecksForRules.get() != SanityValues.NONE && SolanaConfig.EnableCvlrVacuity.get()) {
-            /**
-             * In the case we are in sanity mode, all rules are duplicated for the vacuity check.
-             * The new rules are derived from the original baseRule, this relationship is maintained
-             * by using the rule type [SpecType.Single.GeneratedFromBasicRule.SanityRule.VacuityCheck].
-             *
-             * We rely on this information to be present when building the rule tree via the [report.TreeViewReporter].
-             */
-            targets.filter { !it.isSatisfyRule }.map { baseRule ->
-                baseRule.copy(
-                    ruleIdentifier = baseRule.ruleIdentifier.freshDerivedIdentifier(vacuitySuffix),
-                    ruleType = SpecType.Single.GeneratedFromBasicRule.SanityRule.VacuityCheck(baseRule)
-                )
-            }
-        } else {
-            listOf()
+/**
+ * The vacuity check of each non-satisfy rule in [userRules], if vacuity checks are enabled.
+ *
+ * Each check is derived from its base rule, a relationship kept by the rule type
+ * [SpecType.Single.GeneratedFromBasicRule.SanityRule.VacuityCheck]. Building the rule tree relies on it
+ * (see [report.TreeViewReporter]).
+ */
+fun solanaVacuityChecks(userRules: List<EcosystemAgnosticRule>): List<EcosystemAgnosticRule> =
+    if (Config.DoSanityChecksForRules.get() != SanityValues.NONE && SolanaConfig.EnableCvlrVacuity.get()) {
+        userRules.filter { !it.isSatisfyRule }.map { baseRule ->
+            baseRule.copy(
+                ruleIdentifier = baseRule.ruleIdentifier.freshDerivedIdentifier(vacuitySuffix),
+                ruleType = SpecType.Single.GeneratedFromBasicRule.SanityRule.VacuityCheck(baseRule)
+            )
         }
-
-    // Initialize the [InlinedFramesInfo] object for subsequent inlined frames queries.
-    DebugInfoReader.init(elfFile)
-
-    // 1. Process the ELF file that contains the SBF bytecode
-    sbfLogger.info { "Disassembling ELF program $elfFile" }
-    val disassembler = ElfDisassembler(elfFile)
-    val (bytecode, missingFunctions) = disassembler.read(targets.mapToSet { it.ruleIdentifier.displayName.removeSuffix(devVacuitySuffix) })
-
-    // 2. Read environment files
-    val (memSummaries, inliningConfig) = readEnvironmentFiles()
-    // Added default summaries for known external functions.
-    // These default summaries are only used if no summary is already found in any of the environment files.
-    addDefaultSummaries(memSummaries)
-
-    // 3. Convert to sequence of labeled (pair of program counter and instruction) SBF instructions
-    val sbfProgram = bytecodeToSbfProgram(bytecode)
-    // 4. Convert to a set of CFGs (one per function)
-    val cfgs = timeIt("generation of CFG for each function") {
-        sbfProgramToSbfCfgs(sbfProgram, inliningConfig, memSummaries)
+    } else {
+        listOf()
     }
 
-    if (SolanaConfig.PrintAnalyzedToDot.get()) {
-        cfgs.callGraphStructureToDot(ArtifactManagerFactory().outputDir)
-    }
+/** The outcome of [SolanaProgram.encode] on one rule */
+internal sealed interface SolanaRuleEncoding {
+    data class Encoded(val encodedRule: SolanaEncodedRule) : SolanaRuleEncoding
 
-    val rules = (targets + sanityRules).mapNotNull { target ->
+    /** [alert] is the failure to report among the encoding alerts, if it is one they cover */
+    data class Failed(val error: RuleEncodingException, val alert: EncodingFailure?) : SolanaRuleEncoding
+
+    fun toResult(): SolanaEncodeResult = when (this) {
+        is Encoded -> success(encodedRule)
+        is Failed -> failure(error)
+    }
+}
+
+/**
+ * The Solana SBF front-end: a disassembled ELF program, ready to encode its rules into TAC with [encode].
+ *
+ * [encode] may run concurrently for different rules: everything shared between them here is only read.
+ */
+internal class SolanaProgram private constructor(
+    private val cfgs: SbfCallGraph,
+    private val inliningConfig: InlinerConfig,
+    private val memSummaries: MemorySummaries,
+    private val missingFunctions: Set<String>,
+) {
+    fun encode(target: EcosystemAgnosticRule): SolanaRuleEncoding {
         val ruleIdentifier = target.ruleIdentifier
         val elfFunction = ruleIdentifier.toElfFunctionName()
         if (elfFunction in missingFunctions) {
-            failure(RuleEncodingException(target, SolanaError("Cannot find $elfFunction. " +
-                "Please make sure that there is function $elfFunction and it has the attribute \"#[rule]\"")))
-        } else {
-            try {
-                solanaRuleToTAC(target, cfgs, inliningConfig, memSummaries)?.let { success(it) }
-            } catch (e: SolanaError) {
-                failure(RuleEncodingException(target, e))
+            val error = SolanaError("Cannot find $elfFunction. " +
+                "Please make sure that there is function $elfFunction and it has the attribute \"#[rule]\"")
+            return SolanaRuleEncoding.Failed(RuleEncodingException(target, error), alert = null)
+        }
+        return try {
+            SolanaRuleEncoding.Encoded(solanaRuleToTAC(target, cfgs, inliningConfig, memSummaries))
+        } catch (e: SolanaError) {
+            val alert = try {
+                encodingFailureOrNull(ruleIdentifier.toString(), e)
+            } catch (alertError: Exception) {
+                // Formatting the alert reads DWARF. A failure there must not drop the rule failure.
+                sbfLogger.warn {
+                    "Could not build a Solana encoding alert for ${ruleIdentifier}: $alertError"
+                }
+                null
             }
+            SolanaRuleEncoding.Failed(RuleEncodingException(target, e), alert)
+        } catch (e: SolanaInternalError) {
+            val ruleError = CertoraException.fromException(e)
+            CVTAlertReporter.reportAlert(
+                type = CVTAlertType.GENERAL,
+                severity = CVTAlertSeverity.ERROR,
+                jumpToDefinition = null,
+                message = "An internal Prover error occurred while encoding rule $ruleIdentifier. " +
+                    "That rule was not checked. Encoding continues for the other rules.",
+                hint = e.internalMsg,
+            )
+            SolanaRuleEncoding.Failed(RuleEncodingException(target, ruleError), alert = null)
         }
     }
 
-    val end0 = System.currentTimeMillis()
-    sbfLogger.info { "End Solana front-end in ${(end0 - start0) / 1000}s" }
+    companion object {
+        /** Disassembles [elfFile], expecting a function for each of [rules]. */
+        fun load(elfFile: String, rules: List<EcosystemAgnosticRule>): SolanaProgram {
+            // Initialize the [InlinedFramesInfo] object for subsequent inlined frames queries.
+            DebugInfoReader.init(elfFile)
 
-    return rules
+            // 1. Process the ELF file that contains the SBF bytecode
+            sbfLogger.info { "Disassembling ELF program $elfFile" }
+            val disassembler = ElfDisassembler(elfFile)
+            val (bytecode, missingFunctions) = disassembler.read(rules.mapToSet { it.ruleIdentifier.toElfFunctionName() })
+
+            // 2. Read environment files
+            val (memSummaries, inliningConfig) = readEnvironmentFiles()
+            // Added default summaries for known external functions.
+            // These default summaries are only used if no summary is already found in any of the environment files.
+            addDefaultSummaries(memSummaries)
+
+            // 3. Convert to sequence of labeled (pair of program counter and instruction) SBF instructions
+            val sbfProgram = bytecodeToSbfProgram(bytecode)
+            // 4. Convert to a set of CFGs (one per function)
+            val cfgs = timeIt("generation of CFG for each function") {
+                sbfProgramToSbfCfgs(sbfProgram, inliningConfig, memSummaries)
+            }
+
+            if (SolanaConfig.PrintAnalyzedToDot.get()) {
+                cfgs.callGraphStructureToDot(ArtifactManagerFactory().outputDir)
+            }
+
+            val calledFunctions = cfgs.getCFGs().flatMapToSet { cfg ->
+                cfg.getBlocks().values.flatMap { block ->
+                    block.getInstructions().mapNotNull { (it as? SbfInstruction.Call)?.name }
+                }
+            }
+            return SolanaProgram(cfgs, inliningConfig, memSummaries.resolving(calledFunctions), missingFunctions)
+        }
+    }
 }
 
-/** errors here are handled by throwing, while returning null signifies that the rule should be skipped */
+/** Reports [failures], grouped by site, in the order given */
+internal fun reportEncodingFailureAlerts(failures: List<EncodingFailure>) {
+    for (alert in encodingFailureAlerts(failures)) {
+        CVTAlertReporter.reportAlert(
+            type = CVTAlertType.SOLANA_ENCODING,
+            severity = CVTAlertSeverity.ERROR,
+            jumpToDefinition = alert.jumpToDefinition,
+            message = alert.message,
+            hint = alert.hint,
+        )
+    }
+}
+
+/** errors here are handled by throwing */
 @OptIn(Config.DestructiveOptimizationsOption::class)
 private fun solanaRuleToTAC(
     rule: EcosystemAgnosticRule,
     prog: SbfCallGraph,
     inliningConfig: InlinerConfig,
     memSummaries: MemorySummaries
-): SolanaEncodedRule? {
+): SolanaEncodedRule {
 
     val target = rule.ruleIdentifier.toString()
     // 1. Inline all internal calls starting from `target` as root
     val inlinedProg = timeIt(target, "inlining") {
         val root = rule.ruleIdentifier.toElfFunctionName()
+        checkFramesOverlappingStackArguments(root, prog, inliningConfig)
         inline(root, target, prog, memSummaries, inliningConfig)
     }
 
@@ -181,11 +249,7 @@ private fun solanaRuleToTAC(
     }
 
     if (isVacuityRule && hasSatisfies) {
-        sbfLogger.warn{
-            "Skipped $target." +
-            "$target is a vacuity rule and its parent rule has already a call to \"CVT_satisfy\""
-        }
-        return null
+        throw SolanaInternalError("$target is a vacuity rule, but its rule has a call to \"CVT_satisfy\"")
     }
 
     if (!isVacuityRule && !hasSatisfies && !hasAssertions) {
@@ -249,6 +313,14 @@ private fun solanaRuleToTAC(
     // 3.5 Consume "attached location" instructions in the program, and inline them as meta
     val progWithLocations = timeIt(target, "inlining attached locations") {
         inlineAttachedLocations(analyzedProg, memSummaries)
+    }.letIf(Config.CallTraceDebugAdapterProtocol.get() == DebugAdapterProtocolMode.VARIABLES) { located ->
+        // the passes may have left the debugger reading registers that no longer hold its variables
+        located.transformSingleEntry { cfg ->
+            cfg.clone(cfg.getName()).also { pruned ->
+                val dropped = DebugRegisterProvenance.prune(pruned)
+                sbfLogger.info { "[$target] dropped $dropped debugger variables whose register lost their value" }
+            }
+        }
     }
 
 
@@ -274,10 +346,10 @@ private fun solanaRuleToTAC(
     }
 
     if (SolanaConfig.PrintSbfToJson.get()) {
-        // Dump the CFG to a json file
-        progForTAC.getCallGraphRootSingleOrFail().let {
-            val outFilename = "${ArtifactManagerFactory().outputDir}${File.separator}${it.getName()}.sbf.json"
-            printToFile(outFilename, it.toJson())
+        ArtifactManagerFactory.enabledOrNull()?.let { artifacts ->
+            val cfg = progForTAC.getCallGraphRootSingleOrFail()
+            val outFilename = "${artifacts.outputDir}${File.separator}${cfg.getName()}.sbf.json"
+            printToFile(outFilename, cfg.toJson())
         }
     }
 
@@ -580,7 +652,7 @@ private fun readEnvironmentFiles(): Pair<MemorySummaries, InlinerConfig> {
     val summariesFilename = SolanaConfig.SummariesFilePath.get()
     val inliningFilename = SolanaConfig.InlineFilePath.get()
     val memSummaries = MemorySummaries.readSpecFile(summariesFilename)
-    val inliningConfig = InlinerConfigFromFile.readSpecFile(inliningFilename)
+    val inliningConfig = SummaryAwareInlinerConfig(InlinerConfigFromFile.readSpecFile(inliningFilename), memSummaries)
     return Pair(memSummaries, inliningConfig)
 }
 
@@ -594,7 +666,7 @@ private fun readEnvironmentFiles(): Pair<MemorySummaries, InlinerConfig> {
  */
 private fun vacuousProgram(root: String, globals: GlobalVariables, comment: String): SbfCallGraph {
     val cfg = MutableSbfCFG(root)
-    val b = cfg.getOrInsertBlock(Label.fresh())
+    val b = cfg.getOrInsertBlock(cfg.freshLabel())
     cfg.setEntry(b)
     cfg.setExit(b)
     val rx = Value.Reg(SbfRegister.R3)

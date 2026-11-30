@@ -114,6 +114,21 @@ class TACGlobalInitializerTest {
         }
     }
 
+    private val cfg2Reversed = SbfTestDSL.makeCFG("test2Reversed") {
+        bb(0) {
+            r1 = 671456
+            r2 = r1[24]
+            assert(CondOp.EQ(r2, 3673485114838409523))
+            r2 = r1[16]
+            assert(CondOp.EQ(r2, -8340305312106788954))
+            r2 = r1[8]
+            assert(CondOp.EQ(r2, -757275789396826516))
+            r2 = r1[0]
+            assert(CondOp.EQ(r2, 8932874100621648450))
+            exit()
+        }
+    }
+
     @Test
     fun test1() {
         verify(cfg1, true)
@@ -122,6 +137,11 @@ class TACGlobalInitializerTest {
     @Test
     fun test2() {
         verify(cfg2, true)
+    }
+
+    @Test
+    fun `initialization does not depend on the order of the reads`() {
+        verify(cfg2Reversed, true)
     }
 
     @Test
@@ -146,6 +166,102 @@ class TACGlobalInitializerTest {
                 assert(CondOp.EQ(r4, -8340305312106788954))
                 r4 = r2[24]
                 assert(CondOp.EQ(r4, 3673485114838409523))
+                exit()
+            }
+        }
+        verify(cfg, true)
+    }
+
+    @Test
+    // The global is read one byte at a time and also compared with sol_memcmp_, which reads it in 8-byte words.
+    // Its first byte is 0x42, but initializing it for both would store an 8-byte word at the address of that byte.
+    fun `global read at different widths by loads and memcmp is not initialized`() {
+        val cfg = SbfTestDSL.makeCFG("test4") {
+            bb(0) {
+                r1 = 32
+                "__rust_alloc"()
+                r2 = r0
+                r1 = 671456
+                r3 = 32
+                "sol_memcmp_"()
+                assume(CondOp.EQ(r0, 0))
+                r1 = 671456
+                r4 = r1[1, 1]
+                assume(CondOp.EQ(r4, 0x22))
+                r4 = r1[0, 1]
+                assert(CondOp.NE(r4, 0x42))
+                exit()
+            }
+        }
+        verify(cfg, false)
+    }
+
+    @Test
+    // The only load is one byte, and sol_memcmp_ reads the same global in 8-byte words.
+    // The first byte is 0x42. An 8-byte word stored at that address would make the load return the whole word,
+    // so the assert would be proven.
+    fun `a one byte load vetoes an 8 byte memcmp initializer`() {
+        val cfg = SbfTestDSL.makeCFG("test5") {
+            bb(0) {
+                r1 = 32
+                "__rust_alloc"()
+                r2 = r0
+                r1 = 671456
+                r3 = 32
+                "sol_memcmp_"()
+                assume(CondOp.EQ(r0, 0))
+                r1 = 671456
+                r4 = r1[0, 1]
+                assert(CondOp.NE(r4, 0x42))
+                exit()
+            }
+        }
+        verify(cfg, false)
+    }
+
+    @Test
+    // Initializing for the 4-byte read would store the low half of the first word, 2262245954, at offset 0,
+    // which the 8-byte load would then return.
+    fun `writable global read at mixed widths is not initialized`() {
+        val cfg = SbfTestDSL.makeCFG("test6") {
+            bb(0) {
+                r1 = 671456
+                r2 = r1[0]
+                r3 = r1[8, 4]
+                assume(CondOp.NE(r3, 0))
+                assert(CondOp.EQ(r2, 2262245954))
+                exit()
+            }
+        }
+        verify(cfg, false)
+    }
+
+    @Test
+    // The reads end at 8 and 72. The word at offset 0 is stored only when that whole span is initialized.
+    fun `writable global longer than 64 bytes is not initialized`() {
+        val cfg = SbfTestDSL.makeCFG("test7") {
+            bb(0) {
+                r1 = 671456
+                r2 = r1[0]
+                assert(CondOp.EQ(r2, 8932874100621648450))
+                r2 = r1[64]
+                assume(CondOp.NE(r2, 0))
+                exit()
+            }
+        }
+        verify(cfg, false)
+    }
+
+    @Test
+    // The reads end at 16 and 32, but they are both 8 bytes wide, so the global is initialized in 8-byte words.
+    fun `writable global read at aligned offsets that are not consecutive words is initialized`() {
+        val cfg = SbfTestDSL.makeCFG("test8") {
+            bb(0) {
+                r1 = 671456
+                r2 = r1[8]
+                assert(CondOp.EQ(r2, -757275789396826516))
+                r2 = r1[24]
+                assert(CondOp.EQ(r2, 3673485114838409523))
                 exit()
             }
         }

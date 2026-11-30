@@ -282,6 +282,34 @@ internal class SmtParserTest : WithResourceFile {
         assertTrue(res.size == 1)
     }
 
+    /** z3's `(_ as-array m)` answer for a `define-fun`'d `m` is reported, not taken as a value or dropped silently. */
+    @Test
+    fun parseValuesSelfAsArray() {
+        val st = SmtSymbolTable()
+        val sc = SmtScript(st)
+        st.registerDeclFun(Identifier.Simple("m"), listOf(Sort.IntSort), Sort.IntSort)
+        st.registerDeclFun(Identifier.Simple("x"), listOf(), Sort.IntSort)
+
+        val selfAsArrays = mutableListOf<SmtExp>()
+        val res = SMTParser.parseValues("((m (_ as-array m)) (x 1))", sc) { selfAsArrays += it }
+        assertEquals(listOf("x"), res.keys.map { it.toString() })
+        assertEquals(listOf("m"), selfAsArrays.map { it.toString() })
+    }
+
+    /** Quoted names keep their quotes in values too, and match the queried term with or without them. */
+    @Test
+    fun parseValuesSelfAsArrayQuoted() {
+        val st = SmtSymbolTable()
+        val sc = SmtScript(st)
+        st.registerDeclFun(Identifier.Simple("m#1"), listOf(Sort.IntSort), Sort.IntSort)
+        st.registerDeclFun(Identifier.Simple("x 1"), listOf(), Sort.IntSort)
+
+        val selfAsArrays = mutableListOf<SmtExp>()
+        val res = SMTParser.parseValues("((|m#1| (_ as-array |m#1|)) (|x 1| 1))", sc) { selfAsArrays += it }
+        assertEquals(listOf("|x 1|"), res.keys.map { it.toString() })
+        assertEquals(listOf("|m#1|"), selfAsArrays.map { it.toString() })
+    }
+
     @Test
     fun parseModelBv01() {
         val parser =

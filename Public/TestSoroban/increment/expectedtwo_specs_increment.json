@@ -1,0 +1,8 @@
+{
+	"assertMessages": {
+		"verify_increment_gt_one": "Failed property in cvt::assert"
+	},
+	"rules": {
+		"verify_increment_gt_one": "FAIL"
+	}
+}

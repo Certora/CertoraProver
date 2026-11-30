@@ -65,7 +65,7 @@ def qualitative_feedback_tool(
     if "curr_rewrite" not in state:
         return "Missing rewrite harness from VFS. Use the put tool first"
     cont = get_runtime(RewriteContext)
-    bound = cont.context["llm"].with_structured_output(QualitativeFeedbackSchema)
+    bound = cont.context["llm"].with_structured_output(QualitativeFeedbackSchema, method="json_schema")
     res = bound.invoke(
         input=[
             SystemMessage(content=simplification_system_prompt),

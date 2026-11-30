@@ -246,6 +246,18 @@ object SolanaConfig {
         )
     ) {}
 
+    val OptimisticMemset = object : ConfigType.BooleanCmdLine(
+        false,
+        Option(
+            "solanaOptimisticMemset",
+            true,
+            "Optimistically assume that the bytes of a non-zero memset on non-stack memory are read as words " +
+                "of -solanaWordSize bytes, and store the repeated byte at each offset where a whole word fits. " +
+                "Also masks every narrow non-stack load to its width. " +
+                "Not enabled by -solanaDefactoSemantics. [default: false]"
+        )
+    ) {}
+
     private val OptimisticNoMemmove = object : ConfigType.BooleanCmdLine(
         false,
         Option(
@@ -425,7 +437,8 @@ object SolanaConfig {
         8,
         Option(
             "solanaWordSize", true,
-            "Fixed word size in bytes (1, 2, 4, or 8) used for TAC encoding of memcmp instructions. [default: 8]"
+            "Fixed word size in bytes (1, 2, 4, or 8) used for TAC encoding of memcmp instructions, " +
+                "and for the words of an optimistic non-stack memset. [default: 8]"
         )
     ) {
         override fun check(newValue: Int): Boolean {
@@ -541,9 +554,10 @@ object SolanaConfig {
         32768,
         Option(
             "solanaHeapSize", true,
-            "Total size in bytes of the SBF heap region. " +
-            "The TAC symbolic allocator uses this to bound heap pointer ranges during verification. " +
-            "The default 32_768 bytes (32 KB) matches the actual SBF runtime constraint. [default: 32_768]"
+            "Bound in bytes on the heap allocation sites in a translated rule. " +
+            "Each allocation site in the rule's inlined program gets its own heap addresses and nothing is freed, " +
+            "so this bounds the sum of the sizes of all allocation sites, not the program's runtime heap usage. " +
+            "A program well within the 32 KB SBF runtime heap can exceed it. [default: 32_768]"
         )
     ) {}
 
@@ -592,17 +606,26 @@ object SolanaConfig {
             "solanaTACAccountWrites",
             true,
             "Enable TAC instrumentation that tracks which Solana accounts have been written. " +
-                "Required for CVT_is_account_written to return meaningful results. [default: true]"
+                "Required for CVT_is_account_written to return meaningful results. " +
+                "When disabled, that query is havocked. [default: false]"
         )
     ) {}
 
     val TACMaxGlobalInit = object : ConfigType.IntCmdLine(
-        64,
+        256,
         Option(
             "solanaTACMaxGlobalInit",
             true,
-            "The initialization of a global variable is part of the TAC encoding if the number of bytes being " +
-                      "initialized is less or equal that this number. [default: 64]"
+            "A read-only global is initialized when the number of bytes is at most this number. [default: 256]"
+        )
+    ) {}
+
+    val TACMaxWritableGlobalInit = object : ConfigType.IntCmdLine(
+        64,
+        Option(
+            "solanaTACMaxWritableGlobalInit",
+            true,
+            "A writable global is initialized when the number of bytes is at most this number. [default: 64]"
         )
     ) {}
 
@@ -718,6 +741,7 @@ object SolanaConfig {
     fun optimisticOverlaps() = DefactoSemantics.get() || OptimisticPTAOverlaps.get()
     fun optimisticMemcpyPromotion() = DefactoSemantics.get() || OptimisticMemcpyPromotion.get()
     fun optimisticMemcmp() = DefactoSemantics.get() || OptimisticMemcmp.get()
+    fun optimisticMemset() = OptimisticMemset.get()
     fun optimisticNoMemmove() = DefactoSemantics.get() || OptimisticNoMemmove.get()
     fun optimisticScalarAnalysis(): Boolean = DefactoSemantics.get() || OptimisticScalarAnalysis.get()
 

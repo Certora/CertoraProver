@@ -81,7 +81,11 @@ suspend fun <T> ParallelPool.rpc(block: suspend CoroutineScope.() -> T): T =
     }
 
 /**
-    Applies [transform] to each element in parallel, starting the transforms in order.
+ * Applies [transform] to each element in parallel, taking the elements in order, so the transforms usually start in
+ * order.
+ *
+ * The returned list is in source order. Effects inside [transform] need not be: with [concurrencyLimit] above 1,
+ * they happen in the order the transforms reach them.
  */
 context(ParallelPool)
 suspend fun <T, R> Iterable<T>.parallelMapOrdered(
@@ -111,7 +115,8 @@ suspend fun <T, R> Iterable<T>.parallelMapOrdered(
 }
 
 /**
-    Applies [transform] to each element in parallel, starting the transforms in order.
+ * Runs the `context(ParallelPool)` overload in a pool from [spawnPolicy]: the returned list is in source order, and
+ * with [concurrencyLimit] above 1 effects inside [transform] need not be.
  */
 suspend fun <T, R> Iterable<T>.parallelMapOrdered(
     concurrencyLimit: Int = Int.MAX_VALUE,

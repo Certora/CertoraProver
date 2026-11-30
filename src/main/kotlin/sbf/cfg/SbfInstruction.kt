@@ -560,14 +560,13 @@ sealed class SbfInstruction: ReadRegister, WriteRegister  {
         override fun isAssert() = isCore(CVTCore.ASSERT)
         override fun isSatisfy() = isCore(CVTCore.SATISFY)
         override fun isSanity() = isCore(CVTCore.SANITY)
-        override fun isAllocFn(): Boolean {
-                return ((name == "__rust_alloc" || name == "__rust_alloc_zeroed" || name == "__rustc::__rust_alloc") || /* Rust alloc*/
-                        (name == "malloc" || name == "calloc" ))                     /* C alloc */
-        }
-        override fun isDeallocFn(): Boolean {
-            return ((name == "__rust_dealloc" || name == "__rustc::__rust_dealloc") || /* Rust dealloc */
-                    name == "free")              /* C dealloc */
-        }
+        /** A Rust allocator shim's name without the `__rustc::` path that rustc 1.89 and later puts on it. */
+        private val rustShimName: String get() = name.removePrefix("__rustc::")
+        override fun isAllocFn() =
+            rustShimName == "__rust_alloc" || rustShimName == "__rust_alloc_zeroed" || name == "malloc" || name == "calloc"
+        override fun isDeallocFn() = rustShimName == "__rust_dealloc" || name == "free"
+        /** `__rust_realloc(ptr, old_size, align, new_size) -> *mut u8`, expanded by [expandReallocCalls]. */
+        fun isReallocFn() = rustShimName == "__rust_realloc"
         override fun isExternalFn(): Boolean {
             return (SolanaFunction.from(name) != null ||
                     CVTFunction.from(name) != null ||

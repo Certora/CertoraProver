@@ -1,0 +1,57 @@
+{
+ "calls": [
+  {
+   "contract": "pool",
+   "method": "op1",
+   "sighash": "00000001",
+   "sender": "router",
+   "args": [
+    "boundVar1"
+   ],
+   "returns": [
+    "returnVal2"
+   ]
+  },
+  {
+   "contract": "pool",
+   "method": "op2",
+   "sighash": "00000002",
+   "sender": "carol",
+   "args": [
+    "phantomRef5",
+    "boundVar8"
+   ],
+   "returns": [
+    "returnVal9"
+   ]
+  },
+  {
+   "contract": "pool",
+   "method": "op3",
+   "sighash": "00000003",
+   "sender": "bob",
+   "args": [
+    "phantomRef12",
+    "boundVar15",
+    "boundVar17"
+   ],
+   "returns": [
+    "returnVal18"
+   ]
+  }
+ ],
+ "fresh": {
+  "boundVar1": "0xc45b734644fa08915a1dc7680f6d25aab4bf23b9a65a85ff10dee4cab30531d8af238d634565ed2bace829ae38ec50b6951e53ea7d3a6e238c316f1f4cab601ef18163cd",
+  "boundVar8": "true",
+  "boundVar15": "10400268264911901939850521615070462098314200019073491630771882837",
+  "boundVar17": "1168826849196100297547156451955567264979"
+ },
+ "aliases": {
+  "phantomRef3": "address(router)",
+  "phantomRef5": "address(pool)",
+  "phantomRef10": "carol",
+  "phantomRef12": "address(token0)",
+  "phantomRef19": "bob"
+ },
+ "array_lines": []
+}

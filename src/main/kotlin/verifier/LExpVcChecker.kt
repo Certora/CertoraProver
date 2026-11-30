@@ -319,11 +319,10 @@ class LExpVcChecker(
             statsLogger.log(exec, timeout, res.result as SmtFormulaCheckerResult.Single)
         }
 
-        if (keepWinnerAliveIfSat && result.satResult is SatResult.SAT) {
-            results.closeAllExcept(whoWon)
-        } else {
-            results.closeAll()
-        }
+        val keptAlive = checker.takeIf { keepWinnerAliveIfSat && result.satResult is SatResult.SAT }
+        (results.mapNotNull { it.checker } + executables.flatMap { it.startedCheckers() })
+            .filter { it !== keptAlive }
+            .forEach { it.close() }
         registerNewRace(result, raceDescription, solvingTime, timeout, raceStartTime)
 
         return result.withChecker(checker)
@@ -417,21 +416,24 @@ class LExpVcChecker(
                 LIAExecutableGenerator(this, raceDescription).generateExecutables(
                     presentTheories,
                     solvers,
-                    cexVerifier = {
-                        CEXVerifier(
-                            listOf(
-                                ConstraintChooser.TakeAll,
-                                ConstraintChooser.BoolsAndManyMore
-                            ),
-                            SolverConfig.z3.default.copy(
-                                name = "LIA-verify-${SolverConfig.z3.default.name}",
-                                timelimit = timeout,
-                                incremental = config.incrementalMode
-                            ),
-                            niaGenerator().generatedQuery.await(),
-                            vc,
-                            script
-                        )
+                    // with an imprecise NIA a verified model proves nothing: no verifier
+                    cexVerifier = runIf(niaIsPrecise()) {
+                        suspend {
+                            CEXVerifier(
+                                listOf(
+                                    ConstraintChooser.TakeAll,
+                                    ConstraintChooser.BoolsAndManyMore
+                                ),
+                                SolverConfig.z3.default.copy(
+                                    name = "LIA-verify-${SolverConfig.z3.default.name}",
+                                    timelimit = timeout,
+                                    incremental = config.incrementalMode
+                                ),
+                                niaGenerator().generatedQuery.await(),
+                                vc,
+                                script
+                            )
+                        }
                     }
                 )
             },
@@ -491,12 +493,10 @@ class LExpVcChecker(
     }
 
     /**
-     * Runs only LIA solvers by default. Since the LIA is an overapproximation, any SAT result for these solvers
-     * is interpreted as UNKNOWN. It is possible to include also NIA solvers using the -smt_niaInLia flag.
-     * The NIA is considered to be an overapproximation when bitvectors are used. In this case, all SAT results
-     * from both NIA and LIA are ignored.
+     * Races the LIA solvers. Since the LIA is an overapproximation, any SAT result for these solvers
+     * is interpreted as UNKNOWN.
      */
-    private suspend fun runLiaOverApproximationWithSomeNIAs(axiomGeneratorConfig : Config): SmtFormulaCheckerResultWithChecker {
+    private suspend fun runLiaOverApproximation(axiomGeneratorConfig : Config): SmtFormulaCheckerResultWithChecker {
         val liaSetup = generateSetup(axiomGeneratorConfig, SetupInfoType.UFLIAorAUFLIA)
 
         val liaExecutables = generateExecutables(
@@ -543,8 +543,8 @@ class LExpVcChecker(
 
         // When bit-wise operations are present, both NIA and LIA encodings are overapproximation; hence, we return just in the UNSAT case.
         // (Here we race using the integer encoding, not the BV encoding.)
-        if (config.configLiaBeforeBv) {
-            runLiaOverApproximationWithSomeNIAs(axiomGeneratorConfig).let {
+        if (config.configLiaBeforeBv && config.useLIA != UseLIAEnum.NONE) {
+            runLiaOverApproximation(axiomGeneratorConfig).let {
                 if (it.result.satResult is SatResult.UNSAT) {
                     return it
                 }
@@ -663,7 +663,12 @@ class LExpVcChecker(
                 val verifierTimeout = minOf(timeout, config.constrainedSolversTimeLimitSec.seconds)
                 val verifierConfig = Z3SolverInfo.plainConfig(verifierTimeout).configure(false)
                 LIAExecutableGenerator(this, raceDescription).generateExecutables(presentTheories, config.liaSolvers,
-                    cexVerifier = { CEXVerifier(config.verifyWith, verifierConfig, NIAExec!!.generatedQuery.await(), vc, script) }
+                    // with an imprecise NIA a verified model proves nothing: no verifier
+                    cexVerifier = runIf(niaIsPrecise()) {
+                        suspend {
+                            CEXVerifier(config.verifyWith, verifierConfig, NIAExec!!.generatedQuery.await(), vc, script)
+                        }
+                    }
                 )
             },
             runIf(config.useNIA) {
@@ -709,15 +714,18 @@ class LExpVcChecker(
         val raceResult =
             if (config.adaptiveUseBitVectorTheory) {
                 runBvRace(axiomGeneratorConfig)
+            } else if (config.useLIA == UseLIAEnum.NONE) {
+                logger.info { "${config.vcName}: adaptive solver configuration active; picking UFNIA" }
+                simpleRace("NIA_race", generateSetup(axiomGeneratorConfig, SetupInfoType.UFNIAorAUFNIA))
             } else { // No BV theory
                 logger.info { "${config.vcName}: adaptive solver configuration active; picking UFLIA and UFNIA" }
-                liaResult = runLiaOverApproximationWithSomeNIAs(axiomGeneratorConfig)
+                liaResult = runLiaOverApproximation(axiomGeneratorConfig)
                 when (val satRes = liaResult.result.satResult) {
                     is SatResult.UNSAT ->
                         liaResult
 
                     is SatResult.SAT ->
-                        // The SAT result can only be returned by a NIA solver.
+                        // Unreachable: the over-approximation interpretation turns every SAT into UNKNOWN.
                         liaResult
 
                     is SatResult.UNKNOWN ->

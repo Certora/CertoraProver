@@ -145,10 +145,13 @@ object VecType : ArrayType() {
     }
 
     /*
-    * NOTE: Underapproximated impl of `contains` based on `LoopUnrollConstant`.
+    * NOTE: Underapproximated impl of `vec_first_index_of` based on `LoopUnrollConstant`.
     * The approach is similar to our EVM handling
     * when passing an array of structs (or other complex types) to an external function.
     * If we ever do reason about loop invariants, this will require a revisit.
+    *
+    * The host return type is Val, so a hit has to be a U32Val here. The Val encoder
+    * passes this result through and will not tag a raw index.
     * */
     fun findFirst(dest: TACSymbol.Var, handle: TACSymbol, value: TACSymbol) =
         withSize(handle) { size ->
@@ -161,11 +164,18 @@ object VecType : ArrayType() {
                     val atIndexI = (digest(selectFromPreviousMappings(handle.asSym(), i.asTACExpr)) eq valDigest)
                     val hit = inBounds and atIndexI
 
-                    res = ite((TACExpr.UnaryExp.LNot(found)) and hit, i.asTACExpr, res)
+                    res = ite(
+                        (TACExpr.UnaryExp.LNot(found)) and hit,
+                        Val.encodeSmallInt(i.asTACExpr, Val.Tag.U32Val),
+                        res
+                    )
                     found = found or hit
                 }
                 mergeMany(
-                    Trap.assert("vec_first_index_of exceeds loop_iter") {
+                    Trap.assert(
+                        "vec_first_index_of exceeds loop_iter",
+                        meta = MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.LOOP_UNWINDING)
+                    ) {
                         size.asSym() le k.asTACExpr
                     },
                     assign(dest) { res }

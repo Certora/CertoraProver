@@ -1,0 +1,13 @@
+; Not in the inlining file: the call is inlined unless the summary is forced.
+#[force]
+#[type(r0:num)]
+^([^:]+::)*forced_callee$
+
+; Not in the inlining file and not forced: the call is inlined and this summary does not apply.
+#[type(r0:num)]
+^([^:]+::)*unforced_callee$
+
+; Marked `#[inline]` in the inlining file: `#[force]` takes priority.
+#[force]
+#[type(r0:num)]
+^([^:]+::)*forced_over_inline_callee$

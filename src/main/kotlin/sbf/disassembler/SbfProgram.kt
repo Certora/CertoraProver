@@ -22,44 +22,42 @@ import com.certora.collect.*
 import dwarf.DebugSymbols
 import log.*
 
+/**
+ * A basic block label. Labels other than [Address] are numbered by the CFG they are created for (see
+ * [sbf.cfg.MutableSbfCFG.freshLabel]), so they are unique within that CFG only.
+ */
 @Treapable
 sealed class Label {
-    /** @return a fresh label derived from this label */
-    abstract fun refresh(): Label
+    /** The number of this label among the labels of its CFG, or null if it is an [Address] */
+    internal abstract val freshNumber: Long?
+
+    /** @return a label derived from this label, numbered [freshNumber] */
+    internal abstract fun refresh(freshNumber: Long): Label
 
     /** A label corresponding to an original program address */
     data class Address(val address: Long): Label() {
-        override fun refresh(): Label {
-            return Refresh(address, allocFresh())
-        }
+        override val freshNumber: Long? get() = null
+        override fun refresh(freshNumber: Long): Label = Refresh(address, freshNumber)
         override fun toString() = "$address"
     }
 
     /** A label derived from an original program label */
     private data class Refresh(val address: Long, val fresh: Long): Label() {
-        override fun refresh(): Label {
-            return this.copy(fresh = allocFresh())
-        }
+        override val freshNumber: Long get() = fresh
+        override fun refresh(freshNumber: Long): Label = this.copy(fresh = freshNumber)
         override fun toString() = "${address}_${fresh}"
     }
 
     /** An invented program label */
     private data class Fresh(val fresh: Long): Label() {
-        override fun refresh(): Label {
-            return this.copy(fresh = allocFresh())
-        }
+        override val freshNumber: Long get() = fresh
+        override fun refresh(freshNumber: Long): Label = this.copy(fresh = freshNumber)
         override fun toString() = "fresh_${fresh}"
     }
 
     companion object {
-        private var ctr: Long = 0L
-
-        private fun allocFresh(): Long = ctr++
-
-        /** Create a new fresh label */
-        fun fresh(): Label {
-            return Fresh(allocFresh())
-        }
+        /** An invented label, numbered [freshNumber] */
+        internal fun fresh(freshNumber: Long): Label = Fresh(freshNumber)
     }
 }
 

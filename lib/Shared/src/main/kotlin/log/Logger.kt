@@ -45,6 +45,7 @@ enum class LoggerTypes : LoggerName {
     TACEXPR,
     TAC_TO_LEXPR_CONVERTER,
     DECOMPILER,
+    BYTECODE,
     BMC,
     PRUNING,
     CONSTANT_PROPAGATION,
@@ -167,7 +168,8 @@ enum class LoggerTypes : LoggerName {
     MOVE,
     DEDUPLICATOR,
     VERIFICATION_FLOW,
-    MOD_MATH
+    MOD_MATH,
+    STORAGE_HASH_SIMPLIFIER
     ;
 }
 

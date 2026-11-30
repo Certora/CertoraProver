@@ -25,6 +25,7 @@ import sbf.cfg.MutableSbfCFG
 import sbf.cfg.SbfInstruction
 import sbf.cfg.SbfMeta
 import datastructures.stdcollections.*
+import vc.data.GeneratedAssertKind
 import log.*
 import sbf.SolanaConfig
 import sbf.analysis.WholeProgramMemoryAnalysis
@@ -141,7 +142,7 @@ private object CpiReplacer {
             // assert R1 == 0
             SbfInstruction.Assert(
                 Condition(CondOp.EQ, Value.Reg(SbfRegister.R1), right = Value.Imm(0UL)),
-                MetaData(SbfMeta.COMMENT to msg)
+                MetaData(SbfMeta.COMMENT to msg) + (SbfMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.UNRESOLVED_CPI)
             )
         )
     }

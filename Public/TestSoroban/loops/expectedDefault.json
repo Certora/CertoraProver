@@ -1,0 +1,8 @@
+{
+	"assertMessages": {
+		"sunbeam_entrypt": "Failed property in cvt::assert"
+	},
+	"rules": {
+		"sunbeam_entrypt": "FAIL"
+	}
+}

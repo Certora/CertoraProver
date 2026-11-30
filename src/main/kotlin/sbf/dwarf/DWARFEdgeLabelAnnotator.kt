@@ -92,7 +92,12 @@ private typealias InsPtr = Pair<Label, Int>
  */
 
 private const val ALIGNMENT = 8
-private val STACKREG = Value.Reg(SbfRegister.R10)
+/** Larger variables do not locate the frame base: their type may be that of what they point to. */
+private const val MAX_SIZE_FOR_FRAME_BASE = 16L
+/** SBF frames are a multiple of this many bytes. */
+private const val FRAME_SIZE_UNIT = 4096L
+/** The bottom of a frame that passes arguments past the fifth to its calls holds them in at most this many bytes. */
+private const val OUTGOING_ARGUMENTS_AREA = 256L
 
 class DWARFEdgeLabelAnnotator(
     private val debugInformation: DebugSymbols,
@@ -104,27 +109,23 @@ class DWARFEdgeLabelAnnotator(
     private val insToAddr: MutableMap<SbfInstruction, ULong> = mutableMapOf()
     private val callStackCache = mutableMapOf<ULong, CallStack>()
 
-    /**
-     * Computes the frame base pointer - we assume that this is the minimal access to the
-     * stack pointer.
-     *
-     * The frame base pointer is not availabel in DWARF debug information for extraction, we apply a
-     * heuristic here, that is extracting the minimal value of all offset access on r10. Then this value must be
-     * rounded down to the next multiple of ALIGNMENT.
-     */
-    private val frameBasePointerOffset = run {
-        val frameBasePointer = input.getBlocks()
-                .flatMap {
-                    it.value.getInstructions().filterIsInstance<SbfInstruction.Mem>()
-                        .mapNotNull {
-                            if (it.access.base == STACKREG) {
-                                it.access.offset.toInt()
-                            } else {
-                                null
-                            }
-                        }
-                }.minOrNull()?.roundDownToMultipleOf(ALIGNMENT)
-        frameBasePointer?.toLong()
+    /** See [estimateFrameBase]. */
+    private val frameBasePointerOffset: Long? by lazy {
+        val accesses = input.getBlocks().values.flatMap { b ->
+            b.getInstructions().filterIsInstance<SbfInstruction.Mem>()
+                .filter { it.access.base == STACK_REG }
+                .map { it.access.offset.toLong() }
+        }
+        // the stack store right before each instruction's address, if any
+        val storeBefore = input.getBlocks().values.flatMap { b ->
+            b.getInstructions().zipWithNext().mapNotNull { (prev, inst) ->
+                val store = (prev as? SbfInstruction.Mem)?.takeIf { !it.isLoad && it.access.base == STACK_REG }
+                    ?: return@mapNotNull null
+                insToAddr[inst]?.let { it to (store.access.offset.toLong() to store.access.width.toInt()) }
+            }
+        }.toMap()
+        val methods = listOf<DwarfMethod>(debugNodeOfSubProgram) + debugNodeOfSubProgram.inlined_methods
+        estimateFrameBase(accesses, storeBefore::get, methods.flatMap { it.getVars() }, input.passesStackArguments())
     }
 
     private fun getCallStackAtLocationSortedByDepth(curr: ULong): CallStack {
@@ -174,6 +175,9 @@ class DWARFEdgeLabelAnnotator(
         annotateCFGBlocks()
         logger.debug { "Computed intra-procedural debug information for ${debugNodeOfSubProgram.getMethodName()} (number of blocks: ${input.getMutableBlocks().values.size}, totalInstructions: ${input.getMutableBlocks().values.sumOf { it.getInstructions().size }})" }
         annotateCFGEdges()
+        if (Config.CallTraceDebugAdapterProtocol.get() == DebugAdapterProtocolMode.VARIABLES) {
+            DebugRegisterProvenance.record(input)
+        }
         val end = System.currentTimeMillis()
         logger.debug { "Computed inter-procedural debug information for ${debugNodeOfSubProgram.getMethodName()} (inter-block-edges: ${input.getMutableBlocks().values.sumOf { it.getMutableSuccs().size }})" }
         TOTAL_ANNOTATOR_TIME += (end - start)
@@ -182,7 +186,7 @@ class DWARFEdgeLabelAnnotator(
     }
 
     private fun insertNewBasicBlockWithTarget(annotations: List<DWARFCfgEdgeLabel>, redirectedLabel: Label): MutableSbfBasicBlock {
-        val newBlockLabel = Label.fresh()
+        val newBlockLabel = input.freshLabel()
         val newBlock = input.getOrInsertBlock(newBlockLabel)
         newBlock.add(annotations.toDwarfInstruction())
         newBlock.add(SbfInstruction.Jump.UnconditionalJump(redirectedLabel))
@@ -639,55 +643,20 @@ data class CallStackLevel private constructor(val scopes: Set<DwarfMethod>, val 
         if(currIns !is SbfInstruction.Mem){
             return emptySet()
         }
-        val liveVariables = variables.filter { it.inRange(succAddr) }
-
-        /**
-         * The code below is responsible to extract information for variable when they are dereferenced.
-         * This allows the debugger when a value of reference type (&Foo) is accessed to also extract the value
-         * that is accessed. For instance, if Foo is a struct and has a field `bar` the code below checks if
-         * a memory offset at field `bar` is performed. If so, it generates a [DWARFCfgEdgeLabel.DirectMemoryAccess].
-         * Note that there are different cases to consider, if the variable is access is on r10 or on another register.
-         * For r10, extra logic must be taken care of to factor in the frame base pointer.
-         */
-        if (currIns.access.base == STACKREG) {
-            if (frameBasePointer == null) {
-                return emptySet()
-            }
-            return liveVariables.flatMapToSet { sourceVariable ->
-                val dereferencedVar = sourceVariable.variableType!!.asNonReferenceType()
-                sourceVariable.operations.splitToOffsets(dereferencedVar).mapNotNull { (offset, ops) ->
-                    val registerAccess = ops.getRegisterAccess(currIns.access.base.r)
-                    if (registerAccess != null) {
-                        val registerOffset = registerAccess.offset()
-                        val offsetIntoStruct = currIns.access.offset - (frameBasePointer + registerOffset)
-                        if (offset == Offset(offsetIntoStruct.toULong())) {
-                            DWARFCfgEdgeLabel.DirectMemoryAccess(this, sourceVariable, offset, ops, currIns, currIns.value)
-                        } else {
-                            null
-                        }
-                    } else {
-                        null
-                    }
-                }
-            }
+        // DWARF's r10 is the frame base, below the instruction's r10
+        val frameBase = if (currIns.access.base == STACK_REG) {
+            frameBasePointer ?: return emptySet()
         } else {
-            // Handle all other, none stack pointer register variables (r0, ... r9)
-            return liveVariables.flatMapToSet { sourceVariable ->
-                val dereferencedVar = sourceVariable.variableType!!.asNonReferenceType()
-                sourceVariable.operations.splitToOffsets(dereferencedVar).mapNotNull { (offset, ops) ->
-                    val registerAccess = ops.getRegisterAccess(currIns.access.base.r)
-                    if (registerAccess != null) {
-                        val registerOffset = registerAccess.offset()
-                        val offsetIntoStruct = currIns.access.offset - registerOffset
-                        if (offset == Offset(offsetIntoStruct.toULong())) {
-                            DWARFCfgEdgeLabel.DirectMemoryAccess(this, sourceVariable, offset, ops, currIns, currIns.value)
-                        } else {
-                            null
-                        }
-                    } else {
-                        null
-                    }
-                }
+            0L
+        }
+        /**
+         * When a value of reference type (&Foo) is accessed, this also gives the debugger the field of the value that
+         * is accessed. For instance, if Foo is a struct and has a field `bar`, an access at `bar`'s offset gets a
+         * [DWARFCfgEdgeLabel.DirectMemoryAccess].
+         */
+        return variables.filter { it.inRange(succAddr) }.flatMapToSet { sourceVariable ->
+            sourceVariable.accessedOffsets(currIns.access.base.r, currIns.access.offset - frameBase).map { (offset, ops) ->
+                DWARFCfgEdgeLabel.DirectMemoryAccess(this, sourceVariable, offset, ops, currIns, currIns.value)
             }
         }
     }
@@ -721,6 +690,69 @@ data class CallStackLevel private constructor(val scopes: Set<DwarfMethod>, val 
     }
 }
 
+/**
+ * The frame base, as an offset from `r10`: DWARF locates the frame's variables from it (`DW_OP_breg10`,
+ * `DW_OP_fbreg`). It is the bottom of the frame's locals, `r10` minus their size, which the binary does not record.
+ *
+ * A variable that becomes live right after a store of its size to the stack lives where it was stored, which gives
+ * the base exactly. A base that most of the variables with such a store agree on, at least two, is taken: a store can
+ * be another variable's (one in a neighbouring slot, say), so a single one is not enough.
+ *
+ * Otherwise: the lowest of the stack [accesses], rounded down to [ALIGNMENT], is the bottom when the code accesses it,
+ * which a small function's often does not; and all the frame's [variables] lie below `r10`, so the base is at most
+ * minus the end of the highest one (a variable at `+56` in a frame whose code only touches `r10 - 8` makes it at most
+ * `-64`). The base is the lower of the two. Only variables of at most [MAX_SIZE_FOR_FRAME_BASE] bytes count: a large
+ * one's type may be that of what it points to.
+ *
+ * A function that [passesStackArguments] (`r5 = r10`) stores the arguments past the fifth of its calls at the bottom
+ * of its frame, below its locals, so those stores are not the lowest access. The frame is the one the program was
+ * compiled with, which `-solanaStackSize` does not set (a 4 KiB-compiled program run with 8 KiB frames stores them at
+ * `r10 - 4072`): the multiple of 4 KiB that holds the lowest access.
+ *
+ * [storeBefore] gives, for an address, the offset and width of the stack store right before it, if there is one.
+ */
+fun estimateFrameBase(
+    accesses: List<Long>,
+    storeBefore: (ULong) -> Pair<Long, Int>?,
+    variables: List<Variable>,
+    passesStackArguments: Boolean
+): Long? {
+    data class InFrame(val variable: Int, val offset: Long, val size: Long, val range: AddressRange)
+    val inFrame = variables.withIndex().flatMap { (k, variable) ->
+        val size = variable.getType().getByteSize().toLong().takeIf { it in 1L..MAX_SIZE_FOR_FRAME_BASE }
+            ?: return@flatMap listOf()
+        variable.register_locations.mapNotNull { location ->
+            when (val op = location.operations.singleOrNull()) {
+                is DWARFOperation.FrameOffset -> InFrame(k, op.offset, size, location.range)
+                is DWARFOperation.RegisterOffset ->
+                    InFrame(k, op.offset, size, location.range).takeIf { op.register.toInt() == STACK_REG.r.value.toInt() }
+                else -> null
+            }
+        }
+    }
+    // the base keeps every variable below `r10`
+    val highest = inFrame.maxOfOrNull { it.offset + it.size }
+        ?.let { -Math.floorDiv(it + ALIGNMENT - 1, ALIGNMENT.toLong()) * ALIGNMENT }
+    // each variable votes once for every base its stores give
+    val votes = inFrame.mapNotNull { v ->
+        storeBefore(v.range.start)?.takeIf { (_, width) -> width.toLong() == v.size }
+            ?.let { (stored, _) -> v.variable to stored - v.offset }
+    }.filter { (_, base) -> highest == null || base <= highest }.toSet()
+        .groupingBy { (_, base) -> base }.eachCount()
+    votes.maxByOrNull { it.value }?.takeIf { it.value >= 2 && 2 * it.value > votes.values.sum() }?.let { return it.key }
+
+    val lowestAccess = accesses.minOrNull() ?: return highest
+    val arguments = if (passesStackArguments) {
+        -Math.floorDiv(-lowestAccess + FRAME_SIZE_UNIT - 1, FRAME_SIZE_UNIT) * FRAME_SIZE_UNIT + OUTGOING_ARGUMENTS_AREA
+    } else {
+        Long.MIN_VALUE
+    }
+    val lowest = accesses.filter { it >= arguments }.minOrNull()
+        ?.let { Math.floorDiv(it, ALIGNMENT.toLong()) * ALIGNMENT }
+        ?: return highest
+    return highest?.let { minOf(lowest, it) } ?: lowest
+}
+
 fun Range.Range.isInSources(): Boolean = (!Config.CallTraceDebugAdapterProtocolOnlyInSources.get() || this.fileExistsInSourcesDir())
 
 @Serializable
@@ -733,6 +765,25 @@ data class SourceVariableDebugInformation(val variableName: String, val variable
         return "Variable information: $variableName valid in $range and constructed via $operations"
     }
 }
+
+/**
+ * The offsets into this variable's value, or its referent's if it is a reference, that a memory access at [register]
+ * plus [offset] reads or writes, with the operations locating each. A reference that lives in memory (`DW_OP_breg`,
+ * `DW_OP_fbreg` without `DW_OP_stack_value`) is just its pointer there: the memory past it holds other variables, not
+ * the referent's fields, so an access there names none.
+ */
+fun SourceVariableDebugInformation.accessedOffsets(
+    register: SbfRegister,
+    offset: Long
+): List<Pair<Offset, List<DWARFOperation>>> =
+    operations.splitToOffsets(variableType!!.asNonReferenceType()).mapNotNull { (field, ops) ->
+        val registerAccess = ops.getRegisterAccess(register) ?: return@mapNotNull null
+        val storedReference = variableType is RustType.Reference &&
+            registerAccess !is DWARFOperation.Register && DWARFOperation.StackValue !in ops
+        runIf(!storedReference && field == Offset((offset - registerAccess.offset()).toULong())) {
+            field to ops
+        }
+    }
 
 fun List<DWARFOperation>.getRegisterAccess(register: SbfRegister): DWARFOperation.RegisterAccess? {
     val filteredRes = this.filterIsInstance<DWARFOperation.RegisterAccess>().filter {

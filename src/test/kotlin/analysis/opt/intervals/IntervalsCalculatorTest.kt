@@ -34,6 +34,7 @@ import analysis.split.Ternary.Companion.bwNot
 import evm.MAX_EVM_UINT256
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import tac.NBId
 import utils.Color.Companion.blue
 import utils.Color.Companion.green
 import utils.Color.Companion.redBg
@@ -55,7 +56,7 @@ class IntervalsCalculatorTest : TACBuilderAuxiliaries() {
     private fun printOut(prog: TACProgramBuilder.BuiltTACProgram) {
         val g = prog.code.analysisCache.graph
 
-        val ic = IntervalsCalculator(prog.code, preserve = { false })
+        val ic = IntervalsCalculator(prog.code)
         val h = ic.hyperGraphForTest()
 
         println("\n\n${"EDGES".redBg}\n------------")
@@ -96,7 +97,7 @@ class IntervalsCalculatorTest : TACBuilderAuxiliaries() {
         // who, where (rhs), expected:
         vararg toCheck: AssertIt,
     ) {
-        val ic = IntervalsCalculator(code, preserve = { false }, calcJumpPostConditions = true)
+        val ic = IntervalsCalculator(code, calcJumpPostConditions = true)
         toCheck.forEach {
             when (it) {
                 is Lhs -> {
@@ -527,6 +528,31 @@ class IntervalsCalculatorTest : TACBuilderAuxiliaries() {
         prog.assertStuff(
             Lhs("label", SFullBool),
         )
+    }
+
+    /**
+     * The else block dies on its own, so the jump condition `x` is assumed. Only then does the then block's
+     * `a > 20` contradict `x`, and the second round of dead-block removal erases everything.
+     */
+    @Test
+    fun testErasureInSecondRound() {
+        val prog = TACProgramBuilder {
+            havoc(a)
+            x assign Lt(aS, 10.asTACExpr)
+            jumpCond(x)
+            jump(1) {
+                assumeExp(Gt(aS, 20.asTACExpr))
+                assert(z)
+            }
+            jump(2) {
+                assumeExp(Lt(bS, 5.asTACExpr))
+                assumeExp(Gt(bS, 7.asTACExpr))
+                c assign Add(aS, 1.asTACExpr)
+                assert(z)
+            }
+        }
+        val ic = IntervalsCalculator(prog.code, calcJumpPostConditions = false)
+        assertEquals(setOf<NBId>(), ic.g.vertices)
     }
 
 }

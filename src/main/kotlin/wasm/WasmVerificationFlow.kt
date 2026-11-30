@@ -32,6 +32,10 @@ import wasm.host.NullHost
 import wasm.host.near.NEARHost
 import wasm.host.soroban.SorobanHost
 import java.io.File
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlin.collections.orEmpty
 
 
@@ -43,7 +47,9 @@ class WasmVerificationFlow(
 ) : VerificationFlow<EcosystemAgnosticRule>() {
     override val webReportMainContractName: String = "SorobanMainProgram"
 
-    override suspend fun buildRules(): Collection<WasmEncodeResult> {
+    override fun buildRules(): Flow<WasmEncodeResult> = flow { emitAll(encodeRules().asFlow()) }
+
+    private fun encodeRules(): Collection<WasmEncodeResult> {
         val env = when(Config.WASMHostEnv.get()) {
             WasmHost.SOROBAN -> SorobanHost
             WasmHost.NEAR -> NEARHost

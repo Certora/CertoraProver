@@ -128,13 +128,25 @@ data class NPDomain<D, TNum, TOffset>(
         }
 
         private fun eval(csts: SetIntersectionDomain<SbfLinearConstraint>,
-                         v: ExpressionVar, n: ExpressionNum): SetIntersectionDomain<SbfLinearConstraint> {
-            var outCsts = SetIntersectionDomain<SbfLinearConstraint>()
-            for (c in csts) {
-                val outCst = c.eval(v,n)
-                outCsts = outCsts.add(outCst)  as SetIntersectionDomain<SbfLinearConstraint>
+                         v: ExpressionVar, n: ExpressionNum): SetIntersectionDomain<SbfLinearConstraint> =
+            replaceAll(csts, v) { it.eval(v, n) } as SetIntersectionDomain<SbfLinearConstraint>
+
+        /**
+         * Replaces each constraint of [csts] that mentions [v] by [f] of it.
+         * Constraints that do not mention [v] are kept as they are, so a state is not rebuilt for
+         * a variable it does not mention.
+         */
+        private fun replaceAll(
+            csts: SetDomain<SbfLinearConstraint>,
+            v: ExpressionVar,
+            f: (SbfLinearConstraint) -> SbfLinearConstraint
+        ): SetDomain<SbfLinearConstraint> {
+            val affected = csts.filter { it.contains(v) }
+            return if (affected.isEmpty()) {
+                csts
+            } else {
+                csts.removeAll { it.contains(v) }.addAll(affected.map(f))
             }
-            return outCsts
         }
 
         private fun evalEquality(csts: SetIntersectionDomain<SbfLinearConstraint>,
@@ -199,12 +211,8 @@ data class NPDomain<D, TNum, TOffset>(
             }
 
             /// Find trivial inconsistencies: if cst and not(cst) then false
-            for (cst in nonEqs) {
-                for (other in csts) {
-                    if (other.negate() == cst) {
-                        return null
-                    }
-                }
+            if (nonEqs.any { csts.contains(it.negate()) }) {
+                return null
             }
 
             /// Find inconsistencies between interval constraints
@@ -231,14 +239,17 @@ data class NPDomain<D, TNum, TOffset>(
          */
         private fun preprocess(csts: SetDomain<SbfLinearConstraint>): SetDomain<SbfLinearConstraint>? {
             val nonTrivialCsts = csts.removeAll { it.isTautology()}
-            var out = SetIntersectionDomain<SbfLinearConstraint>()
-            for (c in nonTrivialCsts) {
-                if (c.isContradiction()) {
-                    return null
-                }
-                out = out.add(c.normalize()) as SetIntersectionDomain<SbfLinearConstraint>
+            if (nonTrivialCsts.any { it.isContradiction() }) {
+                return null
             }
-            return out
+            // `normalize` returns the constraint itself when it is already in normal form
+            val changed = nonTrivialCsts.mapNotNull { c -> c.normalize().takeIf { it !== c }?.let { c to it } }
+            return if (changed.isEmpty()) {
+                nonTrivialCsts
+            } else {
+                val olds = changed.mapTo(mutableSetOf()) { it.first }
+                nonTrivialCsts.removeAll { it in olds }.addAll(changed.map { it.second })
+            }
         }
 
         /**
@@ -401,11 +412,7 @@ data class NPDomain<D, TNum, TOffset>(
             return this
         }
 
-        var outCsts = SetIntersectionDomain<SbfLinearConstraint>()
-        for (c in csts) {
-            val outCst = c.substitute(oldV, newE)
-            outCsts = outCsts.add(outCst) as SetIntersectionDomain<SbfLinearConstraint>
-        }
+        val outCsts = replaceAll(csts, oldV) { it.substitute(oldV, newE) }
         return NPDomain<D, TNum, TOffset>(outCsts, isBot = false, sbfTypeFac).normalize()
     }
 

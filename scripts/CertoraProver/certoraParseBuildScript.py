@@ -17,7 +17,9 @@ import subprocess
 import json
 import logging
 import os
-from typing import List
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
 from CertoraProver.certoraContextClass import CertoraContext
 from Shared import certoraUtils as Util
@@ -25,6 +27,28 @@ from CertoraProver.certoraCollectRunMetadata import RunMetaData
 from CertoraProver.certoraCollectConfigurationLayout import collect_configuration_layout
 
 build_script_logger = logging.getLogger("build_script")
+
+
+@dataclass(frozen=True)
+class BuildLogs:
+    """Files holding the build's captured output, as reported by a build script."""
+    stdout: "str | None"
+    stderr: "str | None"
+
+
+@dataclass(frozen=True)
+class RustBuild:
+    """
+    What a Rust build hands back to the prover, however it was produced: by a build script, by `cargo certora-sbf`,
+    or by cargo driven from the package's metadata. Paths are kept as reported, relative ones included, since the
+    source tree is built relative to the working directory.
+    """
+    project_directory: Path
+    sources: list[str]
+    executable: Path
+    logs: "BuildLogs | None" = None
+    solana_inlining: list[str] = field(default_factory=list)
+    solana_summaries: list[str] = field(default_factory=list)
 
 
 def update_metadata(context: CertoraContext, attr_name: str) -> None:
@@ -36,29 +60,73 @@ def update_metadata(context: CertoraContext, attr_name: str) -> None:
     configuration_layout.dump()
 
 
-def add_solana_files_to_context(context: CertoraContext, json_obj: dict) -> None:
-    for solana_files_attr in [Util.SOLANA_INLINING, Util.SOLANA_SUMMARIES]:
-        if not getattr(context, solana_files_attr, None):
-            values = json_obj.get(solana_files_attr)
-            if isinstance(values, str) and values != '':
-                values = [values]
-            if isinstance(values, list) and len(values) > 0:
-                cwd: str = os.getcwd()
-                new_value = []
-                for value in values:
-                    assert isinstance(value, str), (f"expected a string in '{solana_files_attr}', got {value} "
-                                                    f"of type {type(value).__name__}")
-                    if os.path.isabs(value):
-                        raise Util.CertoraUserInputError(f"Invalid path in '{solana_files_attr}': {value} "
-                                                         "must be relative")
-                    abs_path: str = os.path.join(context.rust_project_directory, value)
-                    new_value.append(os.path.relpath(abs_path, cwd))
-                setattr(context, solana_files_attr, new_value)
-                update_metadata(context, solana_files_attr)
+def declared_files(json_obj: dict, key: str) -> list[str]:
+    """The relative paths a build script listed under `key`, accepting a single string for a one-element list."""
+    values = json_obj.get(key)
+    if isinstance(values, str):
+        values = [values] if values else []
+    if not isinstance(values, list):
+        return []
+    for value in values:
+        assert isinstance(value, str), f"expected a string in '{key}', got {value} of type {type(value).__name__}"
+        if os.path.isabs(value):
+            raise Util.CertoraUserInputError(f"Invalid path in '{key}': {value} must be relative")
+    return values
 
 
-def run_rust_build(context: CertoraContext, build_cmd: List[str]) -> None:
+def add_solana_files_to_context(context: CertoraContext, build: RustBuild) -> None:
+    """Inlining and summary files the build reported, unless the conf already names them."""
+    for attr_name, values in [(Util.SOLANA_INLINING, build.solana_inlining),
+                              (Util.SOLANA_SUMMARIES, build.solana_summaries)]:
+        if getattr(context, attr_name, None) or not values:
+            continue
+        cwd = os.getcwd()
+        setattr(context, attr_name, [os.path.relpath(build.project_directory / value, cwd) for value in values])
+        update_metadata(context, attr_name)
 
+
+def apply_build_result(context: CertoraContext, build: RustBuild) -> None:
+    context.rust_project_directory = str(build.project_directory)
+    context.rust_sources = build.sources
+    if build.logs is not None:
+        context.rust_logs_stdout = build.logs.stdout
+        context.rust_logs_stderr = build.logs.stderr
+
+    assert not context.files, f"apply_build_result: expecting files to be empty, got: {context.files}"
+    context.files = [str(build.executable)]
+
+    add_solana_files_to_context(context, build)
+
+
+def parse_build_script_output(build_script: str, stdout: str) -> RustBuild:
+    json_obj: Any = json.loads(stdout)
+
+    if not json_obj:
+        raise Util.CertoraUserInputError(f"No JSON output from build script {build_script}")
+
+    if missing_keys := [key for key in ["success", "project_directory", "sources", "executables"] if key not in json_obj]:
+        raise Util.CertoraUserInputError(f"Missing required keys in build script response: {', '.join(missing_keys)}")
+
+    if not json_obj.get("success"):
+        raise Util.CertoraUserInputError(
+            f"Compilation failed using build script: {build_script}\n"
+            f"Success value in JSON response is False."
+        )
+
+    project_directory = Path(json_obj["project_directory"])
+    log = json_obj.get("log")
+    return RustBuild(
+        project_directory=project_directory,
+        sources=json_obj["sources"],
+        executable=project_directory / json_obj["executables"],
+        logs=BuildLogs(stdout=log.get('stdout'), stderr=log.get('stderr')) if log is not None else None,
+        solana_inlining=declared_files(json_obj, Util.SOLANA_INLINING),
+        solana_summaries=declared_files(json_obj, Util.SOLANA_SUMMARIES),
+    )
+
+
+def run_rust_build(context: CertoraContext, build_cmd: list[str]) -> None:
+    """Run a build script, or `cargo certora-sbf`, and take the build it describes in its JSON output."""
     try:
         build_script_logger.info(f"Building by calling `{' '.join(build_cmd)}`")
         result = subprocess.run(build_cmd, capture_output=True, text=True)
@@ -70,40 +138,17 @@ def run_rust_build(context: CertoraContext, build_cmd: List[str]) -> None:
         if result.returncode != 0:
             raise Util.CertoraUserInputError(f"Error running the script {context.build_script}\n{result.stderr}")
 
-        json_obj = json.loads(result.stdout)
-
-        if not json_obj:
-            raise Util.CertoraUserInputError(f"No JSON output from build script {context.build_script}")
-
-        if missing_keys := [key for key in ["success", "project_directory", "sources", "executables"] if key not in json_obj]:
-            raise Util.CertoraUserInputError(f"Missing required keys in build script response: {', '.join(missing_keys)}")
-
-        if not json_obj.get("success"):
-            raise Util.CertoraUserInputError(
-                f"Compilation failed using build script: {context.build_script}\n"
-                f"Success value in JSON response is False."
-            )
-
-        context.rust_project_directory = json_obj.get("project_directory")
-        context.rust_sources = json_obj.get("sources")
-        context.rust_executables = json_obj.get("executables")
-        if json_obj.get("log") is not None:
-            context.rust_logs_stdout = json_obj.get("log").get('stdout')
-            context.rust_logs_stderr = json_obj.get("log").get('stderr')
-
-        add_solana_files_to_context(context, json_obj)
-
-        assert not context.files, f"run_rust_build: expecting files to be empty, got: {context.files}"
-        context.files = [os.path.join(context.rust_project_directory, context.rust_executables)]
-
-        if context.test == str(Util.TestValue.AFTER_BUILD_RUST):
-            raise Util.TestResultsReady(context)
-
-    except Util.TestResultsReady as e:
-        raise e
+        build = parse_build_script_output(context.build_script, result.stdout)
+    except Util.CertoraUserInputError:
+        raise
     except FileNotFoundError as e:
         raise Util.CertoraUserInputError(f"File not found: {e}")
     except json.JSONDecodeError as e:
         raise Util.CertoraUserInputError(f"Error decoding JSON: {e}")
     except Exception as e:
         raise Util.CertoraUserInputError(f"An unexpected error occurred: {e}")
+
+    apply_build_result(context, build)
+
+    if context.test == str(Util.TestValue.AFTER_BUILD_RUST):
+        raise Util.TestResultsReady(context)

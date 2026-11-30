@@ -116,6 +116,8 @@ class MoveToTAC private constructor (val scene: MoveScene) {
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.OPTIMIZE, ConstantComputationInliner::rewriteConstantCalculations))
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.PATH_OPTIMIZE1) { Pruner(it).prune() })
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.PROPAGATOR_SIMPLIFIER) { ConstantPropagatorAndSimplifier(it).rewrite() })
+            // early, so that every pass from here on can use what failing a last assert says
+            .mapIfAllowed(CoreToCoreTransformer(ReportTypes.LAST_ASSERTS_AS_ASSUMES, LastAssertsAsAssumes::rewrite))
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.OPTIMIZE_BOOL_VARIABLES) { BoolOptimizer(it).go() })
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.PROPAGATOR_SIMPLIFIER) { ConstantPropagatorAndSimplifier(it).rewrite() })
             .mapIfAllowed(CoreToCoreTransformer(ReportTypes.NEGATION_NORMALIZER) { NegationNormalizer(it).rewrite() })
@@ -150,6 +152,8 @@ class MoveToTAC private constructor (val scene: MoveScene) {
                 // Cannot merge assumes prior to IntervalsRewriter
                 DiamondSimplifier.simplifyDiamonds(it, iterative = true, allowAssumes = false)
             })
+            // again: the asserts folded to `true` since the first time leave new last asserts behind
+            .mapIfAllowed(CoreToCoreTransformer(ReportTypes.LAST_ASSERTS_AS_ASSUMES, LastAssertsAsAssumes::rewrite))
             .mapIfAllowed(
                 CoreToCoreTransformer(ReportTypes.INTERVALS_OPTIMIZE) {
                     IntervalsRewriter.rewrite(it, handleLeinoVars = false)

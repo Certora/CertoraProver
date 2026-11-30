@@ -19,6 +19,7 @@ package sbf.cfg
 
 import sbf.disassembler.*
 import datastructures.stdcollections.*
+import sbf.dwarf.DebugRegisterProvenance
 
 /**
  * Replace CFG diamonds with select instructions.
@@ -83,11 +84,11 @@ private fun foldSelectOperand(
     b: MutableSbfBasicBlock,
     pos: Int,
     deadDefPositions: MutableSet<Int>
-): Value {
-    val reg = operand as? Value.Reg ?: return operand
+): Pair<Value, ULong?> {
+    val reg = operand as? Value.Reg ?: return operand to null
     val defLocInst = findDefinitionInterBlock(b, reg, pos)
     val imm = (defLocInst?.inst as? SbfInstruction.Bin)
-        ?.takeIf { it.op == BinOp.MOV }?.v as? Value.Imm ?: return operand
+        ?.takeIf { it.op == BinOp.MOV }?.v as? Value.Imm ?: return operand to null
     // The select writes dst unconditionally.  If reg == dst the old value of reg can
     // never be observed after the select, so the definition is dead as long as nothing
     // between it and the select reads it.
@@ -96,7 +97,7 @@ private fun foldSelectOperand(
         !isUsed(b, reg, defLocInst.pos, pos)) {
         deadDefPositions += defLocInst.pos
     }
-    return imm
+    return imm to defLocInst.inst.metaData.getVal(SbfMeta.SBF_ADDRESS)
 }
 
 /**
@@ -119,11 +120,18 @@ private fun simplifySelect(b: MutableSbfBasicBlock) {
         val inst = locInst.inst as? SbfInstruction.Select ?: continue
         val pos = locInst.pos
 
-        val newTrueVal  = foldSelectOperand(inst.trueVal,  inst.dst, b, pos, deadDefPositions)
-        val newFalseVal = foldSelectOperand(inst.falseVal, inst.dst, b, pos, deadDefPositions)
+        val (newTrueVal, trueAddress) = foldSelectOperand(inst.trueVal, inst.dst, b, pos, deadDefPositions)
+        val (newFalseVal, falseAddress) = foldSelectOperand(inst.falseVal, inst.dst, b, pos, deadDefPositions)
 
         if (newTrueVal != inst.trueVal || newFalseVal != inst.falseVal) {
-            b.replaceInstruction(pos, inst.copy(trueVal = newTrueVal, falseVal = newFalseVal))
+            // a folded constant's definition gives the select's value on that side, unless an arm's assignment does
+            var metaData = inst.metaData
+            for ((key, address) in listOf(SbfMeta.SELECT_TRUE_ADDRESS to trueAddress, SbfMeta.SELECT_FALSE_ADDRESS to falseAddress)) {
+                if (address != null && metaData.getVal(key) == null) {
+                    metaData += key to address
+                }
+            }
+            b.replaceInstruction(pos, inst.copy(trueVal = newTrueVal, falseVal = newFalseVal, metaData = metaData))
         }
     }
 
@@ -142,6 +150,10 @@ private data class Assignment(
     val lhs: Value.Reg,
     val rhs: Value
 ) {
+    /** The select replacing this false-arm assignment knows its address: the debugger's information there names it. */
+    fun selectMetadata() = locInst.inst.metaData.getVal(SbfMeta.SBF_ADDRESS)
+        ?.let { MetaData(SbfMeta.SELECT_FALSE_ADDRESS to it) } ?: MetaData()
+
     fun pos(): Int = locInst.pos
 }
 
@@ -159,7 +171,8 @@ private data class Assignment(
  */
 private fun matchAssignAndGoto(cfg: SbfCFG, label: Label, gotoLabel: Label): Assignment? {
     val block = checkNotNull(cfg.getBlocks()[label])
-    val instructions = block.getLocatedInstructions()
+    // the debugger's instructions have no semantics: they must not change what is a diamond
+    val instructions = block.getLocatedInstructions().filter { it.inst !is SbfInstruction.Debug }
 
     // Verify block terminates with goto to gotoLabel
     val termInst = instructions.last().inst
@@ -194,7 +207,7 @@ private fun matchAssignAndGoto(cfg: SbfCFG, label: Label, gotoLabel: Label): Ass
  */
 private fun matchGoto(cfg: SbfCFG, label: Label, gotoLabel: Label): Boolean {
     val block = checkNotNull(cfg.getBlocks()[label])
-    val instructions = block.getInstructions()
+    val instructions = block.getInstructions().filter { it !is SbfInstruction.Debug }
 
     // Skip Assume
     val startIdx = if (instructions[0].isLoweredAssume()) { 1 } else { 0 }
@@ -284,11 +297,11 @@ private fun processDiamondOfThree(
     val falseBlock = checkNotNull(cfg.getMutableBlock(falseL))
 
     // false block can be removed if there is no more instructions between `assignment` and the terminator
-    val isFalseBlockRedundant = (assignment.pos() == falseBlock.getInstructions().size - 2)
+    val isFalseBlockRedundant = onlyDebugAfter(falseBlock, assignment.pos())
 
     // Add select instruction in entry block
     val lhs = assignment.lhs
-    entry.insertAtEnd(SbfInstruction.Select(lhs, cond, lhs, assignment.rhs))
+    entry.insertAtEnd(SbfInstruction.Select(lhs, cond, lhs, assignment.rhs, assignment.selectMetadata()))
 
     // Remove assignment from false block
     falseBlock.removeAt(assignment.pos())
@@ -313,6 +326,7 @@ private fun eliminateFalseBlock(
     accBlocksToBeRemoved: MutableSet<Label>,
     metadata: MetaData
 ) {
+    moveDebugInstructions(falseBlock, entry)
     // Remove the edge from entry to the false block
     entry.removeSucc(falseBlock)
     accBlocksToBeRemoved.add(falseL)
@@ -396,11 +410,11 @@ private fun processDiamondOfFour(
 
     // Intermediate blocks can be removed if there is no more instructions between `assignment`
     // and the terminator
-    val canRemoveIntermediateBlocks = (assignment.pos() == falseBlock.getInstructions().size - 2)
+    val canRemoveIntermediateBlocks = onlyDebugAfter(falseBlock, assignment.pos())
 
     // Add select instruction in entry
     val lhs = assignment.lhs
-    entry.insertAtEnd(SbfInstruction.Select(lhs, cond, lhs, assignment.rhs))
+    entry.insertAtEnd(SbfInstruction.Select(lhs, cond, lhs, assignment.rhs, assignment.selectMetadata()))
 
     // Remove assignment from false block
     falseBlock.removeAt(assignment.pos())
@@ -427,6 +441,14 @@ private fun eliminateIntermediateBlocks(
     accBlocksToBeRemoved: MutableSet<Label>,
     metadata: MetaData
 ) {
+    // The two arms are alternative paths from entry to exit, and each carries the debugger's frame pushes and pops
+    // for its own path. Keeping both would replay both on the one remaining path, popping frames twice. A variable both
+    // arms name holds the select's value on both paths, though.
+    val trueArm = checkNotNull(cfg.getBlock(trueL)).getInstructions().filterIsInstance<SbfInstruction.Debug>()
+    checkNotNull(cfg.getMutableBlock(falseL)).getInstructions().filterIsInstance<SbfInstruction.Debug>().forEach {
+        entry.insertAtEnd(DebugRegisterProvenance.joinedArms(it, trueArm))
+    }
+
     // Remove edges from entry to intermediate blocks and mark them for removal
     for (label in listOf(trueL, falseL)) {
         val block = checkNotNull(cfg.getMutableBlock(label))
@@ -443,6 +465,17 @@ private fun eliminateIntermediateBlocks(
     // Add edge from entry to exit
     val exitBlock = checkNotNull(cfg.getMutableBlock(exitL))
     entry.addSucc(exitBlock)
+}
+
+/** Are the instructions of [block] strictly between [pos] and its terminator all [SbfInstruction.Debug]? */
+private fun onlyDebugAfter(block: SbfBasicBlock, pos: Int): Boolean {
+    val insts = block.getInstructions()
+    return insts.subList(pos + 1, insts.lastIndex).all { it is SbfInstruction.Debug }
+}
+
+/** Keeps the debugger's instructions of [from], a block about to be removed, at the end of [to]. */
+private fun moveDebugInstructions(from: SbfBasicBlock, to: MutableSbfBasicBlock) {
+    from.getInstructions().filterIsInstance<SbfInstruction.Debug>().forEach(to::insertAtEnd)
 }
 
 private fun MutableSbfBasicBlock.insertAtEnd(inst: SbfInstruction) {

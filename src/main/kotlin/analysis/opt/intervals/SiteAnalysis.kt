@@ -20,11 +20,10 @@ package analysis.opt.intervals
 import analysis.*
 import analysis.dataflow.groupToArrays
 import com.certora.collect.*
-import datastructures.add
-import datastructures.buildMultiMap
 import datastructures.stdcollections.*
 import tac.NBId
 import utils.*
+import vc.data.TACCmd
 import vc.data.TACSymbol
 import vc.data.freeVars
 import vc.data.isNonTrivialAssert
@@ -52,35 +51,26 @@ class SiteAnalysis(private val g: TACCommandGraph) {
     private fun Iterable<TACSymbol.Var>.filterGoodVars() =
         mapNotNull { it.takeIfGoodTag() }
 
-    /** (block, v) -> pos */
-    private val defSites: Map<Pair<NBId, TACSymbol.Var>, IntArray> =
-        groupToArrays(
-            g.commands.mapNotNull { (ptr, cmd) ->
-                cmd.getLhs()?.takeIfGoodTag()?.let {
-                    (ptr.block to it) to ptr.pos
+    /** block -> v -> the increasing positions in the block of the commands where [varsOf] gives v */
+    private fun sitesPerBlock(varsOf: (TACCmd.Simple) -> Collection<TACSymbol.Var>) =
+        g.blocks.associate { block ->
+            val positions = mutableMapOf<TACSymbol.Var, MutableList<Int>>()
+            for ((ptr, cmd) in block.commands) {
+                for (v in varsOf(cmd).filterGoodVars()) {
+                    positions.getOrPut(v) { mutableListOf() } += ptr.pos
                 }
             }
-        )
+            block.id to positions.mapValues { (_, l) -> l.toIntArray() }
+        }
 
-    /** (block, v) -> pos */
-    val useSites: Map<Pair<NBId, TACSymbol.Var>, IntArray> =
-        groupToArrays(
-            g.commands.flatMap { (ptr, cmd) ->
-                cmd.getFreeVarsOfRhs().filterGoodVars().map {
-                    (ptr.block to it) to ptr.pos
-                }
-            }
-        )
+    private val defSites = sitesPerBlock { listOfNotNull(it.getLhs()) }
+    private val useSites = sitesPerBlock { it.getFreeVarsOfRhs() }
 
-
-    /** This is a function so that the result can be discarded. */
-    fun varUsageBlocks() = buildMultiMap {
-        useSites.keys.forEach { (b, v) -> add(v, b) }
-    }
+    private operator fun Map<NBId, Map<TACSymbol.Var, IntArray>>.get(b: NBId, v: TACSymbol.Var) = this[b]?.get(v)
 
     private inline fun lastPtrOrNull(b: NBId, v: TACSymbol.Var, predicate: (Int) -> Boolean = { true }): CmdPointer? {
-        val lastUse = useSites[b to v]?.lastOrNull(predicate)
-        val lastDef = defSites[b to v]?.lastOrNull(predicate)
+        val lastUse = useSites[b, v]?.lastOrNull(predicate)
+        val lastDef = defSites[b, v]?.lastOrNull(predicate)
         return when {
             lastUse == null -> lastDef
             lastDef == null -> lastUse
@@ -107,8 +97,7 @@ class SiteAnalysis(private val g: TACCommandGraph) {
      */
     private val easyBackwardsQueryVars = buildUnorderedMap<TACSymbol.Var, NBId> {
         val badVars = mutableSetOf<TACSymbol.Var>()
-        fun process(blockAndVar: Pair<NBId, TACSymbol.Var>) {
-            val (b, v) = blockAndVar
+        fun process(b: NBId, v: TACSymbol.Var) {
             if (v !in badVars) {
                 this[v]?.let {
                     if (it != b) {
@@ -117,8 +106,9 @@ class SiteAnalysis(private val g: TACCommandGraph) {
                 } ?: this.put(v, b)
             }
         }
-        defSites.keys.forEach(::process)
-        useSites.keys.forEach(::process)
+        for (sites in listOf(defSites, useSites)) {
+            sites.forEachEntry { (b, vars) -> vars.keys.forEach { process(b, it) } }
+        }
         badVars.forEach { this -= it }
     }
 
@@ -241,14 +231,14 @@ class SiteAnalysis(private val g: TACCommandGraph) {
         val (queryBlock, queryPos) = queryPtr
 
         // check if there is a use site in the same block, after the query point.
-        useSites[queryBlock to v]
+        useSites[queryBlock, v]
             ?.firstOrNull { it > queryPos }
             ?.let { usePos ->
                 return when {
                     // there is a non-trivial assert between the query site and the use site
                     asserts[queryBlock]?.any { it in queryPos..<usePos } == true -> null
                     // there is a def-site after the query site and before the use site
-                    defSites[queryBlock to v]?.any { it in queryPos + 1..<usePos } == true -> null
+                    defSites[queryBlock, v]?.any { it in queryPos + 1..<usePos } == true -> null
                     else -> setOf(CmdPointer(queryBlock, usePos))
                 }
             }
@@ -261,7 +251,7 @@ class SiteAnalysis(private val g: TACCommandGraph) {
         }
 
         // same but with a def site.
-        defSites[queryBlock to v]?.lastOrNull()?.let {
+        defSites[queryBlock, v]?.lastOrNull()?.let {
             if (it > queryPos) {
                 return null
             }

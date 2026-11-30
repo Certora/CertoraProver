@@ -1,0 +1,23 @@
+{
+  "AddInternalFunctions": {
+    "structs_pass": true
+  },
+  "NonLinearStats": {
+    "structs_pass": [
+      true,
+      true
+    ]
+  },
+  "PathCountStats": {
+    "structs_pass": [
+      true,
+      true
+    ]
+  },
+  "SCALARSET": {
+    "structs_pass": false
+  },
+  "SKeyDetection": {
+    "structs_pass": true
+  }
+}

@@ -1,0 +1,1 @@
+function setUp() public { box = new Box(); owner = address(0x1); alice = address(0x2); bob = address(0x3); carol = address(0x4); bind(); }

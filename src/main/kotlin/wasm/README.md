@@ -88,3 +88,20 @@ We recommend cloning the repo and trying them out.
 
 - To run Sunbeam easily, we have provided a `justfile` for each example in the repo. Simply run `just build` or `just wat` if you want to run Sunbeam on a compiled binary or pass the path to the `Cargo.toml` and property name to Sunbeam as mentioned in the section "Input to Sunbeam" above.
 
+## Notes for Prover developers
+
+### Host return values
+
+`SorobanHost.encodeResult` encodes the value the implementation returned, using the `env.json` return type.
+
+- A `Val` return (`AnyVal`) is copied through, constrained only by `Val.assumeValid` with no tags. The implementation must already write a tagged Val. `vec_first_index_of` does: a hit is `Val.encodeSmallInt(index, U32Val)` and a miss is `Val.VOID`. A raw index would be left raw, so index `0` or `2` would not be a `U32Val`.
+- `encodeResult` encodes `Bool`, `U32Val`, `I32Val`, and `U64Val`/`I64Val`/`U128Val`/`I128Val`/`U256Val`/`I256Val`, so those implementations return a raw Bool or number. An `*Object` return (and `Symbol`) is copied through with an assumption on its tag. `i64`, `u64`, and `Error` are copied through raw.
+- A host function with no implementation havocs the raw return, and `encodeResult` then applies the declared encoding. An `*Object` return is then an arbitrary allocated handle of that tag. A havocked `U32Val`/`I32Val` payload is not range-limited, so the result may not be a valid 64-bit Val. A `Val` return is a value below `2^64` that is allocated in the object map; its tag byte is unconstrained. `vec_last_index_of`, `vec_binary_search`, and the call module (`call` / `try_call`) are unimplemented. `vec_binary_search` returns `u64`, so its result is an unconstrained raw havoc.
+- `obj_cmp` returns 0 for equal digests. For unequal ones it returns, nondeterministically, `1` or wasm `i64` `-1`, which is `2^64 - 1` (`I64_MINUS_ONE` in `ContextModuleImpl`). Less/greater ordering is not modeled. Bit256 `-1` is `2^256 - 1`, and `i64.eq` does not mask, so it is not equal to that result.
+- `vec_first_index_of` only searches the first `LoopUnrollConstant` elements (`--loop_iter`, default 1). A longer vector traps. By default a trap is a revert, so that path is silently pruned. With `-trapAsAssert` it is a failing `LOOP_UNWINDING` assert.
+
+### Memory stores
+
+`TransferFuncs` adds a wasm load or store's memarg offset to the address with `i32.add` before building `StraightLine.Load` or `StraightLine.Store`. `Store.at` and `Load.from` are a temp register holding that sum. `Store.offset` is recorded as `WASM_MEMORY_OFFSET` and is not added to the TAC address.
+
+A TAC `ByteStore` is one cell per address, not a write of `width` overlapping bytes. The wasm store's width is `WASM_MEMORY_OP_WIDTH` on the command. `MemoryPartitionAnalysis` reads it (default 8) when it expands a store into a byte range.

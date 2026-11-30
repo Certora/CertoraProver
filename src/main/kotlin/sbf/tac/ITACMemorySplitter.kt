@@ -55,14 +55,15 @@ interface TACMemSplitter {
     /**
      *  Represent a memory load or store from/to the stack in TAC.
      *
-     *  @param variables maps stack offsets (relative to `r10`) to TAC variables. These offsets are always negative.
-     *  @param reconstructedValues maps each stack offset to the value last written there (from the scalar domain), populated only
-     *  when the pointer domain reconstructed the cell via split or merge. A top value means the write is unknown and the load result is havoced.
+     *  @param variables maps stack offsets (relative to `r10`) to TAC variables. These offsets are negative, or non-negative with dynamic frames.
+     *  @param reconstructedValues populated only when the pointer domain reconstructed the cell via split or merge.
+     *  Maps each stack offset to the loaded value, if the scalar domain knows it, and to the bytes of the stack
+     *  variables the loaded value is made of.
      *  @param locationsToHavoc is the scalars or byte map indexes that must be havoced by the memory operation.
      **/
     data class StackLoadOrStoreInfo(
         val variables: Map<PTAOffset, TACByteStackVariable>,
-        val reconstructedValues: Map<PTAOffset, PTAMemSplitter.ReconstructedIntegerValue>,
+        val reconstructedValues: Map<PTAOffset, PTAMemSplitter.ReconstructedIntegerValue<TACByteStackVariable>>,
         val locationsToHavoc: HavocMemLocations): LoadOrStoreInfo()
     /**
      *  A non-stack ByteMap operand: either a single concrete ByteMap variable,
@@ -294,13 +295,30 @@ interface TACMemSplitter {
      *  @param offset byte offset relative to R1: writes go to `r1 + offset, ..., r1 + offset + length - 1`.
      *  Defaults to 0 (regular memset). Used by `memcpy_zext`'s trailing zero-fill, where the fill starts
      *  at `r1 + i` for the copied length `i`.
+     *  @param length is null if statically unknown, in which case it is the value of `r3`.
      */
     class NonStackMemsetInfo(
         val byteMap: ByteMapTarget,
         val value: Long,
-        val length: Long,
+        val length: Long?,
+        val straddledWords: StraddledWords,
         val offset: Long = 0,
     ): MemsetInfo()
+
+    /**
+     * The byte map cells around a non-stack memset that hold a word the memset only partially overwrites.
+     * A cell holds the whole word stored at its index, so such a cell is no longer the word it was stored as.
+     */
+    sealed class StraddledWords {
+        /**
+         * @param below indexes, relative to `r1`, of words that start before the memset and end inside it.
+         * @param above indexes, relative to `r1`, of words that start inside the memset and end after it.
+         */
+        data class Known(val below: List<PTAOffset>, val above: List<PTAOffset>): StraddledWords()
+
+        /** Not known, so any index from which an access reaches the memset may hold such a word. */
+        object Unknown: StraddledWords()
+    }
 
     /** Class to represent memset instructions that cannot be translated to TAC **/
     object UnsupportedMemsetInfo: MemsetInfo()

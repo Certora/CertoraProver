@@ -42,6 +42,7 @@ object SymbolType : BufferType() {
     // TODO CERT-6560: implement length limits and/or content restrictions?
 
     private const val SYMBOL_SMALL_MAX_LEN = 9
+    private const val SYMBOL_MAX_LEN = 32
     private const val CODE_BITS = 6
 
     // strPtr points to a structure { &str, u32 }
@@ -81,7 +82,7 @@ object SymbolType : BufferType() {
         }
 
     override fun newFromBytes(newHandle: TACSymbol.Var, bytes: List<UByte>): CommandWithRequiredDecls<TACCmd.Simple> {
-        check(bytes.size <= 32) {
+        check(bytes.size <= SYMBOL_MAX_LEN) {
             "Assumption violated: symbols should be 32 bytes or less"
         }
         // Note this ONLY returns a SymbolObject (not a SmallSymbol)
@@ -209,13 +210,28 @@ object SymbolType : BufferType() {
         }
     }
 
+    /**
+     * A symbol made by `<soroban_env_common::symbol::Symbol as TryFromVal<E, &str>>::try_from_val`
+     * compiled to `(out: i32, [second]: i32, [third]: i32)`. rustc gives that signature to two
+     * layouts, and which one a build gets depends on how its crate was optimized:
+     * - `(out, env, s: &&str)`: [third] points at the `&str`'s `{ptr, len}` pair;
+     * - `(out, ptr, len)` ([byValue]): the `&str` is passed by value, [second] its pointer, [third] its length.
+     * The summarizer tells them apart by the function's body.
+     *
+     * On the guest the conversion never returns `Err`. A string that is not a symbol, one longer than
+     * [SYMBOL_MAX_LEN] bytes or with a character outside `[a-zA-Z0-9_]`, makes the host trap. So the
+     * summary traps on such a string, and may trap on a string it cannot read.
+     */
     @KSerializable
-    data class NewSymbolFromSliceSummary(
+    data class NewSymbolFromStrRefSummary(
         val newHandle: TACSymbol.Var,
-        val slice: TACSymbol,
+        val second: TACSymbol,
+        val third: TACSymbol,
+        val byValue: Boolean,
     ): WasmPostUnrollSummary(phase = WasmPipelinePhase.PreOptimization) {
         override val inputs get() = listOf(
-            slice,
+            second,
+            third,
         )
 
         override val mustWriteVars get() = listOf(
@@ -226,13 +242,15 @@ object SymbolType : BufferType() {
         )
 
         override fun transformSymbols(f: Transformer): AssignmentSummary =
-            NewSymbolFromSliceSummary(
+            NewSymbolFromStrRefSummary(
                 newHandle = f(newHandle),
-                slice = f(slice),
+                second = f(second),
+                third = f(third),
+                byValue = byValue,
             )
 
         override val annotationDesc: String
-            get() = "$newHandle := new Symbol handle from slice summary [$slice]"
+            get() = "$newHandle := new Symbol handle from &str summary [$second, $third, byValue=$byValue]"
 
         override val mayWriteVars: List<TACSymbol.Var>
             get() = mustWriteVars
@@ -240,9 +258,30 @@ object SymbolType : BufferType() {
         override fun gen(
             simplifiedInputs: List<TACExpr>,
             analysisCache: TACCommandGraphAnalysisCache
-        ): CommandWithRequiredDecls<TACCmd.Simple> = simplifiedInputs.let { (slice) ->
+        ): CommandWithRequiredDecls<TACCmd.Simple> = simplifiedInputs.let { (second, third) ->
             val staticData = analysisCache[StaticMemoryAnalysis]
-            return newFromStrPtr(newHandle, slice, staticData)
+            val bytes = if (byValue) {
+                third.evalAsConst()?.takeIf { it <= SYMBOL_MAX_LEN.toBigInteger() }?.let { len ->
+                    second.evalAsConst()?.let { ptr -> staticData.readBytes(ptr, len.toInt()) }
+                }
+            } else {
+                staticData.derefString(third)
+            }
+            if (bytes != null && bytes.size <= SYMBOL_MAX_LEN && bytes.all { tryEncodeSmallByte(it) != null }) {
+                return newSmallSymbolFromBytes(newHandle, bytes) ?: newFromBytes(newHandle, bytes)
+            }
+            val mayBeSymbol = TACKeyword.TMP(Tag.Bool, "mayBeSymbol")
+            return mergeMany(
+                assignHavoc(mayBeSymbol),
+                Trap.assert("Not a symbol: longer than $SYMBOL_MAX_LEN bytes, or a character outside [a-zA-Z0-9_]") {
+                    when {
+                        bytes != null -> TACSymbol.False.asSym()
+                        byValue -> mayBeSymbol.asSym() and (third le SYMBOL_MAX_LEN.asTACExpr)
+                        else -> mayBeSymbol.asSym()
+                    }
+                },
+                newNondetSymbol(newHandle)
+            ).merge(mayBeSymbol)
         }
     }
 

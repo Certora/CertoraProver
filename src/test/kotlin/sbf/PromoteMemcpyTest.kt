@@ -26,6 +26,12 @@ import sbf.testing.SbfTestDSL
 import org.junit.jupiter.api.*
 import sbf.analysis.AnalysisRegisterTypes
 import sbf.callgraph.SolanaFunction
+import dwarf.*
+import sbf.dwarf.CallStackLevel
+import sbf.dwarf.DWARFCfgEdgeLabel
+import sbf.dwarf.SourceVariableDebugInformation
+import utils.Range
+import utils.SourcePosition
 
 private val sbfTypesFac = ConstantSbfTypeFactory()
 private val globals = GlobalVariables(DefaultElfFileView)
@@ -1229,5 +1235,84 @@ fun test09() {
         removeUselessDefinitions(cfg)
         println("After remove useless loads transformation\n$cfg")
         Assertions.assertEquals(true, countMemcpyCalls(cfg) == 2)
+    }
+
+    /** A debugger instruction reading [reg], as when DWARF says a variable is in it. */
+    private fun debugReading(reg: SbfRegister) = SbfInstruction.Debug(setOf(Value.Reg(reg)))
+
+    private val rule = Subprogram("rule", "rule", listOf(), SourceRange("src/lib.rs", 1UL), listOf(), listOf())
+
+    /** The debugger's "[name] is in r1 from here on". */
+    private fun amountInR1(name: String = "amount") = DWARFCfgEdgeLabel.VariableBecomingLive(
+        CallStackLevel.create(setOf(rule), null),
+        SourceVariableDebugInformation(name, RustType.U64, AddressRange(0UL, 8UL), listOf(DWARFOperation.Register(1U)))
+    )
+
+    private val step = DWARFCfgEdgeLabel.DebugStep(Range.Range("src/lib.rs", SourcePosition(3U, 0U), SourcePosition(3U, 3U)))
+
+    private fun edge(vararg labels: DWARFCfgEdgeLabel) = SbfInstruction.Debug(
+        labels.flatMapTo(mutableSetOf()) { it.usedRegisters() },
+        MetaData(SbfMeta.SBF_DWARF_DEBUG_ANNOTATIONS to labels.toList())
+    )
+
+    private fun SbfInstruction.labels() =
+        (this as? SbfInstruction.Debug)?.metaData?.getVal(SbfMeta.SBF_DWARF_DEBUG_ANNOTATIONS).orEmpty()
+
+    /** `BinOp.ADD; r1 = load; [edge]; r2 = load; store r1`, with [edge] inserted after the load of `r1`, reordered. */
+    private fun reorderedAroundEdge(edge: SbfInstruction.Debug): List<SbfInstruction> {
+        val cfg = SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                BinOp.ADD(r10, 4096)
+                r1 = r10[-56]
+                r2 = r10[-48]
+                r10[-96] = r1
+                exit()
+            }
+        }
+        val b = cfg.getMutableBlock(Label.Address(0))!!
+        b.add(2, edge)
+        reorderLoads(cfg, ScalarAnalysis(cfg, globals, memSummaries, sbfTypesFac))
+        println("After reordering loads\n$cfg")
+        return b.getInstructions()
+    }
+
+    /**
+     * The edge after `r1`'s load says `amount` is in `r1` and steps to a source line. The load moves down to its store:
+     * `amount` goes with it, the step stays where it was.
+     */
+    @Test
+    fun `reordering a load moves the debugger's variables in its register with it`() {
+        val insts = reorderedAroundEdge(edge(amountInR1(), step))
+        val load = insts.indexOfFirst { it is SbfInstruction.Mem && it.isLoad && it.value == Value.Reg(SbfRegister.R1) }
+        Assertions.assertEquals(listOf(step), insts[1].labels())
+        Assertions.assertEquals(listOf<DWARFCfgEdgeLabel>(amountInR1()), insts[load + 1].labels())
+        Assertions.assertEquals(load + 2, insts.indexOfFirst { it is SbfInstruction.Mem && !it.isLoad })
+    }
+
+    /** A frame pop after `amount` on the way: moved past it, `amount` would land in the caller's frame, so it stays. */
+    @Test
+    fun `a variable does not move past a frame pop`() {
+        val pop = DWARFCfgEdgeLabel.ScopeEnd.FunctionEnds(1UL, true)
+        val insts = reorderedAroundEdge(edge(amountInR1(), pop))
+        Assertions.assertEquals(listOf(amountInR1(), pop), insts[1].labels())
+        Assertions.assertEquals(1, insts.count { it is SbfInstruction.Debug })
+    }
+
+    @Test
+    fun `the debugger's reads do not split a memcpy`() {
+        val cfg = SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                BinOp.ADD(r10, 4096)
+                r1 = r10[-56]
+                r10[-96] = r1
+                r2 = r10[-48]
+                r10[-88] = r2
+                exit()
+            }
+        }
+        cfg.getMutableBlock(Label.Address(0))!!.add(4, debugReading(SbfRegister.R2))
+        promoteMemcpyIntraBlock(cfg, ScalarAnalysis(cfg, globals, memSummaries, sbfTypesFac))
+        println("After transformation\n$cfg")
+        Assertions.assertEquals(1, countMemcpyCalls(cfg))
     }
 }

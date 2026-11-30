@@ -63,6 +63,7 @@ import vc.data.TACMeta.DIRECT_STORAGE_ACCESS_TYPE
 import vc.data.TACSymbol.Var.Companion.KEYWORD_ENTRY
 import vc.data.compilation.storage.InternalCVLCompilationAPI
 import vc.data.tacexprutil.TACUnboundedHashingUtils
+import vc.data.tacexprutil.asVarOrNull
 import vc.data.tacexprutil.evaluators.TACExprInterpreter
 import vc.data.tacexprutil.subs
 import verifier.PolarityCalculator
@@ -99,8 +100,8 @@ sealed class TACExpr : AmbiSerializable, ToLExpression, ToTACExpr {
     /**
      * Checks if the TAC Expr `uses` the variable `v`.
      */
-    fun usesVar(v: TACSymbol.Var) =
-        subs.filterIsInstance<Sym.Var>().any { it.s == v }
+    fun usesVar(v: TACSymbol.Var): Boolean =
+        asVarOrNull == v || getOperands().any { it.usesVar(v) }
 
     val usedVars: Set<TACSymbol.Var>
         get() = subs.filterIsInstance<Sym.Var>().mapToSet { it.s }

@@ -40,6 +40,12 @@ import utils.uncheckedAs
 import vc.data.CoreTACProgram
 import vc.data.withDestructiveOptimizations
 import java.io.Closeable
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import datastructures.stdcollections.*
 import instrumentation.transformers.AnnotationRemovers
 import log.Logger
@@ -68,6 +74,14 @@ interface EncodedRule<R : SingleRule> {
  * An exception that was thrown in [VerificationFlow.buildRules] when encoding the [rule]
  * into TAC.
  */
+/** A rule to check once a base rule is solved, which is encoded only then */
+interface FollowUpRule<R : SingleRule> {
+    /** The rule, whose type is [SpecType.Single.GeneratedFromBasicRule], generated from the base rule */
+    val rule: R
+
+    suspend fun encode(): Result<EncodedRule<R>>
+}
+
 class RuleEncodingException(
     val rule: IRule,
     val exception: CertoraException
@@ -102,18 +116,20 @@ abstract class VerificationFlow<R : SingleRule> : Closeable {
     // Interface methods below
 
     /**
-     * Transforms input into a list of encoded rules (rule + TAC program pairs) ready for verification.
+     * Transforms input into encoded rules (rule + TAC program pairs) ready for verification.
      * TAC transformations applicable to both two-stage rounds should already be applied.
      *
-     * The returned results can also be non-top-level rules, such as the cvlr based vacuity check. For these
-     * derived rules it's important for reporting that the returned rule type is
-     * [spec.cvlast.SpecType.Single.GeneratedFromBasicRule]
+     * [solve] starts verifying each rule as soon as the returned flow emits it.
+     *
+     * The emitted results can also be non-top-level rules. For these derived rules it's important for reporting
+     * that the returned rule type is [spec.cvlast.SpecType.Single.GeneratedFromBasicRule]
      */
-    abstract suspend fun buildRules(): Collection<Result<EncodedRule<R>>>
+    abstract fun buildRules(): Flow<Result<EncodedRule<R>>>
 
     /**
-     * A callback to generate additional rules based on rules that have been completed
-     * The typical use case is the vacuity check, that will be triggered on the SAT result of the base rule.
+     * A callback to generate additional rules based on rules that have been completed, such as
+     * [rules.sanity.TACSanityChecks]. For a rule to check once a base rule and all the rules split from it are
+     * solved, see [buildFollowUpRule].
      *
      * Note 1: Rules shall be generated but not executed by this method.
      * Note 2: All rules returned will be scheduled for execution, this can cause indefinite loops, for instance,
@@ -124,6 +140,16 @@ abstract class VerificationFlow<R : SingleRule> : Closeable {
         completedEncodedRule: EncodedRule<R>,
         completedResult: RuleCheckResult.Leaf
     ): List<Result<EncodedRule<R>>>
+
+    /**
+     * A rule to check once [baseRule] is solved, given the [results] of the rules split from it (see
+     * [splitAsserts]), or null if there is none. The typical use case is a vacuity check, which is worth encoding
+     * and checking only if the base rule verifies.
+     */
+    open fun buildFollowUpRule(
+        baseRule: EncodedRule<R>,
+        results: List<RuleCheckResult.Leaf>
+    ): FollowUpRule<R>? = null
 
     /**
      * Applies round-specific optimizations and transformations to the TAC program.
@@ -140,60 +166,58 @@ abstract class VerificationFlow<R : SingleRule> : Closeable {
     // Default implementations below
 
     /**
-     * Main verification entry point: encodes input to TAC, solves each rule sequentially,
+     * Main verification entry point: encodes input to TAC, solves each rule as soon as it is encoded,
      * and generates subrules as needed. Builds and updates the rule tree for reporting.
      */
     suspend fun solve(): List<RuleCheckResult.Leaf> {
-        val encodedRules = buildRules()
-        /**
-         *  Builds the initial tree of rules - Note that not all rules that are
-         *  returned by [buildRules] are top level rules. In Solana, we have
-         *  a vacuity check based on cvlr.
-         */
-        val (successFullyEncodedRules, failures) = encodedRules
-            .partition { it.isSuccess }
-        val ruleFailures = failures.mapNotNull { res ->
-            val exception = res.exceptionOrNull()
-            if (exception is RuleEncodingException) {
-                val rule = exception.rule
-                rule to RuleCheckResult.Error(rule, exception)
-            } else {
-                logger.warn { "Received an exception that cannot be associated to a specific rule.\n $exception" }
-                null
+        var encodedCount = 0
+        val results = coroutineScope {
+            val ruleResults = mutableListOf<Deferred<List<RuleCheckResult.Leaf>>>()
+            buildRules().collect { encodeResult ->
+                ruleResults += encodeResult.fold(
+                    onSuccess = { encodedRule ->
+                        ++encodedCount
+                        val splitOnMultiAssert = splitAsserts(encodedRule)
+                        treeViewReporter.buildRuleTree(splitOnMultiAssert.map { it.rule })
+                        /**
+                         * Note that solveAndReportRule calls itself internally for each generated
+                         * [buildContinuationRules]. Subsequent continuation rules are processed sequentially.
+                         */
+                        async {
+                            val solved = splitOnMultiAssert
+                                .parallelMapOrdered { _, splitRule -> solveAndReportRule(splitRule) }
+                            val followUpResults = buildFollowUpRule(encodedRule, solved.map { it.result })
+                                ?.let { solveFollowUpRule(it) }
+                                .orEmpty()
+                            solved.flatMap { it.allResults } + followUpResults
+                        }
+                    },
+                    onFailure = { CompletableDeferred(listOfNotNull(reportEncodingFailure(it))) }
+                )
             }
+            logger.info { "EncodeToTAC produced $encodedCount successfully encoded rules" }
+            ruleResults.awaitAll().flatten()
         }
-
-        logger.info { "EncodeToTAC produced ${successFullyEncodedRules.size} successfully encoded rules" }
-
-        /**
-         * The rules that have been successfully encoded should now be split further.
-         */
-        val splitOnMultiAssert = successFullyEncodedRules.map { it.getOrNull()!! }.flatMap {
-            splitAsserts(it)
-        }
-        treeViewReporter.buildRuleTree(splitOnMultiAssert.map { it.rule } + ruleFailures.map { it.first })
-
-        /**
-         * Report all failures from encodeToTAC.
-         */
-        ruleFailures.forEach { res ->
-            reportRuleEndResult(res.first, res.second)
-        }
-
-        val failureResults = ruleFailures.map { it.second }
-
-        /**
-         * Solve all "top-level" / base rules in parallel. Note that internalSolveRule
-         * calls itself internally for each generated [buildContinuationRules]. Subsequent
-         * continuation rules are processed sequentially.
-         */
-        val parallelResults = splitOnMultiAssert
-            .parallelMapOrdered { _, encodedRule -> solveAndReportRule(encodedRule) }
-            .flatten()
 
         reporterContainer.toFile(scene)
 
-        return failureResults + parallelResults
+        return results
+    }
+
+    /**
+     * Reports a failure of [buildRules], returning the result of the rule that failed to encode, if that rule is
+     * known.
+     */
+    private fun reportEncodingFailure(failure: Throwable): RuleCheckResult.Leaf? {
+        if (failure !is RuleEncodingException) {
+            logger.warn { "Received an exception that cannot be associated to a specific rule.\n $failure" }
+            return null
+        }
+        val rule = failure.rule
+        val result = RuleCheckResult.Error(rule, failure.exception)
+        treeViewReporter.buildRuleTree(listOf(rule))
+        reportRuleEndResult(rule, result)
+        return result
     }
 
     /**
@@ -237,7 +261,15 @@ abstract class VerificationFlow<R : SingleRule> : Closeable {
         logger.info { "Solving of rule ${rule.ruleIdentifier} completed (result: ${result.javaClass.simpleName})" }
     }
 
-    private suspend fun solveAndReportRule(encodedRule: EncodedRule<R>): List<RuleCheckResult.Leaf> {
+    /** The [result] of a rule, and the results of the [buildContinuationRules] it led to */
+    private data class SolvedRule(
+        val result: RuleCheckResult.Leaf,
+        val continuationResults: List<RuleCheckResult.Leaf>,
+    ) {
+        val allResults get() = continuationResults + result
+    }
+
+    private suspend fun solveAndReportRule(encodedRule: EncodedRule<R>): SolvedRule {
         return annotateCallStackAsync("rule.${encodedRule.rule.ruleIdentifier.displayName}") {
             logger.info { "Starting to solve rule ${encodedRule.rule.ruleIdentifier}" }
             treeViewReporter.signalStart(encodedRule.rule)
@@ -254,7 +286,7 @@ abstract class VerificationFlow<R : SingleRule> : Closeable {
             )
             reportRuleEndResult(encodedRule.rule, reportedResult)
 
-            continuationResults + reportedResult
+            SolvedRule(reportedResult, continuationResults)
         }
     }
 
@@ -266,37 +298,62 @@ abstract class VerificationFlow<R : SingleRule> : Closeable {
      */
     private suspend fun solveContinuation(encodedRule: EncodedRule<R>, ruleCheckResult: RuleCheckResult.Leaf): List<RuleCheckResult.Leaf> {
         return buildContinuationRules(encodedRule, ruleCheckResult).flatMap { subrule ->
-            subrule.fold(
-                onSuccess = { successRule ->
-                    // continuation rules are generated subrules.
-                    // this is where we register them as the generating rule's child.
-                    //
-                    // some rules are special in that they were built before the run,
-                    // and their parent has already been determined.
-                    // (currently, that's just vacuity rules).
-                    // these rules are not actually being "continued",
-                    // just placed in the tree as a side effect of continuation.
-                    val ruleType = successRule.rule.ruleType as? SpecType.Single.GeneratedFromBasicRule
-                        ?: error("got subrule $successRule that should have been generated")
-                    val parentRule = ruleType.getOriginatingRule()
-
-                    treeViewReporter.registerSubruleOf(successRule.rule, parentRule)
-                    solveAndReportRule(successRule)
-                },
-                onFailure = {
-                    if (it is RuleEncodingException) {
-                        val rule = it.rule
-                        treeViewReporter.registerSubruleOf(rule, encodedRule.rule)
-                        val errorResult = RuleCheckResult.Error(rule, it.exception)
-                        reportRuleEndResult(rule, errorResult)
-                        listOf(errorResult)
-                    } else {
-                        logger.warn { "Received an exception while creating more rules for completed base rule ${encodedRule.rule.ruleIdentifier}" }
-                        emptyList()
-                    }
-                },
-            )
+            solveGeneratedRule(subrule, generatingRule = encodedRule.rule)
         }
+    }
+
+    /**
+     * Encodes and solves [followUp], registering it in the rule tree before encoding it, so that the rule it was
+     * generated from shows as running until it is solved.
+     */
+    private suspend fun solveFollowUpRule(followUp: FollowUpRule<R>): List<RuleCheckResult.Leaf> {
+        val rule = followUp.rule
+        val ruleType = rule.ruleType as? SpecType.Single.GeneratedFromBasicRule
+            ?: error("got follow-up rule $rule that should have been generated")
+        treeViewReporter.registerSubruleOf(rule, ruleType.getOriginatingRule())
+        return followUp.encode().fold(
+            onSuccess = { solveAndReportRule(it).allResults },
+            onFailure = { failure ->
+                val errorResult = RuleCheckResult.Error(rule, (failure as? RuleEncodingException)?.exception ?: failure)
+                reportRuleEndResult(rule, errorResult)
+                listOf(errorResult)
+            },
+        )
+    }
+
+    /**
+     * Solves [subrule], a rule generated from [generatingRule] or from a rule that [generatingRule] was split from,
+     * registering it in the rule tree as a child of the rule it was generated from.
+     */
+    private suspend fun solveGeneratedRule(
+        subrule: Result<EncodedRule<R>>,
+        generatingRule: R,
+    ): List<RuleCheckResult.Leaf> {
+        return subrule.fold(
+            onSuccess = { successRule ->
+                val ruleType = successRule.rule.ruleType as? SpecType.Single.GeneratedFromBasicRule
+                    ?: error("got subrule $successRule that should have been generated")
+                val parentRule = ruleType.getOriginatingRule()
+
+                treeViewReporter.registerSubruleOf(successRule.rule, parentRule)
+                solveAndReportRule(successRule).allResults
+            },
+            onFailure = {
+                if (it is RuleEncodingException) {
+                    val rule = it.rule
+                    val parentRule = (rule.ruleType as? SpecType.Single.GeneratedFromBasicRule)
+                        ?.getOriginatingRule()
+                        ?: generatingRule
+                    treeViewReporter.registerSubruleOf(rule, parentRule)
+                    val errorResult = RuleCheckResult.Error(rule, it.exception)
+                    reportRuleEndResult(rule, errorResult)
+                    listOf(errorResult)
+                } else {
+                    logger.warn { "Received an exception while creating more rules for completed base rule ${generatingRule.ruleIdentifier}" }
+                    emptyList()
+                }
+            },
+        )
     }
 
     /**
@@ -358,7 +415,7 @@ abstract class VerificationFlow<R : SingleRule> : Closeable {
     ): CompiledRule.CompileRuleCheckResult {
         return coRunCatching {
             val startTime = System.currentTimeMillis()
-            val optCoreTac = finalizeForRound(rule, code, twoStageRound)
+            val optCoreTac = TACMultiAssert.decideAssertsOfTheSplit(finalizeForRound(rule, code, twoStageRound), rule)
             val joinedResult = Verifier.JoinedResult(
                 TACVerifier.verify(scene, optCoreTac, treeViewReporter.liveStatsReporter, rule)
             )

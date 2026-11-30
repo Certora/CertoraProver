@@ -1436,7 +1436,7 @@ object Config {
         Option(
             "assumeFPStrictlyMonotonic",
             true,
-            "If set to true, assumes the FP in memory is strictly monotonic increasing, and in particular, has no overflows [default: true]"
+            "If set to true, assumes allocations (writes of the free-memory pointer plus a size to it) do not overflow, so the pointer grows [default: true]"
         )
     ) {}
 
@@ -1468,15 +1468,6 @@ object Config {
     ) {}
 
     // Optimizations
-    val MaxHeuristicalFoldingTime =
-        object : ConfigType.IntCmdLine(
-            60, Option(
-                "maxHeuristicalFoldingTimeSec",
-                true,
-                "Set the timeout for heuristical folding optimization, in seconds. [default: 60 seconds]"
-            )
-        ) {}
-
     val UnsatCoreFriendlyLeino = object : ConfigType.BooleanCmdLine(
         false,
         Option(
@@ -2311,6 +2302,18 @@ object Config {
         )
     ) {}
 
+    val DumpOrReload = object : ConfigType.CmdLine<DumpOrReloadEnum>(
+        default = null,
+        converter = DumpOrReloadConverter,
+        option = Option(
+            "dumpOrReload",
+            true,
+            "Debugging aid for a `dumpPoint` call added to the code: `dump` runs up to it, writes the program there " +
+                "and exits; `reload` loads such a dump, given as the input .tac file, and runs `debugReloaded` on it. " +
+                "[default: unset]"
+        )
+    ) {}
+
     // declaring the names here, so we can mutually use them in the descriptions
     const val optimisticUnboundedHashingName = "optimisticUnboundedHashing"
     const val hashingLengthBoundName = "hashingLengthBound"
@@ -2826,6 +2829,15 @@ object Config {
             "purifyConstDivisions",
             true,
             "Rewrites divisions with a constant denominator into constrained multiplications [default: false]"
+        )
+    ) {}
+
+    val StorageHashSimplifier = object : ConfigType.BooleanCmdLine(
+        true,
+        Option(
+            "storageHashSimplifier",
+            true,
+            "If true (the default) we try to replace EVM complex hash storage accesses with simple multi-dim array accesses"
         )
     ) {}
 

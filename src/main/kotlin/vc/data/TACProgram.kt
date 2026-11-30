@@ -93,6 +93,7 @@ import vc.data.TACMeta.TRANSIENT_STORAGE_KEY
 import verifier.BlockMerger
 import verifier.ContractUtils
 import verifier.CoreToCoreTransformer
+import verifier.PatchingProgramWrapper
 import java.io.*
 import java.math.BigInteger
 import java.security.DigestOutputStream
@@ -622,8 +623,9 @@ data class CanonicalTACProgram<T : TACCmd.Spec, E : ShouldErase>(
                     .toTreapSet() + canonAxioms.values.asSequence().flatten()
                     .flatMap { it.exp.getFreeVars() }
                     .toTreapSet()
+            // the table gives distinct names and call indices distinct canonical ones, so no name clash can appear
             val newTACSymbolTable =
-                TACSymbolTable(userDefinedTypes, uninterpretedFunctions, vars, mapOf())
+                TACSymbolTable(userDefinedTypes, uninterpretedFunctions, vars, mapOf(), uncheckedVars = emptyList())
 
             return CanonicalTACProgram(
                 code = newBlocks,
@@ -1295,7 +1297,7 @@ class CoreTACProgram private constructor(
         val (code, block) = copy.toCode(TACCmd.Simple.NopCmd)
         return copy(
             code = code, blockgraph = block,
-            symbolTable = symbolTable.copy(vars = symbolTable.vars + vars),
+            symbolTable = symbolTable.mergeDecls(vars),
             check = true
         )
     }
@@ -1322,25 +1324,26 @@ class CoreTACProgram private constructor(
         return p.toCode(this)
     }
 
+    /**
+     * Drops the summaries: the original code runs instead. A [ConditionalBlockSummary] loses its edge to its skip
+     * target. That target is usually reached from the original code too, but not always (e.g., branch pruning may have
+     * made the original code's way there infeasible); [PatchingProgramWrapper] erases whatever is left unreachable.
+     */
     fun simpleSummaries(): CoreTACProgram {
-        val sumSucc =
+        val summaries =
             parallelLtacStream().mapNotNull { it.maybeNarrow<TACCmd.Simple.SummaryCmd>() }
-                .map { (ptr, cmd) ->
-                    val blockSucc = blockgraph[ptr.block].orEmpty()
-                    val succ =
-                        (cmd.summ as? ConditionalBlockSummary)?.skipTarget?.let { blockSucc - it }
-                    ptr to succ
-                }.collect(Collectors.toList())
-        return if (sumSucc.isEmpty()) {
+                .map { (ptr, cmd) -> ptr to (cmd.summ as? ConditionalBlockSummary)?.skipTarget }
+                .collect(Collectors.toList())
+        if (summaries.isEmpty()) {
             // skip patching if there isn't any [SummaryCmd]
-            this
-        } else {
-            patching {
-                for ((ptr, succ) in sumSucc) {
-                    it.replaceCommand(ptr, listOf(TACCmd.Simple.NopCmd), succ)
-                }
-            }
+            return this
         }
+        val patcher = PatchingProgramWrapper(this)
+        for ((ptr, skipTarget) in summaries) {
+            patcher.replace(ptr, TACCmd.Simple.NopCmd)
+            skipTarget?.let { patcher.removeEdge(ptr.block, it) }
+        }
+        return patcher.toCode()
     }
 
     fun parallelLtacStream(): Stream<LTACCmd> = code.entries.parallelStream().flatMap { (block, cmds) ->

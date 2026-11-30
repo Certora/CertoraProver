@@ -122,6 +122,14 @@ class ContextModuleTest : SorobanTestFixture() {
     }
 
     @Test
+    fun `unequal cmp is wasm i64 1 or -1`() {
+        assertTrue(verifyWasm {
+            val cmp = Context.obj_cmp(U32Val(2), U32Val(3))
+            certoraAssert((cmp eq i64(1)) or (cmp eq i64(-1)))
+        })
+    }
+
+    @Test
     fun `2 might be less than 3`() {
         assertFalse(verifyWasm {
             certoraAssert(Context.obj_cmp(U32Val(2), U32Val(3)) eq i64(1))

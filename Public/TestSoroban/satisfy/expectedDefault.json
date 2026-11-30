@@ -1,0 +1,8 @@
+{
+	"assertMessages": {
+		"sanity": "Property satisfied"
+	},
+	"rules": {
+		"sanity": "SUCCESS"
+	}
+}
