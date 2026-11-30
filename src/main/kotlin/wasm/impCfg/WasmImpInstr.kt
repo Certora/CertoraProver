@@ -448,6 +448,11 @@ sealed class StraightLine(addr: WASMAddress? = null) : WasmImpCfgCmd(addr) {
         override val tempIdxs = setOf(lhs.pc)
     }
 
+    /**
+     * [at] is already the store address. [TransferFuncs] folds the memarg [offset] into it with `i32.add`
+     * before building this instruction. [offset] is kept as [WASM_MEMORY_OFFSET] metadata and is not added
+     * to the TAC address. Adding it again stores at base + 2 * offset.
+     */
     data class Store(
         val at: Arg,
         val op: StoreMemoryOp,

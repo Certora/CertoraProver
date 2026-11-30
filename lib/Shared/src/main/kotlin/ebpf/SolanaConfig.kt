@@ -606,7 +606,8 @@ object SolanaConfig {
             "solanaTACAccountWrites",
             true,
             "Enable TAC instrumentation that tracks which Solana accounts have been written. " +
-                "Required for CVT_is_account_written to return meaningful results. [default: true]"
+                "Required for CVT_is_account_written to return meaningful results. " +
+                "When disabled, that query is havocked. [default: false]"
         )
     ) {}
 

@@ -114,7 +114,15 @@ abstract class SbfTACBuilder(regVars: ArrayList<TACSymbol.Var>) : TACExprBase(re
     /** Return a 256-bit TAC constant from [Long] **/
     fun mkConst(value: Long) = mkConst(value.toBigInteger())
 
-    /** Return a 256-bit TAC constant from SBF [Value.Imm] **/
+    /**
+     * A 256-bit TAC constant from an SBF immediate.
+     *
+     * [ULong.toLong] is a reinterpretation, so `u64::MAX` (the all-ones immediate, which LLVM writes as `-1`)
+     * and any other immediate whose bit 63 is set become a negative [Long]. How that is stored depends on the
+     * subclass: [LazyMaskSbfTACBuilder] uses the 256-bit two's complement, `2^256 + value`, so a use that does not
+     * mask to 64 bits sees `2^256 - 1` where the machine has `2^64 - 1`; [EagerMaskSbfTACBuilder] uses the 64-bit
+     * two's complement, `2^64 + value`.
+     */
     fun mkConst(value: Value.Imm) = mkConst(value.v.toLong())
 
     /** Convert an SBF [Value.Reg] to a TAC variable **/
