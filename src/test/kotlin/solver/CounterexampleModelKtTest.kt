@@ -26,6 +26,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import report.DummyLiveStatsReporter
 import scene.IScene
+import smt.BackendStrategyEnum
+import smt.UseLIAEnum
 import tac.Tag
 import vc.data.TACBuilderAuxiliaries
 import vc.data.TACExpr
@@ -55,6 +57,16 @@ class CounterexampleModelKtTest : TACBuilderAuxiliaries() {
 //             yicesScope, // yices does not return models for uninterpreted functions on get-value
         )
 
+    /**
+     * The NIA and the verified LIA track each alone, so the model does not depend on which one wins the race: the NIA
+     * model is cvc5's, the verified LIA one is the z3 verifier's. (The adaptive strategy ignores `UseNIA`, hence the
+     * single race.)
+     */
+    private val arithmeticConfigScopes = listOf(
+        ConfigScope(Config.Smt.UseLIA, UseLIAEnum.NONE),
+        ConfigScope(Config.Smt.UseNIA, false),
+    ).map { it.extend(Config.Smt.BackendStrategy, BackendStrategyEnum.SINGLE_RACE) }
+
 
     /**
      * Check that model values that contain whole functions (or arrays) are backtranslated correctly.
@@ -62,7 +74,9 @@ class CounterexampleModelKtTest : TACBuilderAuxiliaries() {
     @Test
     fun toTacAssignment_MapDefinitions01() {
         runBlocking {
-            solverChoiceConfigScopes.forEach { configScope ->
+            solverChoiceConfigScopes.flatMap { solverScope ->
+                arithmeticConfigScopes.map { solverScope + it }
+            }.forEach { configScope ->
                 configScope.use {
                     val m1 = mkBmVar("m1")
                     val m2 = mkBmVar("m2")
@@ -78,8 +92,9 @@ class CounterexampleModelKtTest : TACBuilderAuxiliaries() {
                         m2 assign Store(m1.asSym(), number(2), v = number(3))
                         // m3 = store(m2 2 4)
                         m3 assign Store(m2.asSym(), number(2), v = number(4))
-                        // just so optimizations don't erase everything
-                        x assign Eq(m3[a].asTACExpr, Zero)
+                        // both maps are compared against free values, so neither the assert nor the intermediate
+                        // `m2` is optimized away
+                        x assign LAnd(Eq(m2[a].asTACExpr, bS), Eq(m3[a].asTACExpr, cS))
                         assert(x)
                     }.code
                     val res = TACVerifier.verify(mockScene, ctp, DummyLiveStatsReporter)

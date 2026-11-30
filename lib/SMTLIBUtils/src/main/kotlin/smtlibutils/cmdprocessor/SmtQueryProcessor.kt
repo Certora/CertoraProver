@@ -17,6 +17,7 @@
 
 package smtlibutils.cmdprocessor
 
+import datastructures.stdcollections.*
 import kotlinx.coroutines.flow.*
 import log.*
 import smtlibutils.data.*
@@ -162,8 +163,56 @@ class SmtQueryProcessor(initialScript: ISmtScript, val name: String, private val
             return mapOf()
         }
         val output = cmdProcessor.processResult(script.getValue(expList).copy(comment = comment)).toList()
-        return SMTParser.parseValues(output.joinToString("\n"), script.withSymbolTable(symbolTable))
+        val selfAsArrays = mutableListOf<SmtExp>()
+        val values = SMTParser.parseValues(output.joinToString("\n"), script.withSymbolTable(symbolTable)) {
+            selfAsArrays += it
+        }
+        val etaExpansions = selfAsArrays.mapNotNull { f -> etaExpanded(f, symbolTable)?.let { it to f } }
+        if (etaExpansions.isEmpty()) {
+            return values
+        }
+        val recovered = try {
+            getValue(etaExpansions.map { it.first }, symbolTable, comment)
+        } catch (e: InteractingCmdProcessor.SMTSolverException) {
+            logger.warn { "$name: the solver rejected the eta-expanded (get-value ..) query: ${e.msg}" }
+            mapOf()
+        }
+        val fOf = etaExpansions.associate { (lambda, f) -> lambda.appliedFunction() to f }
+        val sorter = Sorter(script.withSymbolTable(symbolTable))
+        return values.toMutableMap().apply {
+            recovered.forEachEntry { (lambda, value) ->
+                fOf[lambda.appliedFunction()]?.let { put(sorter.sort(it), value) }
+            }
+            etaExpansions.forEach { (_, f) ->
+                if (sorter.sort(f) !in this) {
+                    logger.warn { "$name: no value for \"$f\", neither directly (z3 answered `(_ as-array $f)`) nor " +
+                        "for its eta-expansion; it is left out of the model" }
+                }
+            }
+        }
     }
+
+    /**
+     * `(lambda ((x0 S0) ..) (f x0 ..))` for a function symbol [f] given by a `define-fun`, or null otherwise. z3
+     * answers `(get-value (f))` with `(_ as-array f)` for such an `f`, but evaluates this eta-expansion to an array
+     * value.
+     * A declared `f` is left out: the same answer for it means "don't care", and the eta-expansion would only get
+     * the arbitrary value z3's model completion picks.
+     */
+    private fun etaExpanded(f: SmtExp, symbolTable: SmtSymbolTable): SmtExp? {
+        val decl = (f as? SmtExp.QualIdentifier)?.let { symbolTable.lookUpFunction(it.id) }
+            ?.takeIf { it.isDefined && it.param_sorts.isNotEmpty() }
+            ?: return null
+        val params = decl.param_sorts.mapIndexed { i, sort -> SortedVar("eta_x$i", sort) }
+        return script.lambda(params, script.apply(decl.functionSymbol, params.map { it.toQualId(script) }))
+    }
+
+    /**
+     * The name of `f` in an eta-expansion `(lambda (..) (f ..))`, without `|..|` quotes: answers are matched to their
+     * queries by it rather than by the whole term, which the solver may echo with renamed bound variables.
+     */
+    private fun SmtExp.appliedFunction(): String? =
+        ((this as? SmtExp.Lambda)?.e as? SmtExp.Apply)?.fs?.name?.sym?.removeSurrounding("|")
 
 
     suspend fun getUnsatCore(ucHelper: CoreHelper, comment: String? = null) {

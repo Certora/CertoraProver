@@ -82,8 +82,16 @@ class SMTParser(val data: String) {
          * Note that get-value output is not standardized all that well, e.g., when querying for an uninterpreted
          * function's model. If there are hacks due to this, we try to put them here, rather than deeper inside SMTLib
          * infra.
+         *
+         * @param onSelfAsArray called with each queried term `f` the solver answered with `(_ as-array f)`, a reference
+         *   rather than a value, so the term is left out of the result (see [isSelfAsArray]). Only called when [script]
+         *   is an [SmtScript]; otherwise such answers are dropped like any other non-literal value.
          */
-        fun parseValues(smtText: String, script: ISmtScript): Map<SmtExp, SmtExp> {
+        fun parseValues(
+            smtText: String,
+            script: ISmtScript,
+            onSelfAsArray: (SmtExp) -> Unit = {},
+        ): Map<SmtExp, SmtExp> {
             val valDefItems = decomposeList(smtText)
 
             val valDefs = mutableListOf<ValDef>()
@@ -139,6 +147,9 @@ class SMTParser(val data: String) {
                             logger.warn { "Failed to sort model value $value." }
                             value
                         }
+                    } else if (isSelfAsArray(exp, value)) {
+                        logger.debug { "got \"$value\" for the expression \"$exp\", reporting it to the caller" }
+                        onSelfAsArray(exp)
                     } else if (isDontCareModel(exp, value)) {
                         // we could report this don't-care status to the user -- something to look into some time, maybe
                         logger.info { "the model seems to be reporting \"don't care\" for the expression \"$exp\", " +
@@ -183,19 +194,19 @@ class SMTParser(val data: String) {
          * See online discussions on z3's `model.completion` flag for more background, e.g.,
          * https://github.com/Z3Prover/z3/issues/7264 .
          */
-        private fun isDontCareModel(exp: SmtExp, value: SmtExp): Boolean {
-            if (value is SmtExp.Apply &&
-                value.fs.name is Identifier.Indexed &&
-                value.fs.name.sym == "as-array" &&
-                (value.fs.name as? Identifier.Indexed)?.indices?.first() == exp.toString()) {
-                // z3 sometimes wraps arrays like this ... so attempting to catch that here (not so bad if it escapes us)
-                // example for a get-value result like this:  `(unused (_ as-array unused))`
-                return true
-            }
-            if (value == exp) {
-                return true
-            }
-            return false
+        private fun isDontCareModel(exp: SmtExp, value: SmtExp): Boolean = value == exp
+
+        /**
+         * Whether [value] is z3's `(_ as-array f)` for the queried term [exp] being `f` itself, e.g. `(m (_ as-array m))`.
+         * z3 answers like this for an `m` given by a `define-fun` (the value is the definition's), and some z3 versions
+         * also for an unconstrained declared `m` (a "don't care"); the caller tells the two apart.
+         * The names are compared without `|..|` quotes, which either side may or may not carry.
+         */
+        private fun isSelfAsArray(exp: SmtExp, value: SmtExp): Boolean {
+            val f = (exp as? SmtExp.QualIdentifier)?.id as? Identifier.Simple ?: return false
+            val id = (value as? SmtExp.QualIdentifier)?.id as? Identifier.Indexed ?: return false
+            return id.sym == "as-array" &&
+                id.indices.singleOrNull()?.removeSurrounding("|") == f.sym.removeSurrounding("|")
         }
 
         /**
@@ -219,6 +230,9 @@ class SMTParser(val data: String) {
                         comment = false
                     '|' -> {
                         quoted = !quoted
+                        if (!comment) {
+                            currentItem.append(c)
+                        }
                     }
                     '(' -> {
                         if (!quoted && !comment) {
