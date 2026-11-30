@@ -54,7 +54,7 @@ class MemoryMemcpyTest {
         val lhs = Value.Reg(SbfRegister.R7)
         check(base != lhs)
         val inst = SbfInstruction.Mem(Deref(width, base, offset), lhs, true)
-        val locInst = LocatedSbfInstruction(Label.fresh(), 0, inst)
+        val locInst = LocatedSbfInstruction(freshTestLabel(), 0, inst)
         g.doLoad(locInst, base, SbfType.top(), scalars)
         return g.getRegCell(lhs)
     }
@@ -71,7 +71,7 @@ class MemoryMemcpyTest {
         value: Value = Value.Reg(SbfRegister.R7)
     ) {
         val inst = SbfInstruction.Mem(Deref(width, base, offset), value, false)
-        val locInst = LocatedSbfInstruction(Label.fresh(), 0, inst)
+        val locInst = LocatedSbfInstruction(freshTestLabel(), 0, inst)
         g.doStore(locInst, base, value, baseType = SbfType.top(), valueType = SbfType.top())
     }
 
@@ -84,7 +84,7 @@ class MemoryMemcpyTest {
         offset: Long
     ) {
         val inst = SbfInstruction.Bin(BinOp.ADD, base, Value.Imm(offset.toULong()), true)
-        val locInst = LocatedSbfInstruction(Label.fresh(), 0, inst)
+        val locInst = LocatedSbfInstruction(freshTestLabel(), 0, inst)
         g.doBin(locInst, BinOp.ADD, base, Value.Imm(offset.toULong()), SbfType.top(), SbfType.top())
     }
 
@@ -101,8 +101,8 @@ class MemoryMemcpyTest {
         )
     }
 
-    private fun createMemcpy() = LocatedSbfInstruction(Label.fresh(),0, SbfInstruction.Call(SolanaFunction.SOL_MEMCPY.syscall.name))
-    //private fun createMemset() = LocatedSbfInstruction(Label.fresh(),0, SbfInstruction.Call(SolanaFunction.SOL_MEMSET.syscall.name))
+    private fun createMemcpy() = LocatedSbfInstruction(freshTestLabel(),0, SbfInstruction.Call(SolanaFunction.SOL_MEMCPY.syscall.name))
+    //private fun createMemset() = LocatedSbfInstruction(freshTestLabel(),0, SbfInstruction.Call(SolanaFunction.SOL_MEMSET.syscall.name))
     private fun createMemoryDomain() =
         MemoryDomain(
             nodeAllocator,

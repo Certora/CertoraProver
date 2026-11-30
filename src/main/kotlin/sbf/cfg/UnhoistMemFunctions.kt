@@ -18,7 +18,6 @@
 package sbf.cfg
 
 import sbf.disassembler.SbfRegister
-import sbf.disassembler.Label
 import datastructures.stdcollections.*
 import sbf.callgraph.SolanaFunction
 
@@ -217,7 +216,7 @@ private fun doUnhoist(cfg: MutableSbfCFG, worklist: MutableList<Pair<MutableSbfB
  * Return a fresh basic block with b's instructions and successors
  */
 private fun copyInstsAndSuccs(cfg: MutableSbfCFG, b: MutableSbfBasicBlock): MutableSbfBasicBlock {
-    val newB = cfg.getOrInsertBlock(Label.fresh())
+    val newB = cfg.getOrInsertBlock(cfg.freshLabel())
     for (inst in b.getInstructions()) {
         newB.add(inst.copyInst())
     }

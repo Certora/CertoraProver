@@ -104,14 +104,6 @@ private class Inliner(val entry: String,
         }
     }
 
-    private fun copy(cfg: SbfCFG): MutableSbfCFG {
-        // Clone the CFG
-        val clonedCFG = cfg.clone(cfg.getName())
-        // In-place renaming starting from curLabel
-        clonedCFG.renameLabels()
-        return clonedCFG
-    }
-
     private fun ensureAtMostOneCallPerBlock(cfg: MutableSbfCFG) {
         fun findSecondCall(bb: SbfBasicBlock): SbfInstruction.Call? {
             var found = false
@@ -380,7 +372,8 @@ private class Inliner(val entry: String,
                 continue
             }
 
-            val clonedCalleeCFG = copy(calleeCFG)
+            val clonedCalleeCFG = calleeCFG.clone(calleeCFG.getName())
+            clonedCalleeCFG.shareLabelNumberingWith(cfg)
             inlineFunction(clonedCalleeCFG, callStack, recursiveFunctions, nextDepth)
             sbfLogger.debug {
                     "[Inliner] inlining ${calleeCFG.getName()} into ${cfg.getName()} " +
@@ -410,7 +403,7 @@ private class Inliner(val entry: String,
         val stubs = ArrayList<MutableSbfCFG>()
         for (name in worklist ) {
             val stub = MutableSbfCFG(name)
-            val block = stub.getOrInsertBlock(Label.fresh())
+            val block = stub.getOrInsertBlock(stub.freshLabel())
             block.add(SbfInstruction.Exit())
             stub.setEntry(block)
             stub.setExit(block)

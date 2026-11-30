@@ -20,6 +20,13 @@ package sbf
 import cli.SanityValues
 import config.Config
 import datastructures.stdcollections.*
+import diagnostics.annotateCallStack
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import log.*
+import parallel.coroutines.parallelMapOrdered
 import rules.RuleCheckResult
 import rules.TwoStageRound
 import rules.sanity.TACSanityChecks
@@ -31,11 +38,10 @@ import spec.cvlast.SpecType.Single.GeneratedFromBasicRule.MultiAssertSubRule.Ass
 import spec.cvlast.SpecType.Single.GeneratedFromBasicRule.MultiAssertSubRule.AssertsOnly
 import spec.cvlast.SpecType.Single.GeneratedFromBasicRule.SanityRule.VacuityCheck
 import spec.rules.EcosystemAgnosticRule
-import utils.isSuccessAnd
 import vc.data.CoreTACProgram
 import verifier.EncodedRule
+import verifier.FollowUpRule
 import verifier.VerificationFlow
-import java.util.concurrent.ConcurrentHashMap
 
 data class SolanaEncodedRule(override val rule: EcosystemAgnosticRule, override val code: CoreTACProgram) : EncodedRule<EcosystemAgnosticRule>
 typealias SolanaEncodeResult = Result<SolanaEncodedRule>
@@ -43,78 +49,98 @@ typealias SolanaEncodeResult = Result<SolanaEncodedRule>
 class SolanaVerificationFlow(
     elfFile: String
 ) : VerificationFlow<EcosystemAgnosticRule>() {
-    private val rules: List<SolanaEncodeResult> = solanaSbfToTAC(elfFile)
+    private val userRules = solanaUserRules()
+    private val program = SolanaProgram.load(elfFile, userRules)
 
-    /**
-     * The vacuity check of each base rule, waiting to be handed out by [buildContinuationRules]. A base rule that is
-     * split into several subrules (see [Config.MultiAssertCheck]) completes once per subrule, and possibly
-     * concurrently, so the check is removed from here by the first verified subrule of a user assert: it runs once.
-     */
-    private val baseRuleToVacuityCheck = ConcurrentHashMap<RuleIdentifier, SolanaEncodedRule>().apply {
-        val rules = this@SolanaVerificationFlow.rules
-
-        for (result in rules) {
-            val encodedRule = result.getOrNull() ?: continue
-            val ruleType = encodedRule.rule.ruleType as? VacuityCheck ?: continue
-            val baseRuleIdentifier = ruleType.getOriginatingRule().ruleIdentifier
-
-            val old = this.put(baseRuleIdentifier, encodedRule)
-            check(old == null) { "for rule: `$baseRuleIdentifier`: found more than one generated vacuity check" }
+    /** The vacuity check of each base rule, keyed by the base rule */
+    private val vacuityChecks: Map<RuleIdentifier, EcosystemAgnosticRule> =
+        solanaVacuityChecks(userRules).associateBy { vacuityCheck ->
+            (vacuityCheck.ruleType as VacuityCheck).getOriginatingRule().ruleIdentifier
         }
-    }
 
-    private fun nonVacuityRules() = this.rules.filter { result ->
-        result.isFailure || result.isSuccessAnd { it.rule.ruleType !is VacuityCheck }
-    }
+    /** Limits the encodings of user rules and of vacuity checks running at the same time, together */
+    private val encodingPermits = Semaphore(Config.MaxConcurrentRules.get())
 
     override val webReportMainContractName: String = "SolanaMainProgram"
 
-    /**
-     * note that work here was already done upfront, on class construction
-     * (and either way, it was blocking. so no benefit from async)
-     */
-    override suspend fun buildRules(): List<SolanaEncodeResult> {
-        return this.nonVacuityRules()
+    private suspend fun encode(rule: EcosystemAgnosticRule): SolanaRuleEncoding =
+        encodingPermits.withPermit {
+            annotateCallStack("rule.${rule.ruleIdentifier}") {
+                program.encode(rule)
+            }
+        }
+
+    /** Encodes the user's rules in parallel, emitting each as soon as it is encoded. */
+    override fun buildRules(): Flow<SolanaEncodeResult> = channelFlow {
+        sbfLogger.info { "Started Solana front-end" }
+        val start = System.currentTimeMillis()
+
+        val alerts = userRules.parallelMapOrdered(Config.MaxConcurrentRules.get()) { _, rule ->
+            val encoding = encode(rule)
+            send(encoding.toResult())
+            (encoding as? SolanaRuleEncoding.Failed)?.alert
+        }
+        reportEncodingFailureAlerts(alerts.filterNotNull())
+
+        val end = System.currentTimeMillis()
+        sbfLogger.info { "End Solana front-end in ${(end - start) / 1000}s" }
     }
 
     /**
      * Called upon termination of the rule [completedEncodedRule] (in results [completedResult]).
      * See details also KDoc in [VerificationFlow.buildContinuationRules]
      *
-     * This will trigger the advanced sanity checks, in particular the vacuity check, in case the result was UNSAT.
+     * This will trigger the advanced sanity checks.
      */
     override fun buildContinuationRules(
         completedEncodedRule: EncodedRule<EcosystemAgnosticRule>,
         completedResult: RuleCheckResult.Leaf
     ): List<Result<EncodedRule<EcosystemAgnosticRule>>> {
         val rule = completedEncodedRule.rule
-        val code = completedEncodedRule.code
-
-        if (rule.isGenerated) {
-            return emptyList()
-        }
-
-        val tacSanityRules = TACSanityChecks(SanityValues.ADVANCED).generateRules(rule, code, completedResult)
-
-        val vacuityCheck = if (
-            completedResult is RuleCheckResult.Single
-            && completedResult.result == completedResult.expectedResult()
-        ) {
-            // a verified user assert, in its own subrule `#assert_N` or in the single subrule of all of them, schedules
-            // the vacuity check of its base rule. `ProverInternalChecks` does not: it assumes all the user's asserts, so
-            // its verifying says nothing about whether any of them holds.
-            val baseRule = when (val ruleType = rule.ruleType) {
-                is AssertSpecFile, is AssertsOnly -> ruleType.getOriginatingRule()
-                is MultiAssertSubRule -> null
-                else -> rule
-            }
-            baseRule?.let { baseRuleToVacuityCheck.remove(it.ruleIdentifier) }?.let { Result.success(it) }
+        return if (rule.isGenerated) {
+            emptyList()
         } else {
-            null
+            TACSanityChecks(SanityValues.ADVANCED).generateRules(rule, completedEncodedRule.code, completedResult)
         }
-
-        return tacSanityRules + listOfNotNull(vacuityCheck)
     }
+
+    /**
+     * The vacuity check of [baseRule], if it has one and some user assert of it verified. A rule with satisfies has
+     * none: its satisfies already show that it is not vacuous.
+     */
+    override fun buildFollowUpRule(
+        baseRule: EncodedRule<EcosystemAgnosticRule>,
+        results: List<RuleCheckResult.Leaf>
+    ): FollowUpRule<EcosystemAgnosticRule>? {
+        val vacuityCheck = vacuityChecks[baseRule.rule.ruleIdentifier] ?: return null
+        if (baseRule.rule.isSatisfyRule || results.none { it.verifiesUserAssert() }) {
+            return null
+        }
+        return object : FollowUpRule<EcosystemAgnosticRule> {
+            /** In the same function as [baseRule], so in the same range */
+            override val rule = vacuityCheck.copy(range = baseRule.rule.range)
+
+            override suspend fun encode(): Result<EncodedRule<EcosystemAgnosticRule>> {
+                val encoding = encode(rule)
+                (encoding as? SolanaRuleEncoding.Failed)?.alert?.let { reportEncodingFailureAlerts(listOf(it)) }
+                return encoding.toResult()
+            }
+        }
+    }
+
+    /**
+     * Whether this is a verified user assert: in its own subrule `#assert_N`, in the single subrule of all of them, or
+     * in a rule that was not split. `ProverInternalChecks` is not: it assumes all the user's asserts, so its verifying
+     * says nothing about whether any of them holds.
+     */
+    private fun RuleCheckResult.Leaf.verifiesUserAssert(): Boolean =
+        this is RuleCheckResult.Single
+            && result == expectedResult()
+            && when (rule.ruleType) {
+                is AssertSpecFile, is AssertsOnly -> true
+                is MultiAssertSubRule -> false
+                else -> true
+            }
 
     override fun finalizeForRound(
         rule: EcosystemAgnosticRule,

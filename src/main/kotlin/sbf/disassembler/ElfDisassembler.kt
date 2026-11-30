@@ -182,17 +182,9 @@ class ElfFileView(private val reader: ElfFile, private val parser: ElfParser): I
      * Extract [size] bytes at [address] and interpret them as a constant string.
      * The caller must ensure that the extracted bytes correspond actually to a constant string.
      **/
-    override fun getAsConstantString(address: ElfAddress, size: Long): String {
-        parser.seek(address)
-        var len = size
-        val buf = ArrayList<Char>()
-        while (len > 0) {
-            val byte = parser.readUnsignedByte()
-            buf.add(byte.toInt().toChar())
-            len--
-        }
-        return String(buf.toCharArray())
-    }
+    override fun getAsConstantString(address: ElfAddress, size: Long): String =
+        // ISO-8859-1 maps each byte to the char of the same value
+        String(parser.bytesAt(address, size.toInt()), Charsets.ISO_8859_1)
 
     /**
      * Extract [size] bytes at [address] and interpret them as a constant number.
@@ -202,14 +194,8 @@ class ElfFileView(private val reader: ElfFile, private val parser: ElfParser): I
         if (size != 1L && size != 2L && size != 4L && size != 8L) {
             return null
         }
-        parser.seek(address)
-        // SBF loads zero-extend. readShort and readInt return signed values.
-        return when(size) {
-            1L   -> parser.readUnsignedByte().toLong()
-            2L   -> parser.readShort().toLong() and 0xFFFFL
-            4L   -> parser.readInt().toLong() and 0xFFFFFFFFL
-            else -> parser.readLong()
-        }
+        // SBF loads zero-extend.
+        return parser.unsignedAt(address, size.toInt())
     }
 }
 

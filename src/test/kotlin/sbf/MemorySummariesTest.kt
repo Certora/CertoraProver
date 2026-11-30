@@ -19,7 +19,6 @@ package sbf
 
 import sbf.cfg.*
 import sbf.disassembler.SbfRegister
-import sbf.disassembler.Label
 import sbf.disassembler.GlobalVariables
 import sbf.domains.*
 import sbf.support.CannotParseSummaryFile
@@ -43,7 +42,7 @@ class MemorySummariesTest {
         val lhs = Value.Reg(SbfRegister.R7)
         check(baseR != lhs)
         val inst = SbfInstruction.Mem(Deref(width, baseR, offset), lhs, true)
-        val locInst = LocatedSbfInstruction(Label.fresh(), 0, inst)
+        val locInst = LocatedSbfInstruction(freshTestLabel(), 0, inst)
         g.doLoad(locInst, baseR, SbfType.top(), scalars)
         val sc = g.getRegCell(lhs)
         check(sc != null)
@@ -110,7 +109,7 @@ class MemorySummariesTest {
         // before the call *(r1+0) == *(r2+0)
         val oldN = getNode(g, r1, 0, 8, scalars)
         Assertions.assertEquals(true,  oldN == getNode(g, r2, 0, 8, scalars))
-        g.doCall(LocatedSbfInstruction(Label.fresh(), 0, call), absVal.getScalars())
+        g.doCall(LocatedSbfInstruction(freshTestLabel(), 0, call), absVal.getScalars())
         println("After $call with ${memSummaries.getSummary("foo")}: $g")
 
         // after the call *(r1+0) != *(r2+0)

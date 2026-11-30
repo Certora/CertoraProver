@@ -52,7 +52,7 @@ class MemoryTest {
         scalars: ScalarValueProvider<TNum, TOffset>
     ): PTASymCell<Flags>? {
         val inst = SbfInstruction.Mem(Deref(width, base, offset), lhs, true)
-        val locInst = LocatedSbfInstruction(Label.fresh(), 0, inst)
+        val locInst = LocatedSbfInstruction(freshTestLabel(), 0, inst)
         g.doLoad(locInst, base, SbfType.top(), scalars)
         return g.getRegCell(lhs)
     }
@@ -65,11 +65,11 @@ class MemoryTest {
         value: Value.Reg
     ) {
         val inst = SbfInstruction.Mem(Deref(width, base, offset), value, false)
-        val locInst = LocatedSbfInstruction(Label.fresh(), 0, inst)
+        val locInst = LocatedSbfInstruction(freshTestLabel(), 0, inst)
         g.doStore(locInst, base, value, SbfType.top(), SbfType.top())
     }
 
-    private fun createMemcpy() = LocatedSbfInstruction(Label.fresh(),0, SbfInstruction.Call(SolanaFunction.SOL_MEMCPY.syscall.name))
+    private fun createMemcpy() = LocatedSbfInstruction(freshTestLabel(),0, SbfInstruction.Call(SolanaFunction.SOL_MEMCPY.syscall.name))
 
     private fun createMemoryDomain() =
         MemoryDomain(
@@ -922,7 +922,7 @@ class MemoryTest {
         g.setRegCell(r2, n2.createSymCell(0))
         println("\nBefore select(r1, *, r1, r2):\n$g")
         g.doSelect(
-            LocatedSbfInstruction(Label.fresh(),
+            LocatedSbfInstruction(freshTestLabel(),
             0,
             SbfInstruction.Select(r1, Condition(CondOp.EQ, Value.Reg(SbfRegister.R3), Value.Imm(0UL)), r1, r2)),
             ScalarDomain.makeTop(sbfTypesFac, GlobalState(globals, memSummaries))
@@ -979,7 +979,7 @@ class MemoryTest {
         stack.getNode().mkLink(4048, 8, n4.createCell(0))
         g.setRegCell(r10,stack.getNode().createSymCell(PTAOffset(4096)))
         println("PTAGraph(test19)=$g")
-        val dummyLocInst = LocatedSbfInstruction(Label.fresh(), 1, SbfInstruction.Exit())
+        val dummyLocInst = LocatedSbfInstruction(freshTestLabel(), 1, SbfInstruction.Exit())
 
 
         /** We should reconstruct a cell from (4040,4) and (4044,4) **/
@@ -1808,7 +1808,7 @@ class MemoryTest {
             scalars.setScalarValue(r3, ScalarValue(sbfTypesFac.toNum(1UL)))
 
             val locInst = LocatedSbfInstruction(
-                Label.fresh(), 0,
+                freshTestLabel(), 0,
                 SbfInstruction.Call(SolanaFunction.SOL_MEMCPY_ZEXT.syscall.name)
             )
             g.doCall(locInst, scalars)
@@ -1856,7 +1856,7 @@ class MemoryTest {
             scalars.setScalarValue(r3, ScalarValue(sbfTypesFac.toNum(2UL)))
 
             val locInst = LocatedSbfInstruction(
-                Label.fresh(), 0,
+                freshTestLabel(), 0,
                 SbfInstruction.Call(SolanaFunction.SOL_MEMCPY_TRUNC.syscall.name)
             )
             g.doCall(locInst, scalars)
@@ -1920,7 +1920,7 @@ class MemoryTest {
         g.setRegCell(r2, stackC.getNode().createSymCell(stackC.getOffset().add(PTASymOffset(srcOff.toLong()))))
         scalars.setScalarValue(r3, ScalarValue(sbfTypesFac.toNum(1UL)))
         val locInst = LocatedSbfInstruction(
-            Label.fresh(), 0,
+            freshTestLabel(), 0,
             SbfInstruction.Call(SolanaFunction.SOL_MEMCPY_ZEXT.syscall.name)
         )
         g.doCall(locInst, scalars)
@@ -1990,7 +1990,7 @@ class MemoryTest {
         g.setRegCell(r2, stackC.getNode().createSymCell(stackC.getOffset().add(PTASymOffset(srcOff.toLong()))))
         scalars.setScalarValue(r3, ScalarValue(sbfTypesFac.toNum(2UL)))
         val locInst = LocatedSbfInstruction(
-            Label.fresh(), 0,
+            freshTestLabel(), 0,
             SbfInstruction.Call(SolanaFunction.SOL_MEMCPY_TRUNC.syscall.name)
         )
         g.doCall(locInst, scalars)
@@ -2051,7 +2051,7 @@ class MemoryTest {
         g.setRegCell(r2, stackC.getNode().createSymCell(stackC.getOffset().add(PTASymOffset(srcOff.toLong()))))
         scalars.setScalarValue(r3, ScalarValue(sbfTypesFac.toNum(4UL)))
         val locInst = LocatedSbfInstruction(
-            Label.fresh(), 0,
+            freshTestLabel(), 0,
             SbfInstruction.Call(SolanaFunction.SOL_MEMCPY_ZEXT.syscall.name)
         )
         g.doCall(locInst, scalars)

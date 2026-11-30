@@ -191,7 +191,7 @@ class DWARFEdgeLabelAnnotator(
     }
 
     private fun insertNewBasicBlockWithTarget(annotations: List<DWARFCfgEdgeLabel>, redirectedLabel: Label): MutableSbfBasicBlock {
-        val newBlockLabel = Label.fresh()
+        val newBlockLabel = input.freshLabel()
         val newBlock = input.getOrInsertBlock(newBlockLabel)
         newBlock.add(annotations.toDwarfInstruction())
         newBlock.add(SbfInstruction.Jump.UnconditionalJump(redirectedLabel))

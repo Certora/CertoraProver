@@ -42,7 +42,7 @@ class MemoryMemsetTest {
         val lhs = Value.Reg(SbfRegister.R7)
         check(base != lhs)
         val inst = SbfInstruction.Mem(Deref(width, base, offset), lhs, true)
-        val locInst = LocatedSbfInstruction(Label.fresh(), 0, inst)
+        val locInst = LocatedSbfInstruction(freshTestLabel(), 0, inst)
         g.doLoad(locInst, base, SbfType.top(), scalars)
         val sc = g.getRegCell(lhs)
         return sc?.getNode()

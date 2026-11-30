@@ -137,33 +137,33 @@ interface SummaryVisitor {
 data class MemorySummary(val args: MemSummaryArguments, val isAbort: Boolean = false)
 
 /** This class contains the user-provided memory summaries **/
-data class MemorySummaries(private val summaries: List<Pair<Regex, MemorySummary>> = arrayListOf()) {
-
-    // hit/miss caches to avoid iterate over summaries over and over
-    private val summaryCache: MutableMap<String, MemorySummary> = mutableMapOf()
-    private val noSummaryCache: MutableSet<String> = mutableSetOf()
+class MemorySummaries private constructor(
+    private val summaries: List<Pair<Regex, MemorySummary>>,
+    /** The summaries of [addSummary], for functions that no regex of [summaries] matches */
+    private val addedSummaries: MutableMap<String, MemorySummary>,
+    /** The summary, or its absence, of each function given to [resolving] */
+    private val resolved: Map<String, MemorySummary?>,
+) {
+    constructor(summaries: List<Pair<Regex, MemorySummary>> = arrayListOf()) : this(summaries, mutableMapOf(), mapOf())
 
     /** Return the memory summary for fname **/
-    fun getSummary(fname: String): MemorySummary? {
-        if (noSummaryCache.contains(fname)) {
-            return null
-        }
-        val cachedSummary = summaryCache[fname]
-        return if (cachedSummary != null) {
-            cachedSummary
+    fun getSummary(fname: String): MemorySummary? =
+        if (fname in resolved) {
+            resolved[fname]
         } else {
-            val summary = summaries.firstOrNull { (regex, _)  ->
-                regex.containsMatchIn(fname)
-            }?.let {
-                summaryCache[fname] = it.second
-                it.second
-            }
-            if (summary == null) {
-                noSummaryCache.add(fname)
-            }
-            summary
+            lookUp(fname)
         }
-    }
+
+    private fun lookUp(fname: String): MemorySummary? =
+        addedSummaries[fname] ?: summaries.firstOrNull { (regex, _) -> regex.containsMatchIn(fname) }?.second
+
+    /**
+     * These summaries, with the lookup of each of [fnames] done once, here, rather than on each [getSummary].
+     * Call it once all summaries are added: [addSummary] on either instance afterwards does not change the summary of
+     * any of [fnames].
+     */
+    fun resolving(fnames: Set<String>): MemorySummaries =
+        MemorySummaries(summaries, addedSummaries.toMutableMap(), fnames.associateWith(::lookUp))
 
     /** Convenient visitor to iterate over a call summary **/
     fun visitSummary(locInst: LocatedSbfInstruction, vis: SummaryVisitor) {
@@ -193,7 +193,7 @@ data class MemorySummaries(private val summaries: List<Pair<Regex, MemorySummary
                             "This warning is usually benign."
             }
         } else {
-            summaryCache[fname] = summary
+            addedSummaries[fname] = summary
         }
     }
 
