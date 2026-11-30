@@ -292,6 +292,7 @@ setuptools.setup(
             "certoraSorobanProver = certora_cli.certoraSorobanProver:entry_point",
             "certoraEVMProver = certora_cli.certoraEVMProver:entry_point",
             "certoraRanger = certora_cli.certoraRanger:entry_point",
+            "certoraConcord = certora_cli.certoraConcord:entry_point",
             "certoraSuiProver = certora_cli.certoraSuiProver:entry_point",
             "certoraCVLFormatter = certora_cli.certoraCVLFormatter:entry_point"
         ]
