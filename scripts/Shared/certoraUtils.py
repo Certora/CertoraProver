@@ -422,6 +422,43 @@ def is_ci_or_git_action() -> bool:
     return False
 
 
+# Sources: github.com/vercel/vercel packages/detect-agent/src/index.ts and github.com/unjs/std-env src/agents.ts
+# Order matters: CLI agents first, IDE-hosted agents (Cursor) last.
+_AGENT_ENV_VARS = {
+    "CLAUDECODE": "claude-code",
+    "CLAUDE_CODE": "claude-code",
+    "CODEX_SANDBOX": "codex",
+    "CODEX_THREAD_ID": "codex",
+    "CODEX_CI": "codex",
+    "GEMINI_CLI": "gemini-cli",
+    "COPILOT_AGENT": "copilot",
+    "COPILOT_CLI": "copilot",
+    "COPILOT_MODEL": "copilot",
+    "ANTIGRAVITY_AGENT": "antigravity",
+    "AUGMENT_AGENT": "augment",
+    "OPENCODE": "opencode",
+    "OPENCODE_CLIENT": "opencode",
+    "JUNIE_DATA": "junie",
+    "GOOSE_PROVIDER": "goose",
+    "REPL_ID": "replit",
+    "CURSOR_AGENT": "cursor",
+    "CURSOR_TRACE_ID": "cursor",
+}
+
+# AI_AGENT is free text that anything in the process tree can set. Keep only printable characters and
+# send at most this many. 64 is the limit that the proposed AI_AGENT standard (agentsmd/agents.md#136) uses.
+_MAX_AGENT_LENGTH = 64
+
+
+def detect_agent() -> Optional[str]:
+    raw = os.environ.get("AI_AGENT", "")
+    if agent := "".join(c for c in raw[:_MAX_AGENT_LENGTH] if c.isprintable()).strip():
+        return agent
+    return next(
+        (name for var, name in _AGENT_ENV_VARS.items() if os.environ.get(var)), None
+    )
+
+
 def get_certora_ci_name() -> Union[str, None]:
     return os.environ.get('CERTORA_CI_CLIENT', None)
 
