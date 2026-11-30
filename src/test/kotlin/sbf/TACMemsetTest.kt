@@ -18,6 +18,7 @@
 package sbf
 
 import config.ConfigScope
+import sbf.callgraph.CVTCore
 import sbf.callgraph.SolanaFunction
 import sbf.cfg.*
 import sbf.disassembler.SbfRegister
@@ -230,5 +231,280 @@ class TACMemsetTest {
                 }
             }
         }
+    }
+
+    /** Zero memset on heap at the statically unknown offset `r6`, with length `16 - r6` **/
+    private fun memsetAtUnknownOffsetCFG(checkedOffset: Short) = SbfTestDSL.makeCFG("memsetAtUnknownOffset") {
+        bb(0) {
+            r1 = 64
+            "__rust_alloc"()
+            r8 = r0
+            "CVT_nondet_u64"()
+            r6 = r0
+            assume(CondOp.LE(r6, 8UL))
+            r7 = 16
+            BinOp.SUB(r7, r6)
+            r1 = r8
+            BinOp.ADD(r1, r6)
+            r2 = 0
+            r3 = r7
+            "sol_memset_"()
+            r3 = r8[checkedOffset]
+            assert(CondOp.EQ(r3, 0))
+            exit()
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(MemorySplitter::class, names = ["PTA", "Scalar", "ScalarSingle"])
+    fun memsetAtUnknownOffset(memSplitter: MemorySplitter) {
+        ConfigScope(SolanaConfig.MemorySplitter, memSplitter).extend(SolanaConfig.AddMemLayoutAssumptions, false).use {
+            // bytes [8, 16) are always zeroed because the memset covers [r6, 16) with r6 <= 8
+            checkVerify(memsetAtUnknownOffsetCFG(checkedOffset = 8), expectedResult = true)
+            checkVerify(memsetAtUnknownOffsetCFG(checkedOffset = 16), expectedResult = false)
+        }
+    }
+
+    /**
+     * A word stored at `r8`, then a zero memset of `[r8 + r6, r8 + 16)` with `1 <= r6 <= 7`, which zeroes the word's
+     * top bytes
+     **/
+    private fun memsetStraddlingAStoredWordCFG() = SbfTestDSL.makeCFG("memsetStraddlingAStoredWord") {
+        bb(0) {
+            r1 = 64
+            "__rust_alloc"()
+            r8 = r0
+            r5 = -1L
+            r8[0] = r5
+            "CVT_nondet_u64"()
+            r6 = r0
+            assume(CondOp.GE(r6, 1UL))
+            assume(CondOp.LE(r6, 7UL))
+            r7 = 16
+            BinOp.SUB(r7, r6)
+            r1 = r8
+            BinOp.ADD(r1, r6)
+            r2 = 0
+            r3 = r7
+            "sol_memset_"()
+            r3 = r8[0]
+            assert(CondOp.EQ(r3, r5))
+            exit()
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(MemorySplitter::class, names = ["PTA", "Scalar", "ScalarSingle"])
+    fun memsetStraddlingAStoredWord(memSplitter: MemorySplitter) {
+        ConfigScope(SolanaConfig.MemorySplitter, memSplitter)
+            .extend(SolanaConfig.AddMemLayoutAssumptions, false)
+            .extend(SolanaConfig.DefactoSemantics, false).use {
+            checkVerify(memsetStraddlingAStoredWordCFG(), expectedResult = false)
+        }
+    }
+
+    /** A word stored at `r8`, then a zero memset of `[r8 + 3, r8 + 16)`, which zeroes the word's top bytes **/
+    private fun memsetAtKnownOffsetStraddlingAStoredWordCFG() =
+        SbfTestDSL.makeCFG("memsetAtKnownOffsetStraddlingAStoredWord") {
+            bb(0) {
+                r1 = 64
+                "__rust_alloc"()
+                r8 = r0
+                r5 = -1L
+                r8[0] = r5
+                r1 = r8
+                BinOp.ADD(r1, 3)
+                r2 = 0
+                r3 = 13
+                "sol_memset_"()
+                r3 = r8[0]
+                assert(CondOp.EQ(r3, r5))
+                exit()
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(MemorySplitter::class, names = ["PTA", "Scalar", "ScalarSingle"])
+    fun memsetAtKnownOffsetStraddlingAStoredWord(memSplitter: MemorySplitter) {
+        ConfigScope(SolanaConfig.MemorySplitter, memSplitter)
+            .extend(SolanaConfig.AddMemLayoutAssumptions, false)
+            .extend(SolanaConfig.DefactoSemantics, false).use {
+            checkVerify(memsetAtKnownOffsetStraddlingAStoredWordCFG(), expectedResult = false)
+        }
+    }
+
+    /**
+     * A byte stored at `r8 + 8`, then a zero memset of `[r8 + 9, r8 + 12)`, as when packing an `COption` tag.
+     * The memset leaves the byte as it is.
+     **/
+    private fun memsetNextToAStoredByteCFG() = SbfTestDSL.makeCFG("memsetNextToAStoredByte") {
+        bb(0) {
+            r1 = 64
+            "__rust_alloc"()
+            r8 = r0
+            "CVT_nondet_u64"()
+            r5 = r0
+            assume(CondOp.LE(r5, 255UL))
+            r8[8, 1] = r5
+            r1 = r8
+            BinOp.ADD(r1, 9)
+            r2 = 0
+            r3 = 3
+            "sol_memset_"()
+            r3 = r8[8, 1]
+            assert(CondOp.EQ(r3, r5))
+            exit()
+        }
+    }
+
+    @Test
+    fun memsetNextToAStoredByte() {
+        ConfigScope(SolanaConfig.MemorySplitter, MemorySplitter.PTA)
+            .extend(SolanaConfig.AddMemLayoutAssumptions, false).use {
+            checkVerify(memsetNextToAStoredByteCFG(), expectedResult = true)
+        }
+    }
+
+    /** A word stored at `r8 + 8`, then a zero memset of `[r8, r8 + 12)`, which zeroes only the word's low bytes **/
+    private fun memsetEndingInsideAStoredWordCFG() = SbfTestDSL.makeCFG("memsetEndingInsideAStoredWord") {
+        bb(0) {
+            r1 = 64
+            "__rust_alloc"()
+            r8 = r0
+            r5 = -1L
+            r8[8] = r5
+            r1 = r8
+            r2 = 0
+            r3 = 12
+            "sol_memset_"()
+            r3 = r8[8]
+            assert(CondOp.EQ(r3, 0))
+            exit()
+        }
+    }
+
+    @Test
+    fun memsetEndingInsideAStoredWord() {
+        ConfigScope(SolanaConfig.MemorySplitter, MemorySplitter.PTA)
+            .extend(SolanaConfig.AddMemLayoutAssumptions, false).use {
+            checkVerify(memsetEndingInsideAStoredWordCFG(), expectedResult = false)
+        }
+    }
+
+    /**
+     * Zero memset on heap over `[r6, 24)` with `r6 <= 8` statically unknown, followed by a load whose offset is one of
+     * two values, so the pointer analysis summarizes the allocated node
+     **/
+    private fun memsetThenLoadAtJoinedOffsetCFG(firstOffset: ULong, secondOffset: ULong) =
+        SbfTestDSL.makeCFG("memsetThenLoadAtJoinedOffset") {
+            bb(0) {
+                r1 = 64
+                "__rust_alloc"()
+                r8 = r0
+                "CVT_nondet_u64"()
+                r6 = r0
+                assume(CondOp.LE(r6, 8UL))
+                r7 = 24
+                BinOp.SUB(r7, r6)
+                r1 = r8
+                BinOp.ADD(r1, r6)
+                r2 = 0
+                r3 = r7
+                "sol_memset_"()
+                "CVT_nondet_u64"()
+                br(CondOp.EQ(r0, 0), 1, 2)
+            }
+            bb(1) {
+                r9 = r8
+                BinOp.ADD(r9, firstOffset)
+                goto(3)
+            }
+            bb(2) {
+                r9 = r8
+                BinOp.ADD(r9, secondOffset)
+                goto(3)
+            }
+            bb(3) {
+                r3 = r9[0]
+                assert(CondOp.EQ(r3, 0))
+                exit()
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(MemorySplitter::class, names = ["PTA", "Scalar", "ScalarSingle"])
+    fun memsetThenLoadAtJoinedOffset(memSplitter: MemorySplitter) {
+        ConfigScope(SolanaConfig.MemorySplitter, memSplitter).extend(SolanaConfig.AddMemLayoutAssumptions, false).use {
+            checkVerify(memsetThenLoadAtJoinedOffsetCFG(firstOffset = 8UL, secondOffset = 16UL), expectedResult = true)
+            checkVerify(memsetThenLoadAtJoinedOffsetCFG(firstOffset = 8UL, secondOffset = 24UL), expectedResult = false)
+        }
+    }
+
+    private enum class AccountMemsetLength {
+        ConstantZero,
+        ConstantOne,
+        SymbolicZero,
+        SymbolicNonZero,
+    }
+
+    /**
+     * `sol_memset_` of one account, then `CVT_is_account_written` on that account.
+     * A symbolic length is constrained only after the call, so the analysis cannot fold it to a constant.
+     */
+    private fun accountMemsetWriteCFG(length: AccountMemsetLength) = SbfTestDSL.makeCFG("accountMemsetWrite") {
+        bb(0) {
+            r1 = 1024
+            CVTCore.NONDET_SOLANA_ACCOUNT_SPACE.function.name()
+            r8 = r0
+            when (length) {
+                AccountMemsetLength.ConstantZero -> {
+                    r3 = 0
+                }
+                AccountMemsetLength.ConstantOne -> {
+                    r3 = 1
+                }
+                AccountMemsetLength.SymbolicZero,
+                AccountMemsetLength.SymbolicNonZero -> {
+                    "CVT_nondet_u64"()
+                    r3 = r0
+                }
+            }
+            r1 = r8
+            r2 = 0
+            "sol_memset_"()
+            if (length == AccountMemsetLength.SymbolicZero) {
+                assume(CondOp.EQ(r3, 0UL))
+            }
+            if (length == AccountMemsetLength.SymbolicNonZero) {
+                assume(CondOp.NE(r3, 0UL))
+            }
+            r1 = r8
+            CVTCore.IS_ACCOUNT_WRITTEN.function.name()
+            when (length) {
+                AccountMemsetLength.ConstantZero,
+                AccountMemsetLength.SymbolicZero -> assert(CondOp.EQ(r0, 0UL))
+                AccountMemsetLength.ConstantOne,
+                AccountMemsetLength.SymbolicNonZero -> assert(CondOp.EQ(r0, 1UL))
+            }
+            exit()
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(MemorySplitter::class, names = ["PTA", "Scalar", "ScalarSingle"])
+    fun memsetAccountWrite(memSplitter: MemorySplitter) {
+        ConfigScope(SolanaConfig.MemorySplitter, memSplitter)
+            .extend(SolanaConfig.AddMemLayoutAssumptions, false)
+            .extend(SolanaConfig.TACAccountWrites, true)
+            .use {
+                checkVerify(accountMemsetWriteCFG(AccountMemsetLength.ConstantZero), expectedResult = true)
+                checkVerify(accountMemsetWriteCFG(AccountMemsetLength.ConstantOne), expectedResult = true)
+                checkVerify(accountMemsetWriteCFG(AccountMemsetLength.SymbolicZero), expectedResult = true)
+                checkVerify(accountMemsetWriteCFG(AccountMemsetLength.SymbolicNonZero), expectedResult = true)
+                // Length 1 is past the unfold limit, so the constant map-definition path must also record the write.
+                ConfigScope(SolanaConfig.TACMaxUnfoldedMemset, 0).use {
+                    checkVerify(accountMemsetWriteCFG(AccountMemsetLength.ConstantOne), expectedResult = true)
+                }
+            }
     }
 }

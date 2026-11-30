@@ -341,26 +341,26 @@ where TNum : INumValue<TNum>,
      * Mirrors [PTAMemSplitter.processMemset] but using only information from the scalar domain.
      */
     private fun processMemset(locInst: LocatedSbfInstruction): TACMemSplitter.MemsetInfo {
-        val len = lengthFromR3(locInst) ?: return TACMemSplitter.UnsupportedMemsetInfo
         val storedVal = (scalarTypes.typeAtInstruction(locInst, SbfRegister.R2) as? SbfType.NumType)
             ?.value?.toLongOrNull() ?: return TACMemSplitter.UnsupportedMemsetInfo
-        return processMemsetWithLengthAndValue(locInst, len, storedVal)
+        return processMemsetWithLengthAndValue(locInst, lengthFromR3(locInst), storedVal)
     }
 
     /**
      * Same as [processMemset] but with explicit [len], [storedVal], and starting [offset]
      * relative to `R1`. [offset] is non-zero for the zero-fill of `memcpy_zext` (which begins at
-     * `r1 + i`). For a plain `memset` it is 0.
+     * `r1 + i`). For a plain `memset` it is 0. [len] is null if statically unknown, which is only supported
+     * off the stack.
      */
     private fun processMemsetWithLengthAndValue(
         locInst: LocatedSbfInstruction,
-        len: Long,
+        len: Long?,
         storedVal: Long,
         offset: Long = 0,
     ): TACMemSplitter.MemsetInfo {
         val dstType = scalarTypes.typeAtInstruction(locInst, SbfRegister.R1)
         return if (dstType is SbfType.PointerType.Stack) {
-            if (storedVal != 0L) {
+            if (storedVal != 0L || len == null) {
                 return TACMemSplitter.UnsupportedMemsetInfo
             }
             val r1StackOffset = dstType.offset.toLongOrNull()
@@ -370,7 +370,7 @@ where TNum : INumValue<TNum>,
         } else {
             val target = nonStackTarget(dstType, Value.Reg(SbfRegister.R1), 0L)
                 ?: return TACMemSplitter.UnsupportedMemsetInfo
-            TACMemSplitter.NonStackMemsetInfo(target, storedVal, len, offset)
+            TACMemSplitter.NonStackMemsetInfo(target, storedVal, len, TACMemSplitter.StraddledWords.Unknown, offset)
         }
     }
 

@@ -938,13 +938,19 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                 val len = info.length
                 val value = info.value
                 val cmds = withWritableByteMap(info.byteMap, "memset") { byteMapV ->
-                    if (len <= SolanaConfig.TACMaxUnfoldedMemset.get()) {
-                        memsetNonStack(byteMapV, len, value, info.offset)
+                    if (len == null) {
+                        memsetNonStackWithMapDef(
+                            byteMapV, sbfTacB.mkVar(SbfRegister.R3), value, info.straddledWords, info.offset
+                        )
+                    } else if (len <= SolanaConfig.TACMaxUnfoldedMemset.get()) {
+                        memsetNonStack(byteMapV, len, value, info.straddledWords, info.offset)
                     } else {
-                        memsetNonStackWithMapDef(byteMapV, len, value, info.offset)
+                        memsetNonStackWithMapDef(
+                            byteMapV, sbfTacB.mkConst(len), value, info.straddledWords, info.offset
+                        )
                     }
                 }
-                listOf(Debug.startFunction("memset", "(NonStack, $value, $len)")) +
+                listOf(Debug.startFunction("memset", "(NonStack, $value, ${len ?: "r3"})")) +
                     cmds +
                     listOf(Debug.endFunction("memset"))
             }

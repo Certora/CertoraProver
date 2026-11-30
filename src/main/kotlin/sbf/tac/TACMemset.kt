@@ -28,23 +28,46 @@ import vc.data.TACSymbol
 import datastructures.stdcollections.*
 
 /**
- * A cell of a non-stack byte map holds the whole word stored at its index, so a word stored at one of the indexes
- * just below [offset] covers bytes the memset overwrites: it is no longer the word it was stored as. Unlike a
- * regular store, a memset has no overlapping cells from the pointer analysis to havoc, so it invalidates every
- * index an access could still reach [offset] from. Only under [SolanaConfig.optimisticMemset], whose word stores
- * are the words a later memset most often straddles.
+ * Havoc the words [straddledWords] that start before a memset at `r1 + offset` and end inside it.
+ *
+ * If they are not known, havoc every index an access could still reach `r1 + offset` from. This also loses the bytes
+ * there that the memset does not overwrite. As for a store, [SolanaConfig.optimisticOverlaps] assumes instead that
+ * there are none.
  */
 context(SbfCFGToTAC<TNum, TOffset, TFlags>)
-private fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> invalidateWordsBelow(
+private fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> havocStraddledWordsBelow(
     mapV: TACByteMapVariable,
+    straddledWords: TACMemSplitter.StraddledWords,
     offset: Long
+): List<TACCmd.Simple> {
+    val r1 = sbfTacB.mkVar(SbfRegister.R1)
+    return when (straddledWords) {
+        is TACMemSplitter.StraddledWords.Known -> havocByteMapLocation(straddledWords.below, mapV, r1)
+        is TACMemSplitter.StraddledWords.Unknown ->
+            if (SolanaConfig.optimisticOverlaps()) {
+                listOf()
+            } else {
+                (1 until WIDEST_ACCESS_BYTES).flatMap { i ->
+                    mapStores(mapV, r1, PTAOffset(offset - i), vFac.mkFreshIntVar())
+                }
+            }
+    }
+}
+
+/**
+ * Havoc the words [straddledWords] that start inside a memset and end after it. The memset overwrote their cells.
+ *
+ * If they are not known, nothing is havoced, which is unsound.
+ */
+context(SbfCFGToTAC<TNum, TOffset, TFlags>)
+private fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> havocStraddledWordsAbove(
+    mapV: TACByteMapVariable,
+    straddledWords: TACMemSplitter.StraddledWords
 ): List<TACCmd.Simple> =
-    if (SolanaConfig.optimisticMemset()) {
-        (1 until WIDEST_ACCESS_BYTES).flatMap { i ->
-            mapStores(mapV, sbfTacB.mkVar(SbfRegister.R1), PTAOffset(offset - i), vFac.mkFreshIntVar())
-        }
-    } else {
-        listOf()
+    when (straddledWords) {
+        is TACMemSplitter.StraddledWords.Known ->
+            havocByteMapLocation(straddledWords.above, mapV, sbfTacB.mkVar(SbfRegister.R1))
+        is TACMemSplitter.StraddledWords.Unknown -> listOf()
     }
 
 /**
@@ -59,26 +82,30 @@ private fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANode
 context(SbfCFGToTAC<TNum, TOffset, TFlags>)
 internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> memsetNonStackWithMapDef(
     mapV: TACByteMapVariable,
-    len: Long,
+    len: TACSymbol,
     value: Long,
+    straddledWords: TACMemSplitter.StraddledWords,
     offset: Long
 ): List<TACCmd.Simple> {
     val initMap = vFac.getByteMapVar("memset")
     val cmds = mutableListOf<TACCmd.Simple>()
-    cmds += invalidateWordsBelow(mapV, offset)
+    cmds += havocStraddledWordsBelow(mapV, straddledWords, offset)
     cmds += assign(initMap.tacVar, sbfTacB.defineMap(value))
+    val r1 = sbfTacB.mkVar(SbfRegister.R1)
     val dstOffset = if (offset == 0L) {
-        sbfTacB.mkVar(SbfRegister.R1)
+        r1
     } else {
-        computeTACMapIndex(sbfTacB.mkVar(SbfRegister.R1), PTAOffset(offset), cmds)
+        computeTACMapIndex(r1, PTAOffset(offset), cmds)
     }
     cmds += TACCmd.Simple.ByteLongCopy(
         srcBase = initMap.tacVar,
         srcOffset = TACSymbol.Zero,
         dstBase = mapV.tacVar,
         dstOffset = dstOffset,
-        length = sbfTacB.mkConst(len),
+        length = len,
     )
+    cmds += havocStraddledWordsAbove(mapV, straddledWords)
+    cmds += accounts.updateWrite(dstOffset, len)
     return cmds
 }
 
@@ -90,6 +117,7 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
     mapV: TACByteMapVariable,
     len: Long,
     value: Long,
+    straddledWords: TACMemSplitter.StraddledWords,
     offset: Long
 ): List<TACCmd.Simple> {
     val valueS = if (value == 0L) {
@@ -99,11 +127,19 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
         vFac.mkFreshIntVar()
     }
     val cmds = mutableListOf<TACCmd.Simple>()
-    cmds += invalidateWordsBelow(mapV, offset)
+    cmds += havocStraddledWordsBelow(mapV, straddledWords, offset)
     val r1 = sbfTacB.mkVar(SbfRegister.R1)
     for (i in 0 until len) {
         cmds += mapStores(mapV, r1, PTAOffset(offset + i), valueS)
     }
-    cmds += accounts.updateWrite(r1)
+    cmds += havocStraddledWordsAbove(mapV, straddledWords)
+    if (len > 0) {
+        val writtenAt = if (offset == 0L) {
+            r1
+        } else {
+            computeTACMapIndex(r1, PTAOffset(offset), cmds)
+        }
+        cmds += accounts.updateWrite(writtenAt)
+    }
     return cmds
 }
