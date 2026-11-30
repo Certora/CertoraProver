@@ -65,6 +65,7 @@ sealed class CmdArguments {
 val META_REF_INDEX = MetaKey<Int>("vc.data.parser.META_REF_INDEX")
 //used by cup parser
 fun varWithMetaRefIndex(v: TACSymbol.Var,i: Int) = v.withMeta(META_REF_INDEX , i)
+fun varWithoutMetaRefIndex(v: TACSymbol.Var) = v.withMeta { it - META_REF_INDEX }
 data class ProgramCupOutput(val blocks : Map<NBId, List<Function<TACCmdParserImplementation, TACCmd.Simple>>>,
                             val graph : Map<NBId, Set<NBId>>)
 
@@ -81,6 +82,13 @@ data class CupOutput(val programCupOutput: ProgramCupOutput, val symbolTable: TA
         //replace meta reference with the actual metas
         return entries.associateBy({it.key},{it.value.map{cmdTmp -> cmdTmp.apply(parser).let { cmd -> metaRefMapper.map(cmd) }}})
             .toPreferredMap()
+    }
+
+    fun processAxioms(mapOfMetaMap: Map<Int, MetaMap>): UfAxioms {
+        val metaRefMapper = MetaRefToMetaMapper(mapOfMetaMap)
+        return UfAxioms(
+            axioms.mapTo { it }.mapValues { (_, l) -> l.map { TACAxiom(metaRefMapper.mapExpr(it.exp)) } }
+        )
     }
 }
 
@@ -141,7 +149,7 @@ fun serializeTAC(tacProgram: TACProgram<*>, filename: String) {
         w.appendLine(ALLOCATOR_HEADER + inlinedTACJson.encodeToString(Allocator.Counters.serializer(), Allocator.counters()))
         writeTACSymbolTable(w, symbolTable, bifs, metas)
         writeProgram(w, code, blocks, metas)
-        writeAxiom(w, symbolTable, ufAxioms)
+        writeAxiom(w, symbolTable, ufAxioms, metas)
         writeMetas(w, metas)
     }
     if (Config.VerifyTACDumps.get() && tacProgram is CoreTACProgram) {
@@ -175,12 +183,17 @@ private fun writeMetas(w: FileWriter, metas: Map<MetaMap, Int>) {
     }
 }
 
-private fun writeAxiom(w: FileWriter, symbolTable: TACSymbolTable, ufAxioms: UfAxioms) {
+private fun writeAxiom(
+    w: FileWriter,
+    symbolTable: TACSymbolTable,
+    ufAxioms: UfAxioms,
+    metas: MutableMap<MetaMap, Int>
+) {
     //Axioms
     w.appendLine("Axioms {")
     symbolTable.uninterpretedFunctions().forEach { func ->
         ufAxioms[func]?.apply { w.appendLine("\t\t${func.name}") }?.forEach { axiom ->
-            w.appendLine("\t\t\tAxiom ${axiom.exp.printExpr(mutableMapOf())}")
+            w.appendLine("\t\t\tAxiom ${axiom.exp.printExpr(metas)}")
         }
     }
     w.appendLine("}")
@@ -347,7 +360,7 @@ fun <T> DeserializeTacStream(inputStream: InputStream, sourceName: String?, cons
     val graph = parsedObject.programCupOutput.graph.toMap()
     //make the graph sorted, for some reason it makes the splitting fail the test
     val sortedGraph = graph.keys.toList().sorted().associateTo(MutableBlockGraph()) { it to graph[it]!!.toList().sorted().toTreapSet() }
-    return constructor(parsedBlocks,sortedGraph,symbolTableParsed, parsedObject.axioms)
+    return constructor(parsedBlocks,sortedGraph,symbolTableParsed, parsedObject.processAxioms(mapOfMetaMaps))
 
 }
 

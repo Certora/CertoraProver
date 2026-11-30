@@ -29,6 +29,8 @@ import loaders.WithTACSource
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import spec.cvlast.CVLType
 import tac.*
 import testing.ttl.TACMockLanguage
 import utils.uncheckedAs
@@ -36,6 +38,10 @@ import vc.data.*
 import vc.data.TACCmd.Simple
 import vc.data.TACCmd.Simple.AnnotationCmd.Annotation
 import vc.data.TACMeta.ACCESS_PATHS
+import vc.data.tacexprutil.asVar
+import verifier.PolarityCalculator.Companion.POLARITY
+import verifier.PolarityCalculator.Polarity
+import verifier.SKOLEM_VAR_NAME
 import java.io.File
 import java.math.BigInteger
 import kotlin.reflect.KClass
@@ -149,6 +155,111 @@ internal class TACParserToolsKtTest: WithTACSource {
 
 
 
+    private val block = BlockIdentifier(0, 0, 0, 0, 0, 0)
+    private val q = TACSymbol.Var("q", Tag.Int)
+    private val annotatedQ = q.withMeta(POLARITY, Polarity.POS).withMeta(SKOLEM_VAR_NAME, "sklm!q!callId0!7")
+    private val b = TACSymbol.Var("b", Tag.Bool)
+
+    /** `forall q. body`, with the binder carrying [annotatedQ]'s metas. */
+    private fun forallQ(body: TACExpr) = TACExpr.QuantifiedFormula(true, listOf(annotatedQ), body)
+
+    /** Prints a one-block program with [cmds] and [axioms] to a file in [dir], and parses it back. */
+    private fun roundTrip(
+        dir: File,
+        cmds: List<TACCmd.Simple>,
+        vars: Set<TACSymbol.Var>,
+        axioms: Map<FunctionInScope.UF, List<TACAxiom>> = mapOf(),
+    ): CoreTACProgram {
+        val prog = CoreTACProgram(
+            mapOf(block to cmds),
+            BlockGraph(block to treapSetOf()),
+            "binderMeta",
+            TACSymbolTable(setOf(), axioms.keys, vars.toTreapSet(), mapOf()),
+            UfAxioms(axioms),
+            IProcedural.empty(),
+        )
+        val file = File(dir, "binderMeta.tac")
+        serializeTAC(prog, file.absolutePath)
+        val de = file.inputStream().use { CoreTACProgram.fromStream(it, "binderMeta") }
+        Assertions.assertTrue(compareCoreTACPrograms(prog, de))
+        return de
+    }
+
+    private fun CoreTACProgram.rhss() =
+        code.getValue(block).asSequence().filterIsInstance<Simple.AssigningCmd.AssignExpCmd>().map { it.rhs }
+
+    private fun assertAnnotated(binder: TACSymbol.Var) {
+        Assertions.assertEquals(Polarity.POS, binder.meta[POLARITY]) { "polarity lost on $binder" }
+        Assertions.assertEquals("sklm!q!callId0!7", binder.meta[SKOLEM_VAR_NAME])
+    }
+
+    /**
+     * The metas on a binder -- a quantifier's `quantifiedVars` or a [TACExpr.MapDefinition]'s `defParams` --
+     * survive printing and parsing. [POLARITY] and [SKOLEM_VAR_NAME] live only on the binder, so this is the
+     * copy [verifier.QuantiferRewriter] reads.
+     *
+     * [compareCoreTACPrograms] alone cannot catch a lost binder meta: it compares commands by hash, and
+     * [TACSymbol.Var.hashCode] excludes the meta.
+     */
+    @Test
+    fun binderMetaSurvivesRoundTrip(@TempDir dir: File) {
+        val paramKey = MetaKey<String>("test.binder.param")
+        val p = TACSymbol.Var("p", Tag.Bit256).withMeta(paramKey, "mapParam")
+        val m = TACSymbol.Var("m", Tag.ByteMap)
+        val de = roundTrip(
+            dir,
+            listOf(
+                Simple.AssigningCmd.AssignExpCmd(b, forallQ(TACExpr.BinRel.Ge(annotatedQ.asSym(), annotatedQ.asSym()))),
+                Simple.AssigningCmd.AssignExpCmd(m, TACExpr.MapDefinition(listOf(p.asSym()), p.asSym(), Tag.ByteMap)),
+            ),
+            setOf(b, m),
+        )
+        val binder = de.rhss().firstNotNullOfOrNull { (it as? TACExpr.QuantifiedFormula)?.quantifiedVars?.single() }
+            ?: error("no quantified formula survived the round trip")
+        assertAnnotated(binder)
+        val defParam = de.rhss().firstNotNullOfOrNull { (it as? TACExpr.MapDefinition)?.defParams?.single() }
+            ?: error("no map definition survived the round trip")
+        Assertions.assertEquals("mapParam", defParam.s.meta[paramKey])
+    }
+
+    /**
+     * A use of a binder in the body keeps its own meta, not the binder's: here the binder is annotated, one use
+     * carries the same metas and the other none, as CVL's quantifiers build them.
+     */
+    @Test
+    fun bodyUseKeepsItsOwnMeta(@TempDir dir: File) {
+        val de = roundTrip(
+            dir,
+            listOf(Simple.AssigningCmd.AssignExpCmd(b, forallQ(TACExpr.BinRel.Ge(annotatedQ.asSym(), q.asSym())))),
+            setOf(b),
+        )
+        val body = de.rhss().firstNotNullOfOrNull { (it as? TACExpr.QuantifiedFormula)?.body as? TACExpr.BinRel.Ge }
+            ?: error("no quantified formula survived the round trip")
+        assertAnnotated(body.o1.asVar)
+        Assertions.assertTrue(body.o2.asVar.meta.isEmpty()) { "bare use took on ${body.o2.asVar.meta}" }
+    }
+
+    /** A UF axiom's binder metas survive too; axioms are printed and parsed apart from the commands. */
+    @Test
+    fun axiomBinderMetaSurvivesRoundTrip(@TempDir dir: File) {
+        val f = FunctionInScope.UF(
+            name = "f",
+            paramSorts = listOf(Tag.Int),
+            returnSort = Tag.Int,
+            cvlResultType = CVLType.PureCVLType.Primitive.Mathint,
+            cvlParamTypes = listOf(CVLType.PureCVLType.Primitive.Mathint),
+            declarationName = "f",
+        )
+        val de = roundTrip(
+            dir,
+            listOf(Simple.AssigningCmd.AssignExpCmd(b, TACSymbol.True.asSym())),
+            setOf(b),
+            mapOf(f to listOf(TACAxiom(forallQ(TACExpr.BinRel.Ge(q.asSym(), q.asSym()))))),
+        )
+        val axiom = de.ufAxioms[f]?.single()?.exp as? TACExpr.QuantifiedFormula
+            ?: error("no quantified axiom survived the round trip")
+        assertAnnotated(axiom.quantifiedVars.single())
+    }
 
     /** A one-command dump declaring [name], after [header]. */
     private fun reload(header: String, name: String) = CoreTACProgram.fromStream(

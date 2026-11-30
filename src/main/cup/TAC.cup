@@ -96,12 +96,16 @@ parser code {:
        return getDeclaredFromScope(name, idToVar);
     }
 
+    /**
+     * Binders are scoped to their quantifier or map definition. The scope holds them without their meta ref: a use in
+     * the body printed with no meta ref had no meta, and must not take on the binder's.
+     */
     private void addToScope(List<TACSymbol.Var> vars) {
         vars.forEach (v -> {
             if (idToVar.containsKey(v.getSmtRep())) {
                 report_error("var " + v + " redeclared", cur_token);
             }
-            idToVar.put(v.getSmtRep(), v);
+            idToVar.put(v.getSmtRep(), TACSerializationToolsKt.varWithoutMetaRefIndex(v));
         });
     }
 
