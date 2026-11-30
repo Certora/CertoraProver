@@ -1,0 +1,7 @@
+{
+	"assertMessages": {},
+	"rules": {
+		"empty_map": "SUCCESS",
+		"position_identity": "SUCCESS"
+	}
+}

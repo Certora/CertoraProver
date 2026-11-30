@@ -1,0 +1,18 @@
+(module $rules.wasm
+  (type $t0 (func (param i32)))
+  (type $t1 (func))
+  (import "env" "CERTORA_assert_c" (func $CERTORA_assert_c (type $t0)))
+  (func $rule1 (type $t1)
+    i32.const 1
+    call $CERTORA_assert_c)
+  (table $T0 1 1 funcref)
+  (memory $memory 16)
+  (global $__stack_pointer (mut i32) (i32.const 1048576))
+  (global $__data_end i32 (i32.const 1048576))
+  (global $__heap_base i32 (i32.const 1048576))
+  (export "memory" (memory $memory))
+  (export "rule1" (func $rule1))
+  (export "rule2" (func $rule1))
+  (export "rule3" (func $rule1))
+  (export "__data_end" (global $__data_end))
+  (export "__heap_base" (global $__heap_base)))

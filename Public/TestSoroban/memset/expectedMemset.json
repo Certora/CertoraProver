@@ -1,0 +1,9 @@
+{
+	"assertMessages": {
+		"main": "Property satisfied"
+	},
+	"rules": {
+		"check": "SUCCESS",
+		"main": "SUCCESS"
+	}
+}

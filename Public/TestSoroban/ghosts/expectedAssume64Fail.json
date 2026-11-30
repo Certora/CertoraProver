@@ -1,0 +1,8 @@
+{
+  "assertMessages": {
+    "entry_fail": "Failed property in cvt::assert"
+  },
+  "rules": {
+    "entry_fail": "FAIL"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "assertMessages": {
+    "sunbeam_big_signed_mod_bad": "Failed property in cvt::assert"
+  },
+  "rules": {
+    "sunbeam_big_signed_mod_bad": "FAIL"
+  }
+}

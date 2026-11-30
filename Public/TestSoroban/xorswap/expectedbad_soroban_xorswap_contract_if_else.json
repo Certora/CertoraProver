@@ -1,0 +1,8 @@
+{
+	"assertMessages": {
+		"verify_xorswap": "Failed property in cvt::assert"
+	},
+	"rules": {
+		"verify_xorswap": "FAIL"
+	}
+}

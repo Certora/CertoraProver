@@ -1,0 +1,42 @@
+[package]
+name = "structs"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { version = "21.7.4" }
+
+[dev-dependencies]
+soroban-sdk = { version = "21.7.4", features = ["testutils"] }
+
+[dependencies.cvlr]
+version = "=0.5.0"
+default-features = false
+
+[dependencies.cvlr-soroban-derive]
+version = "=0.4.0"
+
+[dependencies.cvlr-soroban]
+version = "=0.4.0"
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
+
+[profile.release-with-logs]
+inherits = "release"
+debug-assertions = true
+
+[features]
+certora = []

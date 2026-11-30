@@ -1,0 +1,8 @@
+{
+  "assertMessages": {
+    "sunbeam_mult_small_negative_wrong": "Failed property in cvt::assert"
+  },
+  "rules": {
+    "sunbeam_mult_small_negative_wrong": "FAIL"
+  }
+}

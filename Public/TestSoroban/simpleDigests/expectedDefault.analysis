@@ -1,0 +1,34 @@
+{
+  "AddInternalFunctions": {
+    "position_identity": true,
+    "empty_map": true
+  },
+  "NonLinearStats": {
+    "empty_map": [
+      true,
+      true
+    ],
+    "position_identity": [
+      true,
+      true
+    ]
+  },
+  "PathCountStats": {
+    "empty_map": [
+      true,
+      true
+    ],
+    "position_identity": [
+      true,
+      true
+    ]
+  },
+  "SCALARSET": {
+    "empty_map": true,
+    "position_identity": false
+  },
+  "SKeyDetection": {
+    "empty_map": true,
+    "position_identity": true
+  }
+}

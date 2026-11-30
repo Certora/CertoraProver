@@ -1,0 +1,16 @@
+(module $satisfy.wasm
+  (type $t0 (func (param i32)))
+  (type $t1 (func))
+  (import "env" "CERTORA_satisfy_c" (func $CERTORA_satisfy_c (type $t0)))
+  (func $sanity (type $t1)
+    i32.const 1
+    call $CERTORA_satisfy_c)
+  (table $T0 1 1 funcref)
+  (memory $memory 16)
+  (global $__stack_pointer (mut i32) (i32.const 1048576))
+  (global $__data_end i32 (i32.const 1048576))
+  (global $__heap_base i32 (i32.const 1048576))
+  (export "memory" (memory $memory))
+  (export "sanity" (func $sanity))
+  (export "__data_end" (global $__data_end))
+  (export "__heap_base" (global $__heap_base)))
