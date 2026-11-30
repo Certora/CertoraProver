@@ -25,6 +25,9 @@ import datastructures.*
 import datastructures.stdcollections.*
 import instrumentation.transformers.FilteringFunctions
 import log.*
+import rules.MapOrigin
+import rules.TWOSTAGE_META_MAPORIGIN
+import rules.TWOSTAGE_META_MAP_MODEL
 import rules.TWOSTAGE_META_MODEL
 import rules.TWOSTAGE_META_VARORIGIN
 import tac.MetaMap
@@ -87,13 +90,12 @@ class BytemapScalarizer private constructor(code: CoreTACProgram, private val go
     private fun processCmd(lcmd: LTACCmd, queries: Queries): Queries {
         val (ptr, cmd) = lcmd
 
-        fun clean(m : MetaMap) = (m - TWOSTAGE_META_VARORIGIN) - TWOSTAGE_META_MODEL
+        fun clean(m : MetaMap) =
+            m - TWOSTAGE_META_VARORIGIN - TWOSTAGE_META_MODEL - TWOSTAGE_META_MAPORIGIN - TWOSTAGE_META_MAP_MODEL
 
-        fun replace(newCmd: TACCmd.Simple) =
-            patcher.replace(ptr, newCmd.withMeta(clean(cmd.meta)))
-
+        /** The new commands keep [cmd]'s metas, but those of TwoStage, which are about [cmd]'s lhs. */
         fun replace(newCmds: List<TACCmd.Simple>) =
-            patcher.replace(ptr, newCmds.map { it.withMeta(clean(cmd.meta)) })
+            patcher.replace(ptr, newCmds.map { it.plusMetaMap(clean(cmd.meta)) })
 
         fun assign(lhsV : TACSymbol.Var, lhsLoc : BigInteger, rhsV : TACSymbol.Var, rhsLoc : BigInteger) =
             runIf(lhsV != rhsV || lhsLoc != rhsLoc) {
@@ -103,7 +105,8 @@ class BytemapScalarizer private constructor(code: CoreTACProgram, private val go
         var newQueries = queries
 
         fun load(lhs: TACSymbol.Var, base: TACSymbol.Var, loc: BigInteger) {
-            replace(AssignExpCmd(lhs, scalarized(base, loc)))
+            // `lhs` keeps its value, and so its metas, the TwoStage ones too
+            replace(listOf(AssignExpCmd(lhs, scalarized(base, loc), cmd.meta)))
             newQueries = queries.add(base, loc)
         }
 
@@ -188,9 +191,18 @@ class BytemapScalarizer private constructor(code: CoreTACProgram, private val go
 
             is TACCmd.Simple.AssigningCmd.AssignHavocCmd -> with(cmd) {
                 if (lhs in goodBases) {
+                    // each scalar is the havoced map at its location: the map's TwoStage metas, per location
+                    val origins = meta[TWOSTAGE_META_VARORIGIN]?.ptrs
+                    val mapModel = meta[TWOSTAGE_META_MAP_MODEL]?.values
                     replace(
                         queries[lhs].orEmpty().map { l ->
-                            TACCmd.Simple.AssigningCmd.AssignHavocCmd(scalarized(lhs, l), cmd.meta)
+                            TACCmd.Simple.AssigningCmd.AssignHavocCmd(scalarized(lhs, l))
+                                .let { h ->
+                                    origins?.let { h.plusMeta(TWOSTAGE_META_MAPORIGIN, MapOrigin(it, l)) } ?: h
+                                }
+                                .let { h ->
+                                    mapModel?.get(l)?.let { h.plusMeta(TWOSTAGE_META_MODEL, it) } ?: h
+                                }
                         }
                     )
                     newQueries = queries.remove(lhs)

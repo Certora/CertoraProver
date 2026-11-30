@@ -25,6 +25,8 @@ import config.Config.InlineReachVarDefs
 import datastructures.stdcollections.*
 import log.*
 import rules.RuleChecker
+import rules.TWOSTAGE_META_MAPORIGIN
+import rules.TWOSTAGE_META_MAP_MODEL
 import rules.TWOSTAGE_META_MODEL
 import rules.TWOSTAGE_META_VARORIGIN
 import rules.fixedVariable
@@ -101,6 +103,10 @@ class LeinoWP(
         .filterValues { it.isNotEmpty() }
         .toMap()
 
+    /** Maps scalars standing for a map's havoced value at a location to their [TWOSTAGE_META_MAPORIGIN]. */
+    private val varMapOrigins = core.analysisCache.graph.commands
+        .associateNotNull { (_, cmd) -> cmd.fixedVariable()?.let { it `to?` cmd.meta[TWOSTAGE_META_MAPORIGIN] } }
+
     /**
      * This must be called whenever we create an [LExpression] from a [ToLExpression] (which typically is a [TACExpr]).
      * ([ToLExpression.Conv] as facilities to pass such a function.)
@@ -138,12 +144,14 @@ class LeinoWP(
                 if (lExp is LExpression.Identifier && !lExp.tag.isMapType()) {
                     lxf {
                         // attach [TWOSTAGE_META_KEY] meta if it is in [varMetas]
-                        val withMeta = if (tacExp is TACExpr.Sym.Var && tacExp.s in varMetas) {
+                        val withMeta = if (tacExp is TACExpr.Sym.Var) {
+                            val s = tacExp.s
                             tacExp.copy(
-                                s = tacExp.s.withMeta(
-                                    TWOSTAGE_META_VARORIGIN,
-                                    RuleChecker.CmdPointerList(varMetas[tacExp.s]!!)
-                                )
+                                s = s.letIf(s in varMetas) {
+                                    it.withMeta(TWOSTAGE_META_VARORIGIN, RuleChecker.CmdPointerList(varMetas[s]!!))
+                                }.letIf(s in varMapOrigins) {
+                                    it.withMeta(TWOSTAGE_META_MAPORIGIN, varMapOrigins[s]!!)
+                                }
                             )
                         } else {
                             tacExp
@@ -457,6 +465,16 @@ class LeinoWP(
             blk.withDefinitions(listOf(
                 lxf { eq(ToLExpression(acmd.lhs.asSym(), lxf, tyScope), valAsExpr) }
             ))
+        }.letIf(cmd.cmd is TACCmd.Simple.AssigningCmd && TWOSTAGE_META_MAP_MODEL in cmd.cmd.meta) { blk ->
+            val acmd = cmd.cmd as TACCmd.Simple.AssigningCmd
+            blk.withDefinitions(
+                acmd.meta[TWOSTAGE_META_MAP_MODEL]!!.values.mapNotNull { (loc, value) ->
+                    value.asBigIntOrNull()?.let { v ->
+                        val select = TACExpr.Select(acmd.lhs.asSym(), loc.asTACExpr, Tag.Bit256)
+                        ToLExpression(TACExpr.BinRel.Eq(select, v.asTACExpr, Tag.Bool), lxf, tyScope)
+                    }
+                }
+            )
         }
     }
 }

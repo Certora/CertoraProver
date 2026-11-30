@@ -15,11 +15,15 @@
  *     along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+@file:kotlinx.serialization.UseSerializers(utils.BigIntegerSerializer::class)
+
 package rules
 
+import analysis.CmdPointer
 import analysis.opt.DiamondSimplifier.registerMergeableAnnot
 import analysis.opt.intervals.Intervals
 import analysis.opt.intervals.IntervalsCalculator
+import com.certora.collect.*
 import config.Config
 import config.DestructiveOptimizationsModeEnum
 import config.ReportTypes
@@ -46,6 +50,7 @@ import verifier.CoreToCoreTransformer
 import verifier.SimpleMemoryOptimizer
 import verifier.SimpleMemoryOptimizer.rewriteCopyLoops
 import verifier.Verifier
+import java.math.BigInteger
 
 private val logger = Logger(LoggerTypes.TWOSTAGE)
 
@@ -72,6 +77,24 @@ val TWOSTAGE_META_BLOCKORIGIN = MetaKey<NBId>("twostage.blockorigin").registerMe
  * the stored value.
  */
 val TWOSTAGE_META_MODEL = MetaKey<TACValue>("twostage.model")
+
+/**
+ * A scalar defined as its map's havoced value at [loc] (see [analysis.opt.bytemaps.BytemapScalarizer]): [ptrs] are the
+ * [TWOSTAGE_META_VARORIGIN] of that map havoc. The model's value of the scalar fixes the original map at [loc], however
+ * many of its loads the optimizations merged or dropped.
+ */
+@Treapable
+@KSerializable
+data class MapOrigin(val ptrs: List<CmdPointer>, val loc: BigInteger) : AmbiSerializable
+
+val TWOSTAGE_META_MAPORIGIN = MetaKey<MapOrigin>("twostage.maporigin")
+
+/** The values of a map at some locations, as [TWOSTAGE_META_MODEL] is for a scalar: the havoc of the map carries it. */
+@Treapable
+@KSerializable
+data class MapModel(val values: Map<BigInteger, TACValue>) : AmbiSerializable
+
+val TWOSTAGE_META_MAP_MODEL = MetaKey<MapModel>("twostage.map.model")
 
 /** Indicate that we got a violation, but it's missing the actual model */
 class ViolationWithoutModelException : Exception("Got a violation, but the counter example model is missing")
@@ -148,16 +171,31 @@ private fun patchTAC(
     val fixed = model.tacAssignments
         .flatMap { (sym, v) -> sym.meta[TWOSTAGE_META_VARORIGIN]?.ptrs?.map { it to v } ?: listOf() }
         .toMap()
+    // maps CmdPointer of a map havoc in the original tac program to the values of the map at some locations
+    val mapFixed = model.tacAssignments
+        .flatMap { (sym, v) ->
+            sym.meta[TWOSTAGE_META_MAPORIGIN]?.let { o -> o.ptrs.map { it to (o.loc to v) } }.orEmpty()
+        }
+        .groupBy({ it.first }, { it.second })
     // go through tac and attach the model to every suitable assignment, assert and assume
     return tac.patching { p ->
         tac.analysisCache.graph.commands
-            .filter { (ptr, _) -> ptr in fixed }
+            .filter { (ptr, _) -> ptr in fixed || ptr in mapFixed }
             .forEach { (ptr, cmd) ->
                 cmd.fixedVariable()?.let { variable ->
-                    val value = fixed[ptr]!!
-                    if (filter(variable, value)) {
+                    val value = fixed[ptr]
+                    val mapValues = mapFixed[ptr]?.filter { (_, v) -> filter(variable, v) }?.toMap()
+                    var patched = cmd
+                    if (value != null && filter(variable, value)) {
                         logger.debug { "fix $ptr -> $variable = $value" }
-                        p.update(ptr, cmd.plusMeta(TWOSTAGE_META_MODEL, value))
+                        patched = patched.plusMeta(TWOSTAGE_META_MODEL, value)
+                    }
+                    if (!mapValues.isNullOrEmpty() && variable.tag is Tag.ByteMap) {
+                        logger.debug { "fix $ptr -> $variable at $mapValues" }
+                        patched = patched.plusMeta(TWOSTAGE_META_MAP_MODEL, MapModel(mapValues))
+                    }
+                    if (patched !== cmd) {
+                        p.update(ptr, patched)
                     }
                 }
             }
@@ -210,6 +248,14 @@ private suspend fun doSecondCheck(
     val patchedTac = patchTAC(tac, model, visitableBlocks, filter).withDestructiveOptimizations(false).copy(name = name)
     // dump tac of the rerun
     dumpTAC(patchedTac)
+    logger.info {
+        val cmds = patchedTac.analysisCache.graph.commands.map { it.cmd }
+        val havocs = cmds.filterIsInstance<TACCmd.Simple.AssigningCmd.AssignHavocCmd>()
+        val mapValues = cmds.mapNotNull { it.meta[TWOSTAGE_META_MAP_MODEL] }.toList()
+        "${name}: fixed ${cmds.count { TWOSTAGE_META_MODEL in it.meta }} commands to the model, " +
+            "${havocs.count { TWOSTAGE_META_MODEL in it.meta }} of its ${havocs.count()} havocs, and " +
+            "${mapValues.sumOf { it.values.size }} locations of ${mapValues.size} maps"
+    }
 
     // do a sanity check on the model. It might just be a result of imprecise axioms
     if (!passesSanityCheck(patchedTac, model)) {
