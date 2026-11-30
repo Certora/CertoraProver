@@ -63,11 +63,22 @@ object InfeasiblePathAnalysis {
             NonTrivialDefAnalysis(g)
         )
 
-        fun canTraverseCommand(l: LTACCmd) : Boolean = TACMeta.CVL_USER_DEFINED_ASSERT !in l.cmd.meta
+        /**
+         * Code that reaches an assert is not pruned on account of a later assume: it would lose the assert's violations.
+         * Encoding bounds checks hold by construction, so they are the exception.
+         */
+        fun canTraverseCommand(l: LTACCmd) : Boolean =
+            l.cmd !is TACCmd.Simple.AssertCmd || TACMeta.CVL_ENCODING_BOUNDS_CHECK in l.cmd.meta
         fun canTraverseBlock(b: NBId) = g.elab(b).commands.all { canTraverseCommand(it) }
+
+        /** whether the commands of its block before [ptr] can be traversed */
+        fun canTraversePrefix(ptr: CmdPointer) = g.iterateUntil(ptr).all(::canTraverseCommand)
 
         fun doAnalysis(): Parallel<List<PruneNode>> {
             return work.forkEvery { (assumeCmd, condVar) ->
+                if (!canTraversePrefix(assumeCmd.ptr)) {
+                    return@forkEvery complete(listOf())
+                }
                 val conditionGen =
                     if (assumeCmd.cmd is AssumeCmd) {
                         // for assume commands, we return a generator that compares an expression to zero (i.e. checks if it is false)
@@ -98,11 +109,7 @@ object InfeasiblePathAnalysis {
                             it != BigInteger.ZERO
                         } ?: false
                     }
-                    val containingBlock = g.elab(assumeCmd.ptr.block)
-                    val hasNoAssertInPrefix = (0 until assumeCmd.ptr.pos).all {
-                        canTraverseCommand(containingBlock.commands[it])
-                    }
-                    complete(constCond && hasNoAssertInPrefix)
+                    complete(constCond)
                 }
                 pruneTransitive(assumeCmd, condVar, conditionGen).parallelBind(isAssumeFalseTask) { g, isAssumeFalse ->
                     if(!isAssumeFalse) {
@@ -299,7 +306,6 @@ object InfeasiblePathAnalysis {
 
         private enum class TraceMode {
             TO_DOMINATING_ASSIGN,
-            TO_CONDITIONALLY_REACHED_DOMINATING_ASSIGN,
             TO_INITIAL_ASSIGN
         }
 
@@ -364,8 +370,9 @@ object InfeasiblePathAnalysis {
          * "by induction" if the path found from `p` to [infeasibleAssign] is unconditional, then the path from [infeasibleAssign]
          * to [curr] must also be unconditional.
          *
-         * Otherwise, the path from `p` is conditional, in which case we can only proceed if the [infeasibleAssign] is a dominating assignment.
-         * In this case, we can also prune the conditional path that takes us from `p` to [curr].
+         * Otherwise, the path from `p` is conditional. If [infeasibleAssign] is a dominating assignment, [curr] reaches the
+         * failing assume unconditionally, so `p` cannot take the branch to [curr], and that is pruned. The trace stops
+         * there: a branch further up is only infeasible together with this one.
          */
         private fun handleMultiPredecessor(
             curr: NBId,
@@ -383,10 +390,8 @@ object InfeasiblePathAnalysis {
                 /**
                  *  Then we can keep tracing to our parent, and try to prune the conditional branch being taken here as well (the parallel bind)
                  */
-                } else if(traceMode == TraceMode.TO_DOMINATING_ASSIGN || traceMode == TraceMode.TO_CONDITIONALLY_REACHED_DOMINATING_ASSIGN) {
-                    traverseTo(
-                        pred, infeasibleAssign, tracingVar, TraceMode.TO_CONDITIONALLY_REACHED_DOMINATING_ASSIGN
-                    ).parallelBind(tryPruneConditional(pred, pc)) { a, b -> complete(a + b) }
+                } else if(traceMode == TraceMode.TO_DOMINATING_ASSIGN) {
+                    tryPruneConditional(pred, pc)
                 } else {
                     complete(listOf())
                 }
@@ -475,11 +480,10 @@ object InfeasiblePathAnalysis {
          * be [infeasibleAssign], which is impossible. If we can show that [infeasibleAssign] must flow to start without
          * any intervening writes, we can prune [infeasibleAssign].
          *
-         * That's [TraceMode.TO_INITIAL_ASSIGN], what about the other cases? [TraceMode.TO_DOMINATING_ASSIGN] means that
-         * we are tracing back to an assignment that MUST occur, i.e., [infeasibleAssign] is the single, definite assignment
-         * that gives the value of [toTrace] at [start] (and we know this assignment should be impossible).
-         *
-         * Then, any branches that occur along the path from [infeasibleAssign] to [start] should be pruned. For example:
+         * That's [TraceMode.TO_INITIAL_ASSIGN]. [TraceMode.TO_DOMINATING_ASSIGN] means that we are tracing back to an
+         * assignment that MUST occur, i.e., [infeasibleAssign] is the single, definite assignment that gives the value of
+         * [toTrace] at [start], so every execution reaching [start] fails the assume. Then a block reaching [start]
+         * unconditionally (and without asserts) is infeasible too, and so is the conditional branch into it. For example:
          * ```
          * x := k
          * if(y == z) {
@@ -488,21 +492,8 @@ object InfeasiblePathAnalysis {
          *   }
          * }
          * ```
-         * We must have that `x != k`, but x MUST equal k if we have that `y == z` and `i == j`. Thus, these branches cannot
-         * be true, and we can thus prune those branches. Note that we cannot do a similar optimization for the [TraceMode.TO_DOMINATING_ASSIGN],
-         * because we aren't sure that x must be `k` along the path we are tracing (although an extension of this analysis **could**
-         * find a point at which the infeasible assignment becomes a must assignment, and then begins pruning branches).
-         *
-         * [TraceMode.TO_CONDITIONALLY_REACHED_DOMINATING_ASSIGN] means that we are tracing a path to a dominating, must
-         * assignment which has traversed one or more conditional branches. If we reach the infeasible assignment in
-         * this mode, we *cannot* prune the infeasible assignment itself: we cannot say the assignment definitely can't happen,
-         * merely the conditional branches that lead from the assignment to [start] that were encountered along the trace.
-         * In our example above, we will reach `x := k` in this tracing mode, indicating that `x := k` is still feasible,
-         * and cannot be pruned: it is only infeasible if `y == z` and `i == j` are ALSO true, which is precisely why
-         * we prune those branches.
-         *
-         * Note that we can still prune conditional branches encountered along the trace to [infeasibleAssign] in this mode, it simply
-         * indicates we can't continue pruning once we reach [infeasibleAssign].
+         * The `i == j` branch cannot be taken. The `y == z` branch can, when `i != j`: only the two together are
+         * infeasible. So the trace prunes the first conditional branch it meets and stops there.
          */
         private fun traverseTo(
             start: NBId,
@@ -513,14 +504,6 @@ object InfeasiblePathAnalysis {
             return Scheduler.fork {
                 var curr = start
                 var tracingVar = toTrace
-                fun blockPrefixIsPrunable(i: Int) = if(i == 0) {
-                    true
-                } else {
-                    val currBlock = g.elab(curr).commands
-                    (0 until i).all {
-                        canTraverseCommand(currBlock[it])
-                    }
-                }
                 while(true) {
                     /**
                      * Trace backwards through the current block
@@ -538,25 +521,19 @@ object InfeasiblePathAnalysis {
                         if(lc.cmd.getLhs() == tracingVar) {
                             if(lc.ptr == infeasibleAssign.ptr) {
                                 /**
-                                 * If it is, see if we can prune this assignment (via [tryPruneConditionalParent]). This is
-                                 * only possible if we reached here in the trace modes [TraceMode.TO_INITIAL_ASSIGN]
-                                 * or [TraceMode.TO_DOMINATING_ASSIGN] for the reasons described above: it means we reached
-                                 * this assignment without any conditional branching, so this assignment is a must assignment
-                                 * on the path from [start] to [infeasibleAssign].
+                                 * If it is, see if we can prune this assignment (via [tryPruneConditionalParent]). We
+                                 * reached this assignment without any conditional branching, so this assignment is a
+                                 * must assignment on the path from [start] to [infeasibleAssign].
                                  */
-                                if(traceMode == TraceMode.TO_INITIAL_ASSIGN || traceMode == TraceMode.TO_DOMINATING_ASSIGN) {
-                                    if(!blockPrefixIsPrunable(cmdIt)) {
-                                        return@fork complete(listOf())
-                                    }
-                                    return@fork tryPruneConditionalParent(curr).bind {
-                                        /**
-                                         * In addition to whatever results come from the parent, this assignment is itself
-                                         * infeasible, so mark this (for saturation later)
-                                         */
-                                        complete(it + PrunedBlock(curr))
-                                    }
-                                } else {
+                                if(!canTraversePrefix(lc.ptr)) {
                                     return@fork complete(listOf())
+                                }
+                                return@fork tryPruneConditionalParent(curr).bind {
+                                    /**
+                                     * In addition to whatever results come from the parent, this assignment is itself
+                                     * infeasible, so mark this (for saturation later)
+                                     */
+                                    complete(it + PrunedBlock(curr))
                                 }
                             /**
                              * Then this is the wrong path: we know that [infeasibleAssign] gives the valuation to `tracingVar`
@@ -624,6 +601,9 @@ object InfeasiblePathAnalysis {
             pathCond: PathCondition
         ): Parallel<List<PruneNode>> {
             val last = g.elab(pred).commands.last()
+            if (!canTraversePrefix(last.ptr)) {
+                return complete(listOf())
+            }
             /**
              * If the path condition we know we cannot take is x == 0, then we need to prune assignments that make
              * `x == 0`.

@@ -151,7 +151,7 @@ object EVMMoveSemantics : EVMTypeDescriptor.ConverstionSemantics, SafeMathCodeGe
                                 TACCmd.Simple.AssertCmd(
                                     sanityVar,
                                     "sanity bounds check on cvl to vm encoding failed (signed int elements of a user array)",
-                                ),
+                                ).plusMeta(TACMeta.CVL_ENCODING_BOUNDS_CHECK),
                                 TACCmd.Simple.AssigningCmd.AssignExpCmd(
                                     dest, f.toTACFunctionSym(), listOf(src.asSym())
                                 )
@@ -170,7 +170,7 @@ object EVMMoveSemantics : EVMTypeDescriptor.ConverstionSemantics, SafeMathCodeGe
                     return numericCases(src = src, dest = dest, sameTag = ::identityTransfer, intToBit = {
                         CastToUnsignedInt(Config.VMConfig.registerBitwidth).compileAssertCast(dest, src,
                             "sanity bounds check on cvl to vm encoding failed (unsigned int elements of a user array)"
-                        )
+                        ).asEncodingBoundsChecks()
                     }, err = ::err, bitToInt = ::identityTransfer)
                 }
                 Tag.CVLArray.UserArray.ElementEncoding.Boolean -> {
@@ -239,7 +239,7 @@ object EVMMoveSemantics : EVMTypeDescriptor.ConverstionSemantics, SafeMathCodeGe
                             TACCmd.Simple.AssertCmd(
                                 sanityVar,
                                 "sanity bounds check on cvl to vm encoding failed (signed numeric value)",
-                            ),
+                            ).plusMeta(TACMeta.CVL_ENCODING_BOUNDS_CHECK),
                             TACCmd.Simple.AssigningCmd.AssignExpCmd(
                                 dest, f.toTACFunctionSym(), listOf(src.asSym())
                             )
@@ -250,7 +250,7 @@ object EVMMoveSemantics : EVMTypeDescriptor.ConverstionSemantics, SafeMathCodeGe
                     if(destType.bytewidth == Config.VMConfig.registerByteWidth && src.tag == Tag.Int) {
                         CastToUnsignedInt(Config.VMConfig.registerBitwidth).compileAssertCast(dest, src,
                             "sanity bounds check on cvl to vm encoding failed (bytesK)",
-                        )
+                        ).asEncodingBoundsChecks()
                     } else {
                         check(src.tag == Tag.Bit256 && dest.tag == Tag.Bit256) { "bytesk conversion got bad tags src: ${src.tag}, dest: ${dest.tag}" }
                         CommandWithRequiredDecls(
@@ -279,7 +279,7 @@ object EVMMoveSemantics : EVMTypeDescriptor.ConverstionSemantics, SafeMathCodeGe
                     } else {
                         CastToUnsignedInt(Config.VMConfig.registerBitwidth).compileAssertCast(dest, src,
                             "sanity bounds check on cvl to vm encoding failed (unsigned int)"
-                        )
+                        ).asEncodingBoundsChecks()
                     }
                 }
             }
@@ -739,3 +739,10 @@ object EVMMoveSemantics : EVMTypeDescriptor.ConverstionSemantics, SafeMathCodeGe
         )
     }
 }
+
+/** Marks the asserts of [this] as [TACMeta.CVL_ENCODING_BOUNDS_CHECK]s. */
+private fun CommandWithRequiredDecls<TACCmd.Simple>.asEncodingBoundsChecks() =
+    CommandWithRequiredDecls(
+        cmds.map { (it as? TACCmd.Simple.AssertCmd)?.plusMeta(TACMeta.CVL_ENCODING_BOUNDS_CHECK) ?: it },
+        varDecls
+    )
