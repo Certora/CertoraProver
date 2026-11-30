@@ -1384,6 +1384,13 @@ def check_packages_arguments(context: SimpleNamespace) -> None:
         setattr(context, 'packages_path', os.getenv("NODE_PATH", f"{Path.cwd() / 'node_modules'}"))
         context_logger.debug(f"context.packages_path is {context.packages_path}")
 
+    # Capture the complete forge-resolved remappings (including nested submodule remappings.txt that foundry
+    # auto-resolves) so build_source_tree persists them into .certora_sources/remappings.txt. Done regardless of
+    # whether context.packages was pre-populated from the conf, because the project's own top-level remappings.txt
+    # may be partial.
+    if find_nearest_foundry_toml() and shutil.which("forge") is not None:
+        context.forge_remappings = get_mappings_from_forge_remappings()
+
     if getattr(context, 'packages', None) and len(context.packages) > 0:
         context.package_name_to_path = dict()
         for package_str in context.packages:

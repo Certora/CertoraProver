@@ -964,6 +964,43 @@ class TestClient(unittest.TestCase):
         finally:
             Path(Util.REMAPPINGS_FILE).unlink(missing_ok=True)
 
+    def test_forge_remappings_persisted(self) -> None:
+        """
+        For a foundry project, check_packages_arguments must populate context.forge_remappings with the full
+        forge-resolved set so build_source_tree writes it into .certora_sources/remappings.txt. It must do so
+        whether or not context.packages was already resolved from the conf, and must leave the attribute unset
+        when forge is not installed.
+        """
+        from types import SimpleNamespace
+        # a nested-submodule remapping (only forge resolves it) alongside a top-level one
+        fake_remappings = ["nested/=lib/outer/lib/inner/lib/nested/",
+                           "inner/=lib/outer/lib/inner/"]
+
+        with tempfile.TemporaryDirectory() as tmp, Util.change_working_directory(Path(tmp)):
+            with mock.patch.object(Util, 'find_nearest_foundry_toml', return_value=Path("foundry.toml")), \
+                 mock.patch.object(Util, 'get_mappings_from_forge_remappings', return_value=list(fake_remappings)):
+
+                with mock.patch('shutil.which', return_value='/usr/bin/forge'):
+                    # packages already resolved from the conf -> the branch that does not read remappings.txt
+                    ctx_pre = SimpleNamespace(
+                        packages=["toplevel/=lib/toplevel/src/"], packages_path=None)
+                    Util.check_packages_arguments(ctx_pre)
+                    assert getattr(ctx_pre, 'forge_remappings', None) == fake_remappings, \
+                        f"forge_remappings not set with pre-resolved packages: {getattr(ctx_pre, 'forge_remappings', None)}"
+
+                    # packages not pre-resolved -> the remappings.txt branch
+                    ctx_none = SimpleNamespace(packages=None, packages_path=None)
+                    Util.check_packages_arguments(ctx_none)
+                    assert getattr(ctx_none, 'forge_remappings', None) == fake_remappings, \
+                        f"forge_remappings not set without pre-resolved packages: {getattr(ctx_none, 'forge_remappings', None)}"
+
+                with mock.patch('shutil.which', return_value=None):
+                    # forge not installed -> attribute stays unset so a copied remappings.txt is not overwritten
+                    ctx_no_forge = SimpleNamespace(packages=["a=lib/a"], packages_path=None)
+                    Util.check_packages_arguments(ctx_no_forge)
+                    assert getattr(ctx_no_forge, 'forge_remappings', None) is None, \
+                        "forge_remappings should not be set when forge is not installed"
+
     def test_solc_args(self) -> None:
 
         base_command = TestUtil.CLIBuilder().append(f"--test {Util.TestValue.CHECK_SOLC_OPTIONS}")
