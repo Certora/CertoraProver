@@ -1,0 +1,16 @@
+rule r(uint x) {
+    if (x > 0) {
+        uint a = 1;
+
+        // comment
+        uint b = 2;
+
+        if (x > 1) {
+            uint c = 3;
+
+            assert c == 3;
+        }
+    }
+
+    assert true;
+}
