@@ -134,7 +134,7 @@ class FormatterInput private constructor(private val batches: List<Batch>) {
         val indentLiteral =  this@FormatterInput.whitespace(whitespaceCount)
 
         // trim line before linebreak
-        this.deleteIndent()
+        this.setLength(this.indexOfLast { it != ' ' } + 1)
 
         appendLine()
         append(indentLiteral)
