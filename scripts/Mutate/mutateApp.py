@@ -763,6 +763,18 @@ class MutateApp:
             return True
         if files := conf.get('files'):
             return all(str(file).endswith(('.wasm', '.wat')) for file in files)
+        # A conf with only mutation settings names the source it mutates. Gambit mutates Solidity, the universal
+        # mutator mutates Rust, and manual mutants are either.
+        mutated_files: List[str] = []
+        for key, file_key in [(MConstants.GAMBIT, 'filename'),
+                              (MConstants.MANUAL_MUTANTS, MConstants.FILE_TO_MUTATE),
+                              (MConstants.UNIVERSAL_MUTATOR, MConstants.FILE_TO_MUTATE)]:
+            objs = (conf.get('mutations') or {}).get(key) or []
+            for obj in objs if isinstance(objs, list) else [objs]:
+                if isinstance(obj, dict):
+                    mutated_files.append(str(obj.get(file_key, '')))
+        if mutated_files:
+            return all(file.endswith('.rs') for file in mutated_files)
         return not any(key in conf for key in ('verify', 'bytecode_jsons', 'project_sanity', 'foundry'))
 
     def mutant_build_command(self) -> str:

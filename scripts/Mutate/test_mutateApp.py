@@ -20,6 +20,7 @@ from contextlib import redirect_stdout
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
 
+from CertoraProver.certoraContextClass import CertoraContext
 from Mutate import mutateApp
 from Mutate import mutateConstants as MConstants
 from Shared import certoraUtils as Util
@@ -173,6 +174,35 @@ class TestGithubOidcHeaders(unittest.TestCase):
                 get_token.assert_called_once_with(f"https://{host}/ci/github")
                 self.assertEqual(get.call_args.args[0], url)
                 self.assertIn("Authorization", get.call_args.kwargs["headers"])
+
+
+def app_with_conf(conf: Dict[str, Any]) -> mutateApp.MutateApp:
+    app = object.__new__(mutateApp.MutateApp)
+    app.prover_context = CertoraContext(**conf)
+    return app
+
+
+class TestSorobanDetection(unittest.TestCase):
+    def test_conf_with_only_solidity_mutations_is_evm(self) -> None:
+        for mutations in [{"gambit": {"filename": "C.sol", "num_mutants": 2},
+                           "manual_mutants": [{"file_to_mutate": "C.sol", "mutants_location": "mutations"}]},
+                          {"gambit": [{"filename": "C.sol"}]},
+                          {"manual_mutants": [{"file_to_mutate": "C.sol", "mutants_location": "mutations"}]}]:
+            with self.subTest(mutations=mutations):
+                self.assertFalse(app_with_conf({"mutations": mutations}).is_soroban_run())
+
+    def test_conf_with_only_rust_mutations_is_soroban(self) -> None:
+        for key in ["manual_mutants", "universal_mutator"]:
+            with self.subTest(key=key):
+                mutations = {key: [{"file_to_mutate": "src/lib.rs", "mutants_location": "mutants"}]}
+                self.assertTrue(app_with_conf({"mutations": mutations}).is_soroban_run())
+
+    def test_build_script_wins_over_mutated_files(self) -> None:
+        app = app_with_conf({"build_script": "build.sh", "mutations": {"gambit": {"filename": "C.sol"}}})
+        self.assertTrue(app.is_soroban_run())
+
+    def test_evm_conf_is_evm(self) -> None:
+        self.assertFalse(app_with_conf({"files": ["C.sol"], "verify": "C:c.spec"}).is_soroban_run())
 
 
 if __name__ == "__main__":
