@@ -332,9 +332,7 @@ where TNum : INumValue<TNum>,
                         nonStackTarget,
                         stack,
                         len,
-                        TACMemSplitter.HavocMapBytes(listOf()),
-                        // The scalar domain has no stack cells, so the copy stores every byte.
-                        cellInteriors = setOf()
+                        TACMemSplitter.HavocMapBytes(listOf())
                     )
                 }
             }
@@ -481,7 +479,7 @@ where TNum : INumValue<TNum>,
      * Minimal scalar-only stack encoding: enumerate each byte in the access window,
      * mapping each byte's offset (relative to r10) to its [TACByteStackVariable]
      * (built from the absolute offset). Mirrors the convention in [PTAMemSplitter].
-     * No reconstruction or havoc bookkeeping — that's PTA's job. Returns null if
+     * No reconstruction or havoc bookkeeping except the interior bytes of a store. Returns null if
      * either the base offset or r10's offset is statically unknown.
      */
     private fun buildStackInfo(
@@ -518,7 +516,12 @@ where TNum : INumValue<TNum>,
         return TACMemSplitter.StackLoadOrStoreInfo(
             variables = variables,
             reconstructedValues = mapOf(),
-            locationsToHavoc = TACMemSplitter.HavocScalars(mapOf())
+            locationsToHavoc = TACMemSplitter.HavocScalars(mapOf()),
+            storeInteriors = if (inst.isLoad) {
+                mapOf()
+            } else {
+                vFac.storeInteriors(offsets, PTAOffset(r10Offset), inst.access.width.toLong())
+            }
         )
     }
 

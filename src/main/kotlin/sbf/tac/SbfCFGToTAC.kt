@@ -38,6 +38,7 @@ import tac.StartBlock
 import tac.Tag
 import vc.data.CoreTACProgram
 import vc.data.TACCmd
+import vc.data.TACExpr
 import vc.data.MutableBlockGraph
 import vc.data.Procedure
 import vc.data.TACMeta
@@ -1027,6 +1028,46 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             listOf(Calltrace.externalCall(inst, listOf(r0)))
     }
 
+    /**
+     * Havoc each variable of [interiors], on the paths where `[base] + [offset]` points to the stack offset it is
+     * listed under. Each variable gets its own value.
+     */
+    private fun havocStoreInteriors(
+        base: TACExpr.Sym.Var,
+        offset: TACExpr.Sym.Const,
+        interiors: Map<PTAOffset, List<TACByteStackVariable>>
+    ): List<TACCmd.Simple> =
+        if (interiors.size == 1) {
+            havocScalars(interiors.values.single())
+        } else {
+            interiors.flatMap { (stackOffset, vars) ->
+                vars.flatMap { v ->
+                    val value = vFac.mkFreshIntVar()
+                    listOf(havoc(value), weakAssign(v.tacVar, pointsToStack(base, offset, stackOffset), value.asSym()))
+                }
+            }
+        }
+
+    /**
+     * A summarized call assigns the whole value of a stack argument of several bytes to the variable of its first byte.
+     * The variables of the other bytes are havoced, as for a store. `sol_set_clock_sysvar` shares its summary with
+     * `sol_get_clock_sysvar` but only reads the arguments.
+     */
+    private fun havocSummaryArgInteriors(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
+        val inst = locInst.inst
+        check(inst is SbfInstruction.Call)
+        if (SolanaFunction.from(inst.name) == SolanaFunction.SOL_SET_CLOCK_SYSVAR) {
+            return listOf()
+        }
+        return mem.getTACMemoryFromSummary(locInst).orEmpty().flatMap { arg ->
+            when (val v = arg.variable) {
+                is TACMemSplitter.SummaryArgVariable.Stack ->
+                    havocScalars((1 until arg.width).map { vFac.getByteStackVar(v.v.offset + it) })
+                is TACMemSplitter.SummaryArgVariable.NonStack -> listOf()
+            }
+        }
+    }
+
     private fun translateCall(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
         val inst = locInst.inst
         check(inst is SbfInstruction.Call)
@@ -1160,6 +1201,7 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                                 else -> newCmds += weakHavocScalars(baseE, offsetE, havocMap)
                             }
                         }
+                        newCmds += havocStoreInteriors(baseE, offsetE, loadOrStore.storeInteriors)
                         newCmds += stackStore(
                             baseE,
                             offsetE,
@@ -1280,7 +1322,7 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             is SbfInstruction.Select -> translateSelect(inst)
             is SbfInstruction.Assert -> translateAssert(locInst)
             is SbfInstruction.Assume -> translateAssume(locInst)
-            is SbfInstruction.Call -> translateCall(locInst)
+            is SbfInstruction.Call -> havocSummaryArgInteriors(locInst) + translateCall(locInst)
             is SbfInstruction.Exit -> translateExit()
             is SbfInstruction.Debug -> translateDebug(locInst)
             is SbfInstruction.CallReg -> {

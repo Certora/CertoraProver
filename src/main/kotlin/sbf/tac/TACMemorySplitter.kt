@@ -78,6 +78,24 @@ class DummyMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlag
 }
 
 /**
+ * For a store of [width] bytes at each absolute stack offset in [offsets], the variables of the bytes after the first
+ * one, keyed by the offset relative to [stackPtr].
+ */
+internal fun <TFlags : IPTANodeFlags<TFlags>> TACVariableFactory<TFlags>.storeInteriors(
+    offsets: List<Long>,
+    stackPtr: PTAOffset,
+    width: Long
+): Map<PTAOffset, List<TACByteStackVariable>> =
+    if (width <= 1) {
+        mapOf()
+    } else {
+        offsets.associate { offset ->
+            val interiors = (offset + 1 until offset + width).map { getByteStackVar(PTAOffset(it)) }
+            PTAOffset(offset) - stackPtr to interiors
+        }
+    }
+
+/**
  * Perform memory splitting (aka memory disambiguation) by leveraging the Memory domain
  *
  *  For a given memory load or store at location l, we get the PTACell c being de-referenced.
@@ -448,7 +466,7 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
      **/
     private fun processLoadOrStore(
         memInfo: PTALoadOrStoreInfo<TFlags>,
-        @Suppress("UNUSED_PARAMETER") inst: SbfInstruction.Mem
+        inst: SbfInstruction.Mem
     ): TACMemSplitter.LoadOrStoreInfo {
         val derefN = memInfo.c.getNode()
         val isStack = derefN == memInfo.stackPtr.getNode()
@@ -479,8 +497,12 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
             TACMemSplitter.StackLoadOrStoreInfo(
                 stackVarMap,
                 reconstructedValues,
-                getVarsToHavocAsStack(memInfo.killedFields, stackPtrOffset
-                )
+                getVarsToHavocAsStack(memInfo.killedFields, stackPtrOffset),
+                if (inst.isLoad) {
+                    mapOf()
+                } else {
+                    vFac.storeInteriors(derefSymOffset.toLongList(), stackPtrOffset, inst.access.width.toLong())
+                }
             )
 
         } else {
@@ -637,8 +659,7 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                         byteMap,
                         stackMap,
                         len,
-                        getVarsToHavocAsNonStack(memInfo.killedFields, nonStackC.getOffset()),
-                        cellInteriors(stackSc.getNode(), stackSc.getOffset().toLongList(), len)
+                        getVarsToHavocAsNonStack(memInfo.killedFields, nonStackC.getOffset())
                     )
                 }
             } else {
@@ -647,29 +668,6 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
         }
     }
 
-
-    /**
-     * The bytes of a [len]-byte copy out of [stack] that lie strictly inside a stack cell and start no cell, as offsets
-     * from the start of the copy, for every start in [starts]. The stack variable of such a byte is not the current
-     * content of any cell.
-     *
-     * With [SolanaConfig.optimisticOverlaps], a join keeps both cells of an overlapping pair, so an exact node can hold
-     * a cell that starts inside another. That byte is not in the result, and the copy still stores it.
-     */
-    private fun cellInteriors(stack: PTANode<TFlags>, starts: List<Long>, len: Long): Set<Long> {
-        if (!stack.isExactNode() || starts.isEmpty()) {
-            return setOf()
-        }
-        return starts.map { start ->
-            val cells = stack.getLinksInRange(PTAOffset(start), len, isStrict = false).map { it.field }
-            val interiors = cells.flatMap { cell ->
-                val first = maxOf(cell.offset.v + 1, start)
-                val last = minOf(cell.offset.v + cell.size - 1, start + len - 1)
-                (first..last).map { it - start }
-            }
-            interiors.toSet() - cells.map { it.offset.v - start }.toSet()
-        }.reduce { common, interiors -> common intersect interiors }
-    }
 
     /**
      *  Create [TACMemSplitter.MemsetInfo] object from [PTAMemsetInstInfo]

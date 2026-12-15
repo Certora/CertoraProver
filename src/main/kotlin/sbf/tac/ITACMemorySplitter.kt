@@ -60,11 +60,15 @@ interface TACMemSplitter {
      *  Maps each stack offset to the loaded value, if the scalar domain knows it, and to the bytes of the stack
      *  variables the loaded value is made of.
      *  @param locationsToHavoc is the scalars or byte map indexes that must be havoced by the memory operation.
+     *  @param storeInteriors for a store of several bytes, maps the same offsets as [variables] to the variables of the
+     *  bytes after the first one. The store assigns its whole value to the variable of the first byte, so the others
+     *  must be havoced: a copy out of the stack reads them byte by byte.
      **/
     data class StackLoadOrStoreInfo(
         val variables: Map<PTAOffset, TACByteStackVariable>,
         val reconstructedValues: Map<PTAOffset, PTAMemSplitter.ReconstructedIntegerValue<TACByteStackVariable>>,
-        val locationsToHavoc: HavocMemLocations): LoadOrStoreInfo()
+        val locationsToHavoc: HavocMemLocations,
+        val storeInteriors: Map<PTAOffset, List<TACByteStackVariable>>): LoadOrStoreInfo()
     /**
      *  A non-stack ByteMap operand: either a single concrete ByteMap variable,
      *  or a dispatch over several maps guarded by address-range predicates.
@@ -188,17 +192,12 @@ interface TACMemSplitter {
 
     /**
      * Transfer memory from stack to non-stack
-     *
-     * @param cellInteriors the copied bytes, as offsets from the start of the copy, that lie inside a stack cell
-     * without starting one, for every possible source slice. The stack variables of those bytes do not hold the
-     * cell's bytes, so the copy gives them arbitrary values.
      **/
     class StackToNonStackTransferInfo(
         val byteMap: ByteMapTarget,
         val stack: Map<PTAOffset, StackSlice>,
         val length: Long,
-        val locationsToHavoc: HavocMapBytes,
-        val cellInteriors: Set<Long>
+        val locationsToHavoc: HavocMapBytes
     ): MemTransferInfo()
 
     /** Class to represent `sol_memcpy` instructions that cannot be translated to TAC **/
