@@ -13,6 +13,7 @@
 #     You should have received a copy of the GNU General Public License
 #     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import base64
 import csv
 import json
 import os
@@ -28,7 +29,9 @@ import shutil
 import re
 import queue
 import math
+import urllib.parse
 import urllib3.util
+import requests
 from collections import defaultdict
 from types import SimpleNamespace
 
@@ -518,13 +521,84 @@ def get_user_agent() -> str:
     return f"{PRODUCTION_PACKAGE_NAME}/local"
 
 
-def api_headers(key: str) -> Dict[str, str]:
+# When this environment variable is "1", the CLI authenticates with a GitHub Actions OIDC token instead of CERTORAKEY.
+GITHUB_OIDC_ENV_VAR = "CERTORA_GITHUB_OIDC"
+# The CLI gets a new OIDC token when less than this number of seconds remain before the token expires.
+GITHUB_OIDC_MIN_TTL_SECONDS = 60
+# The CLI tries the OIDC token request this many times, and waits this many seconds between two attempts.
+# It retries a timeout, a connection error and a 5xx status code. It does not retry a 4xx status code.
+GITHUB_OIDC_REQUEST_ATTEMPTS = 3
+GITHUB_OIDC_RETRY_SLEEP_SECONDS = 3
+# The cached OIDC tokens. Maps an audience to the token and its `exp` claim.
+_github_oidc_tokens: Dict[str, Tuple[str, int]] = {}
+
+
+def github_oidc_enabled() -> bool:
+    return os.environ.get(GITHUB_OIDC_ENV_VAR) == "1"
+
+
+def jwt_exp(token: str) -> int:
+    """
+    @return: the `exp` claim of a JWT. The signature is not checked, because the CLI only uses the claim to
+    decide when to get a new token.
+    """
+    payload = token.split(".")[1]
+    return int(json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["exp"])
+
+
+def get_github_oidc_token(audience: str) -> str:
+    """
+    @param audience: the `aud` claim that GitHub puts in the token
+    @return: a GitHub Actions OIDC token for the audience. A cached token is returned while at least
+    GITHUB_OIDC_MIN_TTL_SECONDS remain before its `exp` claim.
+    @raise CertoraUserInputError if the GitHub Actions variables for an OIDC token request are not set, or if the
+    request fails with a 4xx or a 5xx status code on the last attempt
+    @raise requests.exceptions.Timeout or requests.exceptions.ConnectionError if the last attempt fails with it
+    """
+    cached = _github_oidc_tokens.get(audience)
+    if cached is not None and cached[1] - time.time() >= GITHUB_OIDC_MIN_TTL_SECONDS:
+        return cached[0]
+    request_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
+    request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+    if not request_url or not request_token:
+        raise CertoraUserInputError(
+            f"{GITHUB_OIDC_ENV_VAR}=1 is set, but ACTIONS_ID_TOKEN_REQUEST_URL or ACTIONS_ID_TOKEN_REQUEST_TOKEN "
+            "is not set. Run in GitHub Actions, and give the workflow `permissions: id-token: write`.")
+    url = f"{request_url}&audience={urllib.parse.quote(audience, safe='')}"
+    for attempt in range(1, GITHUB_OIDC_REQUEST_ATTEMPTS + 1):
+        try:
+            response = requests.get(url, headers={"Authorization": f"bearer {request_token}"}, timeout=30)
+            if response.ok:
+                break
+            failure = f"status code {response.status_code}"
+            retry = response.status_code >= 500
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+            if attempt == GITHUB_OIDC_REQUEST_ATTEMPTS:
+                raise  # the poll loops treat a network error as temporary
+            failure = type(e).__name__
+            retry = True
+        if not retry or attempt == GITHUB_OIDC_REQUEST_ATTEMPTS:
+            raise CertoraUserInputError(f"The GitHub OIDC token request failed after {attempt} attempt(s): {failure}")
+        time.sleep(GITHUB_OIDC_RETRY_SLEEP_SECONDS)
+    token = response.json()["value"]
+    _github_oidc_tokens[audience] = (token, jwt_exp(token))
+    return token
+
+
+def api_headers(key: str, api_domain: str = "") -> Dict[str, str]:
     """
     @param key: the value of the CERTORAKEY environment variable
-    @return: the headers every Certora API call carries. The key is the credential. The User-Agent
-    tells the server which certora-cli package and version made the call.
+    @param api_domain: the Data API base URL of the selected server, for example "https://data-api.certora.com".
+    The request that carries these headers must go to this URL.
+    @return: the headers every Certora API call carries. The User-Agent tells the server which certora-cli
+    package and version made the call. The credential is the key. If GITHUB_OIDC_ENV_VAR is set and api_domain
+    is given, the credential is a GitHub OIDC token with the audience `<api_domain>/ci/github`.
+    A caller that gives no api_domain sends the key, also when GITHUB_OIDC_ENV_VAR is set.
     """
-    return {"Authorization": f"Bearer {key}", "User-Agent": get_user_agent()}
+    credential = key
+    if github_oidc_enabled() and api_domain:
+        credential = get_github_oidc_token(f"{api_domain}/ci/github")
+    return {"Authorization": f"Bearer {credential}", "User-Agent": get_user_agent()}
 
 
 def check_results_from_file(output_path: str, expected_filename: str) -> bool:

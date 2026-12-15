@@ -13,14 +13,21 @@
 #     You should have received a copy of the GNU General Public License
 #     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import base64
 import io
+import json
+import os
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any, Optional
 from unittest.mock import MagicMock, patch
 
+import requests
+
 from CertoraProver import certoraCloudIO
+from Shared import certoraUtils as Util
 from CertoraProver.certoraContextClass import CertoraContext
 
 
@@ -169,6 +176,90 @@ class TestAppLinks(unittest.TestCase):
         self.assertEqual(cv.jsonOutputUrl, "https://data-api.certora.com/v1/domain/jobs/run1/f/output.json")
         self.assertEqual(certoraCloudIO.Util.get_api_domain("https://app.certora.com"),
                          "https://data-api.certora.com")
+
+
+class TestGithubOidcHeaders(unittest.TestCase):
+    """With the GitHub OIDC opt-in, each Data API request gets a current token for the selected server."""
+
+    def test_session_auth_sets_token_for_selected_server(self) -> None:
+        cv = make_verification()
+        cv.context.key = ""
+        session = requests.Session()
+        session.auth = cv.set_auth_headers
+        with patch.dict(os.environ, {Util.GITHUB_OIDC_ENV_VAR: "1"}), \
+                patch.object(Util, "get_github_oidc_token", side_effect=["t1", "t2"]) as get_token:
+            first = session.prepare_request(requests.Request("GET", "https://data-api.certora.com/v1/domain/jobs/x"))
+            second = session.prepare_request(requests.Request("GET", "https://data-api.certora.com/v1/domain/jobs/x"))
+        self.assertEqual(first.headers["Authorization"], "Bearer t1")
+        self.assertEqual(second.headers["Authorization"], "Bearer t2")
+        get_token.assert_called_with("https://data-api.certora.com/ci/github")
+
+
+def make_jwt(exp: int) -> str:
+    def part(data: dict) -> str:
+        return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+    return f"{part({'alg': 'none'})}.{part({'exp': exp})}.sig"
+
+
+def fake_response(status_code: int, body: Optional[dict] = None) -> requests.Response:
+    response = requests.Response()
+    response.status_code = status_code
+    response._content = json.dumps(body or {}).encode()
+    return response
+
+
+class TestGithubOidcTokenRetry(unittest.TestCase):
+    """The CLI retries a failed GitHub OIDC token request, and stops when the failure lasts."""
+
+    ENV = {Util.GITHUB_OIDC_ENV_VAR: "1", "ACTIONS_ID_TOKEN_REQUEST_URL": "https://token.test/?api=1",
+           "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "request-secret"}
+
+    def setUp(self) -> None:
+        Util._github_oidc_tokens.clear()
+        self.addCleanup(Util._github_oidc_tokens.clear)
+
+    def test_poll_survives_one_503_from_token_endpoint(self) -> None:
+        cv = make_verification()
+        cv.context.key = ""
+        cv.jobDataUrl = "https://data-api.certora.com/v1/domain/jobs/run1"
+        cv.log_query_frequency_seconds = cv.sleep_seconds = 0
+        token = make_jwt(int(time.time()) + 3600)
+        token_responses = [fake_response(503), fake_response(200, {"value": token})]
+        with patch.dict(os.environ, self.ENV), \
+                patch.object(Util.requests, "get", side_effect=token_responses) as token_get, \
+                patch.object(Util.time, "sleep"), \
+                patch.object(requests.Session, "send",
+                             return_value=fake_response(200, {"job_status": "SUCCEEDED"})) as send:
+            cv.poll_job_status()
+        self.assertEqual(token_get.call_count, 2)
+        self.assertEqual(send.call_args.args[0].headers["Authorization"], f"Bearer {token}")
+
+    def test_persistent_5xx_raises_after_fixed_attempts(self) -> None:
+        with patch.dict(os.environ, self.ENV), \
+                patch.object(Util.requests, "get", return_value=fake_response(503)) as token_get, \
+                patch.object(Util.time, "sleep"):
+            with self.assertRaises(Util.CertoraUserInputError) as ctx:
+                Util.get_github_oidc_token("aud")
+        self.assertEqual(token_get.call_count, Util.GITHUB_OIDC_REQUEST_ATTEMPTS)
+        self.assertIn("GitHub OIDC token request failed", str(ctx.exception))
+        self.assertIn("503", str(ctx.exception))
+        self.assertNotIn("request-secret", str(ctx.exception))
+
+    def test_persistent_connection_error_is_reraised(self) -> None:
+        with patch.dict(os.environ, self.ENV), \
+                patch.object(Util.requests, "get", side_effect=requests.exceptions.ConnectionError) as token_get, \
+                patch.object(Util.time, "sleep"):
+            with self.assertRaises(requests.exceptions.ConnectionError):
+                Util.get_github_oidc_token("aud")
+        self.assertEqual(token_get.call_count, Util.GITHUB_OIDC_REQUEST_ATTEMPTS)
+
+    def test_4xx_is_not_retried(self) -> None:
+        with patch.dict(os.environ, self.ENV), \
+                patch.object(Util.requests, "get", return_value=fake_response(403)) as token_get, \
+                patch.object(Util.time, "sleep"):
+            with self.assertRaises(Util.CertoraUserInputError):
+                Util.get_github_oidc_token("aud")
+        self.assertEqual(token_get.call_count, 1)
 
 
 if __name__ == "__main__":

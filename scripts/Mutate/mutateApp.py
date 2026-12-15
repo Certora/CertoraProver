@@ -397,7 +397,7 @@ def wait_for_job(report_url: str) -> bool:
 
     for _ in range(attempts):
         try:
-            resp = requests.get(job_status_url, headers=auth_headers)
+            resp = requests.get(job_status_url, headers=auth_headers(job_status_url))
         except requests.exceptions.MissingSchema:
             return False
         except requests.RequestException:
@@ -694,7 +694,7 @@ class WebFetcher:
         return self.parse_response(job_data_url, "job data")
 
     def parse_response(self, url: str, resource: str) -> Optional[Dict[str, Any]]:
-        response = self.web_utils.get_response_with_timeout(url, headers=auth_headers)
+        response = self.web_utils.get_response_with_timeout(url, headers=auth_headers(url))
         if response is None or response.status_code != 200:
             mutation_logger.debug(f"Got bad response code when fetching {resource} "
                                   f"{response.status_code if response else ''}")
@@ -839,7 +839,8 @@ class MutateApp:
             raise Util.ImplementationError("URL for original run is null")
         web_utils = WebUtils(SimpleNamespace(**vars(self)))
         zip_output_url = WebFetcher.build_job_url(self.orig_run, "/f/outputs")
-        response = web_utils.get_response_with_timeout(zip_output_url, stream=True, headers=auth_headers)
+        response = web_utils.get_response_with_timeout(zip_output_url, stream=True,
+                                                       headers=auth_headers(zip_output_url))
         if not response:
             raise RuntimeError("Could not fetch zip output from previous run. "
                                "Try running certoraMutate with a conf file.")
@@ -1740,7 +1741,7 @@ class MutateApp:
         if self.msg:
             body["msg"] = self.msg
         mutation_logger.debug("Sending a PUT request with the body:", body)
-        resp = web_utils.put_json_request_with_timeout(url, body, headers=auth_headers)
+        resp = web_utils.put_json_request_with_timeout(url, body, headers=auth_headers(url))
         if resp is None:
             raise Util.CertoraUserInputError("failed to send mutation test to server")
         if resp.status_code != 200:
@@ -1987,8 +1988,16 @@ def get_top_level_rules(tree_view_json: Dict[str, Any]) -> Optional[List[Dict[st
     return tree_view_json[MConstants.RULES]
 
 
-certora_key = os.getenv(KEY_ENV_VAR, '')
-auth_headers = UserDict({**Util.api_headers(certora_key), "Content-Type": "application/json"})
+def auth_headers(url: str) -> UserDict:
+    """
+    @param url: the URL of the request that carries the headers
+    @return: the headers for a Data API call, built on each call so that a GitHub OIDC token is current.
+    The OIDC token audience is the Data API host of url, so the token is valid only where it is sent.
+    """
+    parsed_url = urllib3.util.parse_url(url)
+    api_domain = Util.get_api_domain(f"{parsed_url.scheme}://{parsed_url.netloc}")
+    return UserDict({**Util.api_headers(os.getenv(KEY_ENV_VAR, ''), api_domain),
+                     "Content-Type": "application/json"})
 
 
 def download_report_file(report_url: str, filename: str) -> bool:
@@ -2003,7 +2012,7 @@ def download_report_file(report_url: str, filename: str) -> bool:
         mutation_logger.debug(f"Could not derive a job id from {report_url}: {e}")
         return False
     try:
-        response = requests.get(url, headers=auth_headers)
+        response = requests.get(url, headers=auth_headers(url))
     except requests.exceptions.RequestException as e:
         logging.debug(f"request for {url} failed: {e}")
         return False

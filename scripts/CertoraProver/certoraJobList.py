@@ -20,6 +20,7 @@ from pathlib import Path
 import click
 import sys
 import requests
+from urllib.parse import urlsplit
 import time
 import logging
 
@@ -259,7 +260,8 @@ def download_asset(url: Optional[str], asset_name: str) -> bool:
     except Util.CertoraUserInputError as e:
         job_logger.error(f"Cannot download {asset_name}: {e}")
         return False
-    headers = Util.api_headers(certora_key)
+    api_domain = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+    headers = Util.api_headers(certora_key, api_domain)
     try:
         r = requests.get(url, stream=True, headers=headers, timeout=10)
         if r.status_code == requests.codes.ok:

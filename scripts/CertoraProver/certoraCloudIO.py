@@ -523,8 +523,16 @@ class CloudVerification:
             setattr(self, url_attr, url)
 
     def auth_headers(self) -> Dict[str, str]:
-        """Returns the headers that /v1/domain/jobs/* reads carry. See Util.api_headers()."""
-        return Util.api_headers(self.context.key)
+        """Returns the headers that Data API calls of the selected server carry. See Util.api_headers()."""
+        return Util.api_headers(self.context.key, Util.get_api_domain(self.get_domain()))
+
+    def set_auth_headers(self, request: requests.PreparedRequest) -> requests.PreparedRequest:
+        """
+        A requests auth callable. It sets the current headers on each request of a session, so that a long poll
+        gets a new GitHub OIDC token before the old one expires.
+        """
+        request.headers.update(self.auth_headers())
+        return request
 
     def set_protocol_name_and_author(self, context: CertoraContext) -> None:
         """
@@ -991,14 +999,15 @@ class CloudVerification:
         response = None
         print("\nConnecting to server...")
         cloud_logger.debug(f"requesting verification from {verify_url}")
-        headers: MutableMapping[str, str | bytes] = UserDict({
-            **Util.api_headers(self.context.key),
-            "Content-Type": "application/json"
-        })
 
         # retry on request timeout or 502 (must take no more than 3 minutes)
         # print error message on the 3rd exception and return
         for i in range(self.verification_request_retries):
+            # build the headers on each attempt, so that a late retry gets a valid GitHub OIDC token
+            headers: MutableMapping[str, str | bytes] = UserDict({
+                **self.auth_headers(),
+                "Content-Type": "application/json"
+            })
             try:
                 response = requests.post(verify_url, json=auth_data, headers=headers, timeout=60)
                 cloud_logger.debug(f"\n\n=================\n\nresponse - Status Code: {response.status_code}\n\n"
@@ -1056,7 +1065,7 @@ class CloudVerification:
 
         self.start_animation()
         s = requests.Session()
-        s.headers.update(self.auth_headers())
+        s.auth = self.set_auth_headers
 
         while True:
             try:
@@ -1118,7 +1127,7 @@ class CloudVerification:
         status = None
         start_poll_t = time.perf_counter()
         s = requests.Session()
-        s.headers.update(self.auth_headers())
+        s.auth = self.set_auth_headers
 
         while True:
             try:

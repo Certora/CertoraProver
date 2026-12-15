@@ -14,13 +14,15 @@
 #     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import io
+import os
 import unittest
 from contextlib import redirect_stdout
 from typing import Any, Dict, List
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from Mutate import mutateApp
 from Mutate import mutateConstants as MConstants
+from Shared import certoraUtils as Util
 
 APP_MUTATION = "https://app.example.com/mutations/m1"
 
@@ -32,6 +34,7 @@ def notification_after_initiate(resp_obj: Dict[str, Any]) -> str:
     app.orig_run = app.msg = None
     app.server = MConstants.PRODUCTION
     web_utils = MagicMock()
+    web_utils.mutation_test_id_url = "https://data-api.certora.com/v1/domain/mutation-tests/initiate/"
     web_utils.put_json_request_with_timeout.return_value.status_code = 200
     web_utils.put_json_request_with_timeout.return_value.json.return_value = {
         MConstants.ID: "id1", MConstants.COLLECT_SIGNED_URL: "https://upload.example.com", **resp_obj}
@@ -54,6 +57,15 @@ class TestMutationAppLink(unittest.TestCase):
             with self.subTest(resp_obj=resp_obj):
                 output = notification_after_initiate(resp_obj)
                 self.assertIn(f"progress at {MConstants.MUTATION_DASHBOARD_PRODUCTION}\n", output)
+
+
+class TestGithubOidcHeaders(unittest.TestCase):
+    def test_token_audience_is_the_data_api_host_of_the_url(self) -> None:
+        with patch.dict(os.environ, {Util.GITHUB_OIDC_ENV_VAR: "1"}), \
+                patch.object(Util, "get_github_oidc_token", return_value="oidc") as get_token:
+            headers = mutateApp.auth_headers("https://app.certora.com/output/1/abc?anonymousKey=k")
+        self.assertEqual(headers["Authorization"], "Bearer oidc")
+        get_token.assert_called_once_with("https://data-api.certora.com/ci/github")
 
 
 if __name__ == "__main__":

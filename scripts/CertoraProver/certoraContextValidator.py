@@ -924,8 +924,12 @@ def validate_certora_key() -> str:
     Checks that the environment variable {KEY_ENV_VAR} is legal and returns a valid Certora key.
     A valid key is either a Certora API key or a legacy Certora key. If the environment variable
     {KEY_ENV_VAR} has a legal value, returns it.
+    If the GitHub OIDC opt-in is set (see Util.github_oidc_enabled()), returns an empty string without a check,
+    because the CLI then authenticates with a GitHub OIDC token.
     @raise CertoraUserInputError if {KEY_ENV_VAR} is undefined, empty, or has an illegal value.
     """
+    if Util.github_oidc_enabled():
+        return ""
     key = os.environ.get(KEY_ENV_VAR, "")
     if not key:
         raise Util.CertoraUserInputError(f"The environment variable {KEY_ENV_VAR} does not contain a Certora key.\n"
