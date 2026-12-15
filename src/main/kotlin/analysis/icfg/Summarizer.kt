@@ -1503,7 +1503,7 @@ object Summarizer {
                                             )
                                         }
                                     ), EthereumVariables.rc
-                                ))
+                                ).merge(copyRevertDataToOutBuffer(callSumm, where.wrapped.ptr.block.calleeIdx)))
                         } else {
                             generatedSummaryInitial.appendToSinks(basicSummarySuccessManagement)
                         }
@@ -1688,6 +1688,43 @@ object Summarizer {
             )
     }
 
+    /**
+     * A reverting callee copies its revert data into the caller's output buffer. The revert data of a summarized
+     * call is the (havoced) returndata, so on a revert of the summary this copies returndata into the output buffer,
+     * and copies nothing otherwise.
+     */
+    private fun copyRevertDataToOutBuffer(callSumm: CallSummary, callIndex: CallId): CommandWithRequiredDecls<TACCmd.Simple> {
+        val returnData = TACKeyword.RETURNDATA.toVar(callIndex = callIndex)
+        val length = TACKeyword.TMP(Tag.Bit256, "revertCopyLength")
+        return CommandWithRequiredDecls(
+            listOf(
+                TACCmd.Simple.AssigningCmd.AssignExpCmd(
+                    lhs = length,
+                    rhs = TACExpr.TernaryExp.Ite(
+                        CVLKeywords.lastReverted.toVar().asSym(),
+                        callSumm.outSize.asSym(),
+                        TACSymbol.Zero.asSym()
+                    )
+                ),
+                TACCmd.Simple.ByteLongCopy(
+                    dstOffset = callSumm.outOffset,
+                    srcOffset = TACSymbol.Zero,
+                    length = length,
+                    dstBase = callSumm.outBase,
+                    srcBase = returnData
+                )
+            ),
+            setOfNotNull(
+                length,
+                returnData,
+                CVLKeywords.lastReverted.toVar(),
+                callSumm.outBase,
+                callSumm.outOffset as? TACSymbol.Var,
+                callSumm.outSize as? TACSymbol.Var
+            )
+        )
+    }
+
     private fun generateConstantSummary(hash: BigInteger, callSumm: CallSummary, callerId: CallId): CommandWithRequiredDecls<TACCmd.Simple> {
         check(callSumm.outSize is TACSymbol.Const)
         val numItems = callSumm.outSize.value.div(0x20.toBigInteger()).toInt()
@@ -1854,7 +1891,7 @@ object Summarizer {
         enclosingProgram: CoreTACProgram,
         linkingState: ExternalLinkingState
     ): CoreTACProgram {
-        val compiledSummary = cvlCompiler.compileExpressionSummary(summary)
+        val compiledSummary = cvlCompiler.compileExpressionSummary(summary, revertFailsCall = Config.CvlFunctionRevert.get())
 
         val rets = (signature.signature as? MethodSignature)?.resType ?: summary.expectedType!!
         val assignOuts = encodeSummaryReturn(compiledSummary, summarizedCall, where.block.getCallId(), rets, linkingState, signature.funcSignature)
@@ -2223,10 +2260,32 @@ object Summarizer {
         // then we inject a branch that checks the return code of the havoced call (which itself
         // may be havoced) and if the call reverted (ie return code is 0) then the call
         // need not be havoced (and the integrity of the contract is effectively preserved).
+        // A reverting callee still copies its revert data into the caller's output buffer, so the revert branch
+        // copies the (havoced) returndata there, as the havoc block does on the success branch.
+        check(where.cmd.summ is CallSummary)
+        val callSummary = where.cmd.summ as CallSummary
+
         val summCode = if (appliedSummary.specCallSumm.isRevertable()) {
             summ.code.patching { summPatching ->
                 val root = summPatching.root!!
-                val elseId = summPatching.addBlock(root, listOf(TACCmd.Simple.NopCmd))
+                val returnData = TACKeyword.RETURNDATA.toVar(callIndex = where.wrapped.ptr.block.calleeIdx)
+                val elseId = summPatching.addBlock(root, listOf(
+                    TACCmd.Simple.ByteLongCopy(
+                        srcOffset = TACSymbol.lift(0),
+                        length = callSummary.outSize,
+                        dstOffset = callSummary.outOffset,
+                        dstBase = callSummary.outBase,
+                        srcBase = returnData
+                    )
+                ))
+                summPatching.addVarDecls(
+                    setOfNotNull(
+                        returnData,
+                        callSummary.outBase,
+                        callSummary.outOffset as? TACSymbol.Var,
+                        callSummary.outSize as? TACSymbol.Var
+                    )
+                )
                 val rc = EthereumVariables.rc.at(callIndex = where.wrapped.ptr.block.calleeIdx)
                 val condVar = TACKeyword.COND.toVar()
                 summPatching.addBlock(root, listOf(
@@ -2243,9 +2302,6 @@ object Summarizer {
         } else {
             summ.code
         }
-
-        check(where.cmd.summ is CallSummary)
-        val callSummary = where.cmd.summ as CallSummary
 
         val summaryWithCallStackAnnotations =
             summCode.prependToBlock0(

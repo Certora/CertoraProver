@@ -141,7 +141,7 @@ class InternalCVLSummarizer private constructor(
         ): SummarizationResult {
             val internalSummaryId = enclosingProgram.analysisCache.graph.elab(where).snarrowOrNull<InternalCallSummary>()?.id
 
-            val compiledSummary = cvlCompiler.compileExpressionSummary(summary)
+            val compiledSummary = cvlCompiler.compileExpressionSummary(summary, revertFailsCall = false)
 
             // Apparently there are cases where the Solidity compiler will emit at the end of an internal function
             // multiple assignments of the returned value to several variables, all of which are used later (even

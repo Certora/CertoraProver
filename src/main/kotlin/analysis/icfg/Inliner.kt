@@ -1359,14 +1359,20 @@ object Inliner {
                     )
                 }.lift(),
                 CoreToCoreTransformer(ReportTypes.NONE) { c: CoreTACProgram ->
+                    // The creator's call index: CONSTRUCTOR_RETURN, returndata and returnsize of the creator all live there.
+                    val creatorId = callSite.ptr.block.calleeIdx
                     val lhs = TACKeyword.CONSTRUCTOR_RETURN.toVar(
-                        callIndex = callSite.ptr.block.calleeIdx
+                        callIndex = creatorId
                     )
+                    val simplifier = ExpressionSimplifier(g = c.analysisCache.graph)
                     c.patching { p ->
                         /*
                         Set the CONSTRUCTOR_RETURN value according to whether the constructor reverted.
                         If a constructor *never* reverts, then this set is redundant w.r.t. the initialization in the Simplifier
                         (which sets the constructor_return directly to the value before the callcore for the create)
+
+                        Also set the creator's returndata: a reverting constructor passes its revert data to the creator,
+                        and a successful creation leaves the returndata empty.
                         */
                         parallelLtacStream().filter {
                             it.cmd is TACCmd.Simple.RevertCmd || it.cmd is TACCmd.Simple.ReturnCmd
@@ -1380,7 +1386,19 @@ object Inliner {
                                 }
                                 else -> `impossible!`
                             }
-                            p.replaceCommand(it.ptr, listOf(
+                            val returndata = when(it.cmd) {
+                                is TACCmd.Simple.RevertCmd -> {
+                                    RevertData.of(it.narrow(), simplifier).toReturndata(creatorId)
+                                }
+                                else -> {
+                                    val returnsize = EthereumVariables.returnsize.at(callIndex = creatorId)
+                                    CommandWithRequiredDecls(
+                                        TACCmd.Simple.AssigningCmd.AssignExpCmd(returnsize, TACSymbol.Zero),
+                                        returnsize
+                                    )
+                                }
+                            }
+                            p.replaceCommand(it.ptr, returndata.cmds + listOf(
                                 TACCmd.Simple.LabelCmd(
                                     _msg = s
                                 ),
@@ -1390,6 +1408,7 @@ object Inliner {
                                 )
                             ))
                             p.addVarDecl(lhs)
+                            p.addRequiredDecls(returndata)
                         }
                     }
                 }.lift(),
