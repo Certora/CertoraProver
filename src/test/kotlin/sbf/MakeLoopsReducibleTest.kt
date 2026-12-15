@@ -20,6 +20,7 @@ package sbf
 import config.*
 import datastructures.stdcollections.*
 import sbf.cfg.*
+import sbf.disassembler.GlobalVariables
 import sbf.disassembler.Label
 import sbf.tac.levelZeroOptimizations
 import sbf.testing.SbfTestDSL
@@ -135,6 +136,41 @@ class MakeLoopsReducibleTest {
             br(CondOp.EQ(r2, 0), 1, 2)
         }
         bb(8) {
+            checks.forEach { (op, k) -> assert(op(r4, k)) }
+            exit()
+        }
+    }
+
+    /**
+     * [twoEntryLoop] with its exits going through a block of their own, 3 from block 1 and 5 from block 2. Each of them
+     * prints r1 to the calltrace, which [unhoistCalltraceFunctions] moves into the predecessors of a block. Block 4
+     * asserts each of [checks] on r4.
+     */
+    private fun twoEntryLoopWithCalltraceExits(vararg checks: Pair<CondOp, Long>) = SbfTestDSL.makeCFG("entrypoint") {
+        bb(0) {
+            r3 = 0
+            r4 = 0
+            br(CondOp.EQ(r1, 0), 1, 2)
+        }
+        bb(1) {
+            BinOp.ADD(r3, 1)
+            BinOp.ADD(r4, 1)
+            br(CondOp.GE(r3, 3), 3, 2)
+        }
+        bb(2) {
+            BinOp.ADD(r3, 1)
+            BinOp.ADD(r4, 2)
+            br(CondOp.GE(r3, 3), 5, 1)
+        }
+        bb(3) {
+            "CVT_calltrace_print_u64_1"()
+            goto(4)
+        }
+        bb(5) {
+            "CVT_calltrace_print_u64_1"()
+            goto(4)
+        }
+        bb(4) {
             checks.forEach { (op, k) -> assert(op(r4, k)) }
             exit()
         }
@@ -282,5 +318,52 @@ class MakeLoopsReducibleTest {
         val after = prepared(cfg).getBlocks().keys
         Assertions.assertTrue(after.containsAll(before))
         Assertions.assertTrue((after - before).none { it is Label.Address })
+    }
+
+    /** Runs the passes of `postProcessCFG` on [cfg] that bear on its loops and branches, then `simplify` again */
+    private fun lowerAndSimplify(cfg: MutableSbfCFG): MutableSbfCFG {
+        cfg.normalize()
+        cfg.lowerBranchesIntoAssume()
+        cfg.verify(true)
+        makeLoopsReducible(cfg)
+        cfg.verify(true)
+        cfg.simplify(GlobalVariables(DefaultElfFileView))
+        cfg.verify(true)
+        return cfg
+    }
+
+    @Test
+    fun `a block that a conditional jump goes to keeps a single predecessor`() {
+        val cfg = twoEntryLoopWithCalltraceExits()
+        cfg.normalize()
+        cfg.lowerBranchesIntoAssume()
+        makeLoopsReducible(cfg)
+        cfg.verify(true)
+        Assertions.assertTrue(isReducible(cfg))
+        val conditionalTargetsWithSeveralPreds = cfg.getBlocks().values.filter { b ->
+            b.getPreds().size > 1 && b.getPreds().any { it.getTerminator() is SbfInstruction.Jump.ConditionalJump }
+        }
+        Assertions.assertEquals(listOf<SbfBasicBlock>(), conditionalTargetsWithSeveralPreds)
+    }
+
+    @Test
+    fun `a two-entry loop whose exits are unhoisted keeps the path through each entry`() {
+        ConfigScope(Config.LoopUnrollConstant, 4).use {
+            Assertions.assertTrue(
+                verify(levelZeroOptimizations(
+                    toTAC(lowerAndSimplify(twoEntryLoopWithCalltraceExits(CondOp.GE to 4, CondOp.LE to 5))),
+                    isSatisfyRule = false
+                ))
+            )
+            listOf(4L, 5L).forEach { k ->
+                Assertions.assertFalse(
+                    verify(levelZeroOptimizations(
+                        toTAC(lowerAndSimplify(twoEntryLoopWithCalltraceExits(CondOp.NE to k))),
+                        isSatisfyRule = false
+                    )),
+                    "r4 can be $k"
+                )
+            }
+        }
     }
 }

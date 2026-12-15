@@ -119,6 +119,8 @@ The workflow is the following:
 
 The unroller in `runDSAandUnrollLoops` unrolls natural loops only. LLVM can emit a loop with two entries, for example a rotated search loop that the code before it jumps into both at its top and in its middle. No block of such a loop dominates the rest, so the loop analysis does not see it, the cycle survives unrolling, and the first pass that needs an acyclic program fails (`TernaryCalculator`, `InsertMapDefinitions`). `makeLoopsReducible` (`cfg/MakeLoopsReducible.kt`) copies blocks so that every loop has one entry. It runs on each function's CFG in `postProcessCFG`. The passes after it must keep each loop single-entry: none may add an edge from outside a loop to a block of the loop other than its header. If one does, `bmcUnroll` throws `LoopNotUnrolledException`, naming the blocks of the cycle it could not unroll.
 
+`lowerBranchesIntoAssume` leaves each target of a conditional jump with a single predecessor: when a target has several, it puts a block holding the branch's `assume` on the edge. `foldIntoPredecessors` (used by `unhoistStoresAndLoads` and `unhoistCalltraceFunctions`) relies on this—it moves instructions of a block with several predecessors into those predecessors, which is wrong when a predecessor can also branch elsewhere—and `removeCFGDiamonds` skips diamonds whose arm blocks have multiple predecessors. A pass that adds a predecessor to a block must keep the property; `makeLoopsReducible` does so with `MutableSbfCFG.splitConditionalEdge`.
+
 ## Non-stack memory ##
 
 `sbfCFGsToTAC` documents the encoding. The parts that are easy to miss:

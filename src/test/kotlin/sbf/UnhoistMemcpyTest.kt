@@ -478,4 +478,36 @@ class UnhoistMemcpyTest {
         Assertions.assertEquals(true,  getNumOfUnhoistedMemcpy(cfg) == 4U)
     }
 
+    @Test
+    fun predecessorsWithConditionalJumpToAnotherBlock() {
+        val cfg = SbfTestDSL.makeCFG("test6") {
+            bb(0) {
+                br(CondOp.EQ(r3, 0x0), 1, 2)
+            }
+            bb(1) {
+                r1 = r10[-62]
+                br(CondOp.EQ(r4, 0x0), 3, 4)
+            }
+            bb(2) {
+                r1 = r10[-56]
+                br(CondOp.EQ(r4, 0x0), 3, 4)
+            }
+            bb(3) {
+                r2 = r10 [-224]
+                r3 = 32
+                "sol_memcpy_"()
+                goto(4)
+            }
+            bb(4) {
+                exit()
+            }
+        }
+        cfg.normalize()
+        cfg.verify(true)
+        unhoistMemFunctions(cfg, unhoistOpts)
+        cfg.verify(true)
+        cfg.simplify(globals)
+        Assertions.assertEquals(2U, getNumOfUnhoistedMemcpy(cfg))
+    }
+
 }

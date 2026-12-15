@@ -137,4 +137,22 @@ private fun splitLoop(cfg: MutableSbfCFG, loop: MultiEntryLoop) {
             pred.addSucc(block(copyOrSelf(succ.getLabel())))
         }
     }
+    val copies = copyOf.values.map(::block)
+    (copies + copies.flatMap { it.getMutableSuccs() })
+        .distinctBy { it.getLabel() }
+        .forEach { splitConditionalEdgesInto(cfg, it) }
+}
+
+/**
+ * Gives each conditional jump into [b] a block of its own when [b] has several predecessors, as
+ * [MutableSbfCFG.lowerBranchesIntoAssume] does. Passes that move instructions of a block with several predecessors
+ * into those predecessors, such as [unhoistStoresAndLoads] and [unhoistCalltraceFunctions], rely on each of them
+ * going to the block on every path.
+ */
+private fun splitConditionalEdgesInto(cfg: MutableSbfCFG, b: MutableSbfBasicBlock) {
+    if (b.getPreds().size > 1) {
+        b.getMutablePreds()
+            .filter { it.getTerminator() is SbfInstruction.Jump.ConditionalJump }
+            .forEach { cfg.splitConditionalEdge(it, b) }
+    }
 }
