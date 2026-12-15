@@ -29,37 +29,30 @@ import utils.CollectingResult.Companion.map
 import utils.CollectingResult.Companion.ok
 import utils.VoidResult
 
-private const val topLevelOnlyError = "Without grounding enabled, cannot use direct storage comparisons except in an assertion command."
-
-private const val equalityOnlyMessage = "Without grounding enabled, only assertions of storage equality are allowed."
+private const val skolemizableOnlyError =
+    "Without grounding enabled, cannot use direct storage comparisons except where a counterexample needs the " +
+        "storages to differ, e.g. `assert s1 == s2`, `assert c => (s1 == s2 && s3 == s4)` or `assert s1 != s2 => c`."
 
 private fun CVLExp.isStorageOperand() = this.getCVLTypeOrNull() is CVLType.PureCVLType.VMInternal.BlockchainState ||
     this.getCVLTypeOrNull() is CVLType.PureCVLType.VMInternal.StorageReference
 
+/**
+ * Without grounding, a storage comparison can only be encoded by skolemization, so this allows exactly the comparisons
+ * [StorageComparisonAnnotator] marked as skolemizable: the equalities that a counterexample to their assertion makes
+ * false, and the inequalities it makes true.
+ */
 object StorageComparisonChecker : CVLAstTransformer<CVLError>(
     object : CVLCmdTransformer<CVLError>(object : CVLExpTransformer<CVLError> {
         override fun relop(exp: CVLExp.RelopExp): CollectingResult<CVLExp.RelopExp, CVLError> {
-            return if(exp.r.isStorageOperand() || exp.l.isStorageOperand()) {
-                CVLError.Exp(exp = exp, message = topLevelOnlyError).asError()
+            val isStorageComparison = exp.r.isStorageOperand() || exp.l.isStorageOperand()
+            val isSkolemizable = (exp.tag.annotation as? ComparisonType)?.trySkolem == true
+            return if (isStorageComparison && !isSkolemizable) {
+                CVLError.Exp(exp = exp, message = skolemizableOnlyError).asError()
             } else {
                 super.relop(exp)
             }
         }
-    }) {
-        override fun assertCmd(cmd: CVLCmd.Simple.Assert): CollectingResult<CVLCmd, CVLError> {
-            if(cmd.exp is CVLExp.RelopExp && cmd.exp.r.isStorageOperand()) {
-                return if (cmd.exp.relop == CVLExp.RelopExp.CVLERelop.EQ) {
-                    cmd.lift()
-                } else {
-                    CVLError.Exp(
-                        exp = cmd.exp,
-                        message = equalityOnlyMessage
-                    ).asError()
-                }
-            }
-            return super.assertCmd(cmd)
-        }
-    }
+    }) {}
 ) {
     fun CVLExp.isStorageOperand() = this.getCVLTypeOrNull() is CVLType.PureCVLType.VMInternal.BlockchainState ||
         this.getCVLTypeOrNull() is CVLType.PureCVLType.VMInternal.StorageReference

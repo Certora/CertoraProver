@@ -67,15 +67,46 @@ class StorageComparisonAnnotator(ast: CVLAst) : CVLAstTransformer<CVLError>(
                 if(it !is CVLCmd.Simple.Assert) {
                     return@map it
                 }
-                val annot = it.exp.tag.annotation as? ComparisonType ?: return@map it
-                it.copy(
-                    exp = it.exp.updateTag(
-                        it.exp.tag.copy(
-                            annotation = annot.copy(trySkolem = true)
-                        )
-                    )
-                )
+                it.copy(exp = markSkolemizable(it.exp, mustFail = true))
             }
         }
     }
 )
+
+/**
+ * Marks the storage comparisons within [exp] that may be skolemized, where [mustFail] says whether a counterexample
+ * makes [exp] false (true for an asserted expression).
+ *
+ * Skolemizing `s1 == s2` replaces it with `s1[w] == s2[w]` for a fresh nondeterministic key `w`, and `s1 != s2` with
+ * `s1[w] != s2[w]`. That is exact where a counterexample makes the equality false, or the inequality true: there it
+ * says "some key differs", and `w` is that key. Elsewhere, under a `require`, in a `satisfy`, or where the value is
+ * used both ways (`<=>`, a condition), the comparison says "all keys agree", which needs a quantifier.
+ * [StorageComparisonChecker] allows only the marked comparisons when grounding is off.
+ *
+ * So only `!`, `&&`, `||` and `=>` are walked, flipping under `!` and on the left of `=>`; everything else is left
+ * unmarked.
+ */
+private fun markSkolemizable(exp: CVLExp, mustFail: Boolean): CVLExp =
+    when (exp) {
+        is CVLExp.UnaryExp.LNotExp -> exp.copy(e = markSkolemizable(exp.e, !mustFail))
+        is CVLExp.BinaryExp.LandExp ->
+            exp.copy(l = markSkolemizable(exp.l, mustFail), r = markSkolemizable(exp.r, mustFail))
+        is CVLExp.BinaryExp.LorExp ->
+            exp.copy(l = markSkolemizable(exp.l, mustFail), r = markSkolemizable(exp.r, mustFail))
+        is CVLExp.BinaryExp.ImpliesExp ->
+            exp.copy(l = markSkolemizable(exp.l, !mustFail), r = markSkolemizable(exp.r, mustFail))
+        is CVLExp.RelopExp -> {
+            val annot = exp.tag.annotation as? ComparisonType
+            val isSkolemizable = when (exp.relop) {
+                CVLExp.RelopExp.CVLERelop.EQ -> mustFail
+                CVLExp.RelopExp.CVLERelop.NE -> !mustFail
+                else -> false
+            }
+            if (annot != null && isSkolemizable) {
+                exp.updateTag(exp.tag.copy(annotation = annot.copy(trySkolem = true)))
+            } else {
+                exp
+            }
+        }
+        else -> exp
+    }

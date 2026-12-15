@@ -413,7 +413,8 @@ sealed class TACCmd : Serializable, ITACCmd {
          * [tac.Tag.BlockchainState]) and place the result in [lhsVar]. The basis of comparison is given by
          * [storageBasis]. The comparison is equality or inequality depending on the value of [isEquality].
          * The [useSkolemizaton] flag instructs the compiler that skolemization is safe to be used (and is
-         * preferred due to counter example niceties).
+         * preferred due to counter example niceties): a counterexample makes an equality false, or an inequality
+         * true.
          */
         @KSerializable
         data class CompareStorage(
@@ -429,7 +430,6 @@ sealed class TACCmd : Serializable, ITACCmd {
                 check(storage1.tag is Tag.BlockchainState)
                 check(storage2.tag is Tag.BlockchainState)
                 check(lhsVar.tag == Tag.Bool)
-                check(!useSkolemizaton || isEquality)
             }
 
             override fun withMeta(metaMap: MetaMap) = this.copy(meta = metaMap)

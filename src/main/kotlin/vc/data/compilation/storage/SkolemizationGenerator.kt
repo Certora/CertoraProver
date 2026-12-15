@@ -23,13 +23,14 @@ import datastructures.stdcollections.*
 import spec.cvlast.StorageBasis
 import tac.MetaMap
 import tac.Tag
+import utils.*
 import vc.data.*
 
 /**
  * Generates map equality comparisons via skolemization. Note that this strategy *only* works if the storage comparison
- * is an equality comparison (it doesn't work for inequality) and if the equality is at a top level. It is the CVL
- * type checker's job to check this latter condition, and set the [spec.cvlast.ComparisonType.trySkolem]
- * field appropriately. However, even if that flag is set, if the storage comparison is an inequality, this class will
+ * is an equality comparison (it doesn't work for inequality) and if a counterexample to its assertion makes the
+ * equality false, as for `assert s1 == s2` or `assert c => s1 == s2`. It is the CVL type checker's job to check this
+ * latter condition, and set the [spec.cvlast.ComparisonType.trySkolem] field appropriately. However, even if that flag is set, if the storage comparison is an inequality, this class will
  * not be used.
  *
  * To assert two maps m1 and m2 are equal, this class generates the following (in pseudo-code):
@@ -80,9 +81,10 @@ import vc.data.*
  * 1. It can work even if the user turns off grounding for some reason
  * 2. We can directly encode information into the generated code (via [SnippetCmd]) to show nicer counterexamples
  *
- * Q: Why doesn't this direct encoding work with inequality?
+ * Q: Why doesn't this direct encoding work with an asserted inequality?
  * A: Short answer: because inequality ultimately turns into a forall (instead of an exists) which means
- * we can't use the same trick.
+ * we can't use the same trick. An inequality that a counterexample makes *true*, as in `assert s1 != s2 => c`,
+ * is an exists again, and is generated here as the negation of the skolemized equality.
  *
  * Long answer: let's try it, and see what we're ultimately asking the solver to do:
  * ```
@@ -107,7 +109,8 @@ internal object SkolemizationGenerator : StorageComparisonDispatcher {
      * Generic version of skolemized map comparison.
      * [p] is a list of the tags to be used for the skolemized parameters to the maps being compared, which are
      * passed in via [m1] and [m2]. The result of these map lookup must have the same "type", which is
-     * given by [elemTag]. The result of the comparison (which must be equality, see above) is stored in [outputVar].
+     * given by [elemTag]. The result of the comparison, equality if [isEq] and inequality otherwise (see above for
+     * when either is sound), is stored in [outputVar].
      * The actual reading of an element out of [m1] and [m2] are delegated to [gen]. This function takes:
      * 1. a list of skolemized variables (which is guanranteed to be the same artiy as [p], and where
      * each variable has the tag in the corresponding position in [p])
@@ -122,6 +125,7 @@ internal object SkolemizationGenerator : StorageComparisonDispatcher {
      * 1. The list of skolemized parameters (guaranteed to be the same as those passed to [gen] and satisfying the same properties)
      * 2. The variable which holds the value read out of [m1]
      * 3. The variable which holds the value read out of [m2]
+     * 4. The variable which holds whether these two are equal: the snippets show the values when it is false
      *
      * We don't pass along [outputVar] or [m1] or [m2] because it is assumed that the caller, having passed those parameters
      * to this function, has access to those variables in the scope which declares the callback function.
@@ -136,9 +140,15 @@ internal object SkolemizationGenerator : StorageComparisonDispatcher {
         m1: TACSymbol.Var,
         m2: TACSymbol.Var,
         elemTag: Tag,
+        isEq: Boolean,
         outputVar: TACSymbol.Var,
         gen: (params: List<TACSymbol.Var>, base: TACSymbol.Var, lhs: TACSymbol.Var) -> TACCmd.Simple,
-        genAnnot: (params: List<TACSymbol.Var>, e1: TACSymbol.Var, e2: TACSymbol.Var) -> CommandWithRequiredDecls<TACCmd.Simple>
+        genAnnot: (
+            params: List<TACSymbol.Var>,
+            e1: TACSymbol.Var,
+            e2: TACSymbol.Var,
+            isEqual: TACSymbol.Var
+        ) -> CommandWithRequiredDecls<TACCmd.Simple>
     ) : CommandWithRequiredDecls<TACCmd.Simple> {
         check(m1.tag == m2.tag)
         val skolemVars = p.mapIndexed { ind, tag ->
@@ -146,15 +156,24 @@ internal object SkolemizationGenerator : StorageComparisonDispatcher {
         }
         val e1 = TACKeyword.TMP(tag = elemTag, "!elem1").toUnique("!")
         val e2 = TACKeyword.TMP(tag = elemTag, "elem2").toUnique("!")
+        val isEqual = if (isEq) {
+            outputVar
+        } else {
+            TACKeyword.TMP(Tag.Bool, "!toNegate").toUnique("!")
+        }
+        val negation = runIf(!isEq) {
+            TACCmd.Simple.AssigningCmd.AssignExpCmd(lhs = outputVar, rhs = TACExpr.UnaryExp.LNot(isEqual.asSym()))
+        }
         return CommandWithRequiredDecls(skolemVars.map {
             TACCmd.Simple.AssigningCmd.AssignHavocCmd(lhs = it)
-        } + gen(skolemVars, m1, e1) + gen(skolemVars, m2, e2) + listOf(
+        } + gen(skolemVars, m1, e1) + gen(skolemVars, m2, e2) + listOfNotNull(
             TACCmd.Simple.AssigningCmd.AssignExpCmd(
-                lhs = outputVar,
+                lhs = isEqual,
                 rhs = TACExpr.BinRel.Eq(e1.asSym(), e2.asSym())
-            )
-        ), skolemVars.toSet() + e1 + e2 + outputVar + m1 + m2).merge(genAnnot(
-            skolemVars, e1, e2
+            ),
+            negation
+        ), skolemVars.toSet() + e1 + e2 + isEqual + outputVar + m1 + m2).merge(genAnnot(
+            skolemVars, e1, e2, isEqual
         ))
     }
 
@@ -169,9 +188,6 @@ internal object SkolemizationGenerator : StorageComparisonDispatcher {
         fv2: Pair<String, TACSymbol.Var>,
         storageBasis: StorageBasis.Ghost
     ): CommandWithRequiredDecls<TACCmd.Simple> {
-        check(eq) {
-            "Attempted to use skolemization version for inequality of $fv1 and $fv2"
-        }
         val v1 = fv1.second
         val v2 = fv2.second
         val vTag = v1.tag
@@ -184,6 +200,7 @@ internal object SkolemizationGenerator : StorageComparisonDispatcher {
             m2 = v2,
             outputVar = output,
             elemTag = vTag.resultSort,
+            isEq = eq,
             gen = { params, base, lhs ->
                 TACCmd.Simple.AssigningCmd.AssignExpCmd(
                     lhs = lhs,
@@ -195,14 +212,14 @@ internal object SkolemizationGenerator : StorageComparisonDispatcher {
                     )
                 )
             }
-        ) { params: List<TACSymbol.Var>, e1: TACSymbol.Var, e2: TACSymbol.Var ->
+        ) { params: List<TACSymbol.Var>, e1: TACSymbol.Var, e2: TACSymbol.Var, isEqual: TACSymbol.Var ->
             check(params.size == storageBasis.params.size) {
                 "Mismatched tag sizes $params vs ${storageBasis.params}"
             }
             CommandWithRequiredDecls(
                 SnippetCmd.CVLSnippetCmd.GhostWitnessComparison(
                     parameters = params,
-                    resultSymbol = output,
+                    resultSymbol = isEqual,
                     p1 = fv1.first to e1,
                     p2 = fv2.first to e2,
                     basis = storageBasis
@@ -223,15 +240,13 @@ internal object SkolemizationGenerator : StorageComparisonDispatcher {
     ): CommandWithRequiredDecls<TACCmd.Simple> {
         val v1 = fv1.second
         val v2 = fv2.second
-        check(eq) {
-            "Attempted to use skolemization version on inequality check on $fv1 and $fv2"
-        }
         check(v1.tag == Tag.WordMap && v2.tag == Tag.WordMap)
         return generateMapComparison(
             p = listOf(Tag.Bit256),
             m1 = fv1.second,
             m2 = fv2.second,
             elemTag = Tag.Bit256,
+            isEq = eq,
             outputVar = output,
             gen = { params, base, lhs ->
                 check(params.size == 1) {
@@ -244,7 +259,7 @@ internal object SkolemizationGenerator : StorageComparisonDispatcher {
                     meta = MetaMap(TACMeta.CVL_STORAGE_COMPARISON)
                 )
             }
-        ) { params: List<TACSymbol.Var>, e1: TACSymbol.Var, e2: TACSymbol.Var ->
+        ) { params: List<TACSymbol.Var>, e1: TACSymbol.Var, e2: TACSymbol.Var, isEqual: TACSymbol.Var ->
             /**
              * This is a little more complicated than the ghost map case. Here, we want to capture the witness
              * storage key (for parsing out counterexample paths):
@@ -281,12 +296,12 @@ internal object SkolemizationGenerator : StorageComparisonDispatcher {
                         typeValue = v1.meta.find(TACMeta.STORAGE_TYPE),
                         p1 = fv1.first to e1,
                         p2 = fv2.first to e2,
-                        resultSymbol = output,
+                        resultSymbol = isEqual,
                         basis = storageBasis,
                         baseMap = v1,
                         witnessSymbol = skeyWitness
                     ).toAnnotation(),
-                ), skeyWitness, e1, e2, output, skolemVar
+                ), skeyWitness, e1, e2, isEqual, skolemVar
             )
         }
     }
