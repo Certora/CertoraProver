@@ -913,6 +913,161 @@ class NPDomainTest {
             }
         }
     }
+
+    /**
+     * Block 1 has a reachable assert, then an assume that the forward analysis finds infeasible, then another assert.
+     * Bottom at the assume only says that the last assert is unreachable: the first assert still is, and so are
+     * block 1 and its predecessor.
+     */
+    @Test
+    fun `assert before an infeasible assume in the same block stays reachable`() {
+        val cfg = SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                r2 = 0
+                goto(1)
+            }
+            bb(1) {
+                assert(CondOp.EQ(r3, r4)) // reachable
+                assume(CondOp.EQ(r2, 1)) // infeasible because r2 is 0
+                assert(CondOp.EQ(r5, 0)) // unreachable
+                exit()
+            }
+        }
+
+        println("$cfg")
+
+        ConfigScope(SolanaConfig.SlicerBackPropagateThroughAsserts, false).use {
+            val np = NPAnalysis(cfg, globals, memSummaries)
+            for (i in 0L..1L) {
+                val absVal = np.getPreconditionsAtEntry(Label.Address(i))
+                check(absVal != null) { "No preconditions for label $i" }
+                println("Preconditions at entry of $i=$absVal")
+                Assertions.assertEquals(false, absVal.isBottom())
+            }
+
+            // The assume is not ignored: after the first assert, no assert is reachable
+            val block = cfg.getBlock(Label.Address(1))
+            check(block != null) { "No block for label 1" }
+            val firstAssert = block.getLocatedInstructions().first { it.inst is SbfInstruction.Assert }
+            val absValAfterFirstAssert = np.populatePreconditionsAtInstruction(Label.Address(1))[firstAssert]
+            check(absValAfterFirstAssert != null) { "No preconditions after $firstAssert" }
+            println("Preconditions after $firstAssert=$absValAfterFirstAssert")
+            Assertions.assertEquals(true, absValAfterFirstAssert.isBottom())
+        }
+    }
+
+    /**
+     * As the previous test, but through the slicer. Block 3 has two predecessors that the slicer cannot fold into it.
+     * If the entry of block 3 were unreachable, the slicer would mark blocks 0, 1 and 2 as unreachable, and no
+     * assert would be left.
+     */
+    @Test
+    fun `slicer keeps an assert before an infeasible assume in the same block`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                r2 = 0
+                br(CondOp.EQ(r6, 0), 1, 2)
+            }
+            bb(1) {
+                BinOp.ADD(r7, 1)
+                goto(3)
+            }
+            bb(2) {
+                BinOp.ADD(r7, 2)
+                goto(3)
+            }
+            bb(3) {
+                assert(CondOp.EQ(r3, r4)) // reachable
+                assume(CondOp.EQ(r2, 1)) // infeasible because r2 is 0
+                assert(CondOp.EQ(r5, 0)) // unreachable
+                exit()
+            }
+        }
+        cfg.lowerBranchesIntoAssume()
+        println("$cfg")
+
+        ConfigScope(SolanaConfig.SlicerBackPropagateThroughAsserts, false).use {
+            val (hasAssertions, slicedProg) = sliceAssertions(
+                MutableSbfCallGraph(mutableListOf(cfg), setOf("test"), globals),
+                memSummaries
+            )
+            val slicedCfg = slicedProg.getCFG("test")
+            check(slicedCfg != null)
+            println("$slicedCfg")
+
+            Assertions.assertEquals(true, hasAssertions)
+            val reachableAssert = slicedCfg.getBlocks().values.flatMap { it.getInstructions() }.any { inst ->
+                inst is SbfInstruction.Assert && inst.cond.left == Value.Reg(SbfRegister.R3)
+            }
+            Assertions.assertEquals(true, reachableAssert)
+        }
+    }
+
+    /**
+     * Block 1 is unreachable: an infeasible assume comes before its first assert. The first assert restarts the
+     * analysis after the second infeasible assume, but the entry of the block is still bottom, and so is the entry
+     * of its predecessor.
+     */
+    @Test
+    fun `infeasible assume before the first assert makes the block unreachable`() {
+        val cfg = SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                r2 = 0
+                goto(1)
+            }
+            bb(1) {
+                r6 = 7 // the analysis stops here: no assert is left before the first assume
+                assume(CondOp.EQ(r2, 1)) // infeasible because r2 is 0
+                assert(CondOp.EQ(r3, r4))
+                assume(CondOp.EQ(r2, 2)) // infeasible because r2 is 0
+                assert(CondOp.EQ(r5, 0))
+                exit()
+            }
+        }
+
+        println("$cfg")
+
+        ConfigScope(SolanaConfig.SlicerBackPropagateThroughAsserts, false).use {
+            val np = NPAnalysis(cfg, globals, memSummaries)
+            for (i in 0L..1L) {
+                val absVal = np.getPreconditionsAtEntry(Label.Address(i))
+                check(absVal != null) { "No preconditions for label $i" }
+                println("Preconditions at entry of $i=$absVal")
+                Assertions.assertEquals(true, absVal.isBottom())
+            }
+        }
+    }
+
+    /**
+     * As `assert before an infeasible assume in the same block stays reachable`, with a call to CVT_satisfy in the
+     * place of the first assert. The call is reachable, and so are block 1 and its predecessor.
+     */
+    @Test
+    fun `satisfy before an infeasible assume in the same block stays reachable`() {
+        val cfg = SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                r6 = 0
+                goto(1)
+            }
+            bb(1) {
+                r1 = 1
+                "CVT_satisfy"() // reachable
+                assume(CondOp.EQ(r6, 1)) // infeasible because r6 is 0
+                assert(CondOp.EQ(r5, 0)) // unreachable
+                exit()
+            }
+        }
+
+        println("$cfg")
+
+        ConfigScope(SolanaConfig.SlicerBackPropagateThroughAsserts, false).use {
+            val np = NPAnalysis(cfg, globals, memSummaries)
+            for (i in 0L..1L) {
+                val absVal = np.getPreconditionsAtEntry(Label.Address(i))
+                check(absVal != null) { "No preconditions for label $i" }
+                println("Preconditions at entry of $i=$absVal")
+                Assertions.assertEquals(false, absVal.isBottom())
+            }
+        }
+    }
 }
-
-

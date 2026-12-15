@@ -1058,13 +1058,22 @@ data class NPDomain<D, TNum, TOffset>(
     }
 
 
+    /**
+     * Whether the transfer function of this instruction returns a non-bottom state when the state is bottom.
+     * Only an assertion and a call to `CVT_satisfy` do: each is a new start for the backward analysis.
+     * With [SolanaConfig.SlicerBackPropagateThroughAsserts] no instruction does.
+     */
+    private fun SbfInstruction.restartsFromBottom(): Boolean =
+        (this is SbfInstruction.Assert || isSatisfy()) && !SolanaConfig.SlicerBackPropagateThroughAsserts.get()
+
     private fun analyze(locatedInst: LocatedSbfInstruction, vFac: VariableFactory,
                         registerTypes: AnalysisRegisterTypes<D, TNum, TOffset>): NPDomain<D, TNum, TOffset> {
-        if (isBottom()) {
+        val inst = locatedInst.inst
+        if (isBottom() && !inst.restartsFromBottom()) {
             return this
         }
 
-        return when (val inst = locatedInst.inst) {
+        return when (inst) {
             is SbfInstruction.Assume -> {
                 analyzeAssume(inst.cond, locatedInst, vFac, registerTypes)
                     .refineWithEqualities(locatedInst, vFac, registerTypes)
@@ -1085,6 +1094,8 @@ data class NPDomain<D, TNum, TOffset>(
                     // which is not what we want.
                     this
                 } else {
+                    // The state can be bottom here: no assertion after this one is reachable. This assertion is,
+                    // so the necessary preconditions to reach some assertion are again true.
                     mkTrue(sbfTypeFac)
                 }
             }
@@ -1098,7 +1109,13 @@ data class NPDomain<D, TNum, TOffset>(
                 analyzeMem(locatedInst, vFac, registerTypes)
             }
             is SbfInstruction.Call -> {
-                analyzeCall(locatedInst, vFac, registerTypes)
+                if (inst.restartsFromBottom()) {
+                    // A call to CVT_satisfy. As for an assertion, the state can be bottom here, and the necessary
+                    // preconditions to reach the call are true.
+                    mkTrue(sbfTypeFac)
+                } else {
+                    analyzeCall(locatedInst, vFac, registerTypes)
+                }
             }
             is SbfInstruction.CallReg -> {
                 havoc(RegisterVariable(Value.Reg(SbfRegister.R0), vFac))
@@ -1138,8 +1155,29 @@ data class NPDomain<D, TNum, TOffset>(
 
         val outInst = mutableMapOf<LocatedSbfInstruction, NPDomain<D, TNum, TOffset>>()
         var curVal = this
-        if (curVal.isBottom()) {
-            return Pair(curVal, outInst)
+
+        // Bottom at an instruction means that no assertion or call to CVT_satisfy **after** it is reachable. One
+        // before it in the block is still reachable, and its transfer function makes the state non-bottom again.
+        // So bottom is the state at the entry of the block only if none is left to analyze.
+        // This is the position of the first one in the block, or -1. It is computed on demand, so that a block
+        // that is analyzed from a non-bottom state, or from bottom without any of them, pays nothing for it.
+        var cachedFirstRestartPos: Int? = null
+        fun firstRestartPos(): Int {
+            val cached = cachedFirstRestartPos
+            if (cached != null) {
+                return cached
+            }
+            val pos = if (SolanaConfig.SlicerBackPropagateThroughAsserts.get()) {
+                -1
+            } else {
+                b.getInstructions().indexOfFirst { it.restartsFromBottom() }
+            }
+            cachedFirstRestartPos = pos
+            return pos
+        }
+
+        if (curVal.isBottom() && firstRestartPos() < 0) {
+            return curVal to outInst
         }
 
         val isSink = b.getSuccs().isEmpty()
@@ -1159,7 +1197,10 @@ data class NPDomain<D, TNum, TOffset>(
             dbg { "Backward scalar analysis of ${b.getLabel()}::${locInst.inst}"}
 
             if (curVal.isBottom()) {
-                return curVal to outInst
+                val restartPos = firstRestartPos()
+                if (restartPos < 0 || locInst.pos < restartPos) {
+                    return curVal to outInst
+                }
             }
 
             analyzedLastAssert = analyzedLastAssert.or(locInst.inst.isAssertOrSatisfy())
