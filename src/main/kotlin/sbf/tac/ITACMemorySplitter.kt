@@ -49,6 +49,59 @@ interface TACMemSplitter {
     fun getTACMemoryFromSummary(locInst: LocatedSbfInstruction): List<SummaryArgInfo>?
 
 
+    /**
+     * @param locInst a call without a summary that may write memory (see [sbf.domains.UnresolvedCallMemory.Writes]).
+     * @return the memory the call may write. If inst is not reachable then it returns null.
+     */
+    fun getTACMemoryFromUnresolvedCall(locInst: LocatedSbfInstruction): UnresolvedCallInfo?
+
+    /** The memory that a call without a summary may write **/
+    sealed class UnresolvedCallInfo {
+        /** This splitter does not know the memory reachable from the arguments: the call writes nothing **/
+        object NotModeled : UnresolvedCallInfo()
+
+        /**
+         * @param stackVars the stack variables the call may write
+         * @param maps the byte maps the call may write
+         * @param restoredPointers the pointers in [maps] that the call leaves unchanged, each after the pointer
+         *   it is read through
+         * @param assumptions what the encoding assumes about the callee
+         */
+        data class Writes(
+            val stackVars: List<TACByteStackVariable>,
+            val maps: List<TACByteMapVariable>,
+            val restoredPointers: List<RestoredPointer>,
+            val assumptions: UnresolvedCallAssumptions,
+        ) : UnresolvedCallInfo()
+    }
+
+    /** Where the address of a [RestoredPointer] comes from **/
+    sealed class PointerSource {
+        data class Reg(val reg: SbfRegister) : PointerSource()
+        data class Stack(val v: TACByteStackVariable) : PointerSource()
+        data class Restored(val pointer: RestoredPointer) : PointerSource()
+    }
+
+    /** The 8-byte pointer in [map] at [delta] bytes from the value of [source] **/
+    data class RestoredPointer(val map: TACByteMapVariable, val source: PointerSource, val delta: Long)
+
+    /**
+     * What the encoding of a call without a summary assumes, each as the number of locations it affects.
+     *
+     * @param unchangedPointers pointers in the written memory: the call does not change them
+     * @param unknownTargets pointers whose target is not statically known (a stack offset, or a stack field that the
+     *   pointer analysis does not track): the call writes nothing through them
+     * @param stackPointersInMemory stack pointers held outside the written stack: the call writes nothing through them
+     * @param untrackedPointerArgs non-stack pointer arguments that the pointer analysis does not track: the call
+     *   writes nothing through them
+     */
+    data class UnresolvedCallAssumptions(
+        val unchangedPointers: Int,
+        val unknownTargets: Int,
+        val stackPointersInMemory: Int,
+        val untrackedPointerArgs: Int,
+    )
+
     /** Represent a memory load or store instructions in TAC **/
     sealed class LoadOrStoreInfo
 

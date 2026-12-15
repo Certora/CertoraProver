@@ -373,7 +373,7 @@ class DataDependencyAnalysis(private val target: LocatedSbfInstruction,
     /** External calls are sources of data dependencies **/
     private fun applyDDASummaries(inState: DataDepsState, cmd: LocatedSbfInstruction): DataDepsState {
         class DataDepSummaryVisitor(var state: DataDepsState): SummaryVisitor {
-            override fun noSummaryFound(locInst: LocatedSbfInstruction) {}
+            override fun noSummaryFound(locInst: LocatedSbfInstruction, memory: UnresolvedCallMemory) {}
             override fun processReturnArgument(locInst: LocatedSbfInstruction, type /*unused*/: MemSummaryArgumentType) {
                 state = state.kill(RegisterVariable(Value.Reg(SbfRegister.R0), vFac))
             }
@@ -557,7 +557,7 @@ class DataDependencyAnalysis(private val target: LocatedSbfInstruction,
 
     private fun processDDASummaries(inState: DataDepsState, cmd: LocatedSbfInstruction) {
         class ProcessDataDepSummaryVisitor: SummaryVisitor {
-            override fun noSummaryFound(locInst: LocatedSbfInstruction) {}
+            override fun noSummaryFound(locInst: LocatedSbfInstruction, memory: UnresolvedCallMemory) {}
             override fun processReturnArgument(locInst: LocatedSbfInstruction, type: MemSummaryArgumentType) {
                 addSource(RegisterVariable(Value.Reg(SbfRegister.R0), vFac), locInst, inState)
             }

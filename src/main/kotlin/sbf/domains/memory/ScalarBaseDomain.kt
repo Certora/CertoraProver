@@ -486,6 +486,15 @@ class ScalarBaseDomain<ScalarValue>(
         }
     }
 
+    /** Remove every entry that [writes] may change: all in its ranges but the pointer slots */
+    fun havocStack(writes: UnresolvedCallStackWrites) {
+        for (range in writes.ranges) {
+            removeStackSliceIf(range.start, range.size, onlyPartial = false) { k ->
+                !writes.isPointerSlot(k.offset, k.width.toLong())
+            }
+        }
+    }
+
     fun removeStack() {
         stack = StackEnvironment.makeTop()
     }
@@ -514,12 +523,17 @@ class ScalarBaseDomain<ScalarValue>(
     fun<D, TNum, TOffset> analyzeExternalCall(
         locInst: LocatedSbfInstruction,
         scalars: D,
-        memSummaries: MemorySummaries
+        globalState: GlobalState
     ) where TNum: INumValue<TNum>,
             TOffset: IOffset<TOffset>,
             D: ScalarValueProvider<TNum, TOffset>  {
         class ScalarPredicateSummaryVisitor: SummaryVisitor {
-            override fun noSummaryFound(locInst: LocatedSbfInstruction) {
+            override fun noSummaryFound(locInst: LocatedSbfInstruction, memory: UnresolvedCallMemory) {
+                if (memory is UnresolvedCallMemory.Writes) {
+                    havocStack(
+                        unresolvedCallStackWrites(memory, scalars, globalState.globals.elf.useDynamicFrames())
+                    )
+                }
                 forget(Value.Reg(SbfRegister.R0))
             }
             override fun processReturnArgument(locInst: LocatedSbfInstruction, type: MemSummaryArgumentType) {
@@ -540,7 +554,7 @@ class ScalarBaseDomain<ScalarValue>(
             }
         }
         val vis = ScalarPredicateSummaryVisitor()
-        memSummaries.visitSummary(locInst, vis)
+        globalState.memSummaries.visitSummary(locInst, vis)
     }
 
     /**

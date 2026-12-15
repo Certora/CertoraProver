@@ -44,6 +44,8 @@ class DummyMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlag
         )
     override fun getTACMemoryFromSummary(locInst: LocatedSbfInstruction) =
         listOf<TACMemSplitter.SummaryArgInfo>()
+    override fun getTACMemoryFromUnresolvedCall(locInst: LocatedSbfInstruction) =
+        TACMemSplitter.UnresolvedCallInfo.NotModeled
     override fun getTACMemoryFromMemIntrinsic(locInst: LocatedSbfInstruction): TACMemSplitter.MemInstrinsicsInfo  {
         val inst = locInst.inst
         check(inst is SbfInstruction.Call)
@@ -137,6 +139,8 @@ internal fun <TFlags : IPTANodeFlags<TFlags>> TACVariableFactory<TFlags>.storeIn
  *  If not, the precise encoding of sol_memcmp cannot be done, and we resort to the imprecise one.
  **/
 
+private const val POINTER_BYTES = 8L
+
 class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> (
                      private val cfg: SbfCFG,
                      private val vFac: TACVariableFactory<TFlags>,
@@ -150,6 +154,8 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
     private val memInstTACMap: MutableMap<LocatedSbfInstruction, TACMemSplitter.MemInstrinsicsInfo> = mutableMapOf()
     /* For summarized calls */
     private val callTACMap: MutableMap<LocatedSbfInstruction, List<TACMemSplitter.SummaryArgInfo>> = mutableMapOf()
+    /* For calls without a summary that write through their arguments */
+    private val unresolvedCallMap: MutableMap<LocatedSbfInstruction, PTAUnresolvedCallInfo<TFlags>> = mutableMapOf()
 
     init {
         // pre-compute [memTACMap], [memInstTACMap], and [callTACMap] using the Memory domain results
@@ -169,6 +175,26 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
     override fun getTACMemoryFromSummary(locInst: LocatedSbfInstruction): List<TACMemSplitter.SummaryArgInfo>? {
         check(locInst.inst is SbfInstruction.Call) {"precondition of getTACMemory fails"}
         return callTACMap[locInst]
+    }
+
+    override fun getTACMemoryFromUnresolvedCall(locInst: LocatedSbfInstruction): TACMemSplitter.UnresolvedCallInfo? {
+        check(locInst.inst is SbfInstruction.Call) {"precondition of getTACMemoryFromUnresolvedCall fails"}
+        val info = unresolvedCallMap[locInst] ?: return null
+        val pointerSlots = info.stack.pointerSlots + info.ptaPointerSlots
+        val stackVars = info.stack.ranges.flatMap { range ->
+            vFac.getByteStackVarsIn(range.start - (POINTER_BYTES - 1), range.end)
+        }.filter { it.offset.v !in pointerSlots }
+        return TACMemSplitter.UnresolvedCallInfo.Writes(
+            stackVars,
+            info.maps,
+            info.restoredPointers,
+            TACMemSplitter.UnresolvedCallAssumptions(
+                unchangedPointers = pointerSlots.size + info.restoredPointers.size,
+                unknownTargets = info.unknownTargets,
+                stackPointersInMemory = info.stackPointersInMemory,
+                untrackedPointerArgs = info.untrackedPointerArgs,
+            )
+        )
     }
 
     /* Private methods */
@@ -323,6 +349,29 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
     ): PTAMemoryInfo<Flags>()
 
     /**
+     * The memory that a call without a summary may write, from the state right before the call.
+     *
+     * @param stack the stack it may write, from the scalar domain
+     * @param ptaPointerSlots the stack slots that [stack] covers whole and that the pointer analysis links to a
+     *   pointer: the call leaves them unchanged
+     * @param maps the byte maps of the non-stack nodes reachable from the arguments and from the stack it may write
+     * @param restoredPointers the pointers in [maps] at a known address
+     * @param unknownTargets the pointers whose target is not known: stack pointers at an unknown offset, and stack
+     *   fields in [stack] that the pointer analysis does not track
+     * @param stackPointersInMemory the stack pointers in [maps], or in [stack], to stack outside [stack]
+     * @param untrackedPointerArgs the non-stack pointer arguments without a cell in the pointer analysis
+     */
+    data class PTAUnresolvedCallInfo<Flags: IPTANodeFlags<Flags>>(
+        val stack: UnresolvedCallStackWrites,
+        val ptaPointerSlots: Set<Long>,
+        val maps: List<TACByteMapVariable>,
+        val restoredPointers: List<TACMemSplitter.RestoredPointer>,
+        val unknownTargets: Int,
+        val stackPointersInMemory: Int,
+        val untrackedPointerArgs: Int,
+    ): PTAMemoryInfo<Flags>()
+
+    /**
      * Populate [memTACMap], [callTACMap], and [memInstTACMap]
      *
      * Since invariants are only stored at the level of basic block,
@@ -338,7 +387,9 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
         timeIt("re-running memory analysis to replay invariants") {
             val listener = MemoryPartitioningListener<TNum, TOffset, TFlags>(
                 ::encodePTAtoTAC,
-                analysis.memSummaries
+                analysis.memSummaries,
+                vFac,
+                analysis.globals.elf.useDynamicFrames()
             )
             for (block in cfg.getBlocks().values) {
                 val absVal = analysis.getPre(block.getLabel())
@@ -363,6 +414,7 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
             memTACMap[locInst] = processLoadOrStore(memInfo, inst)
         } else if (inst is SbfInstruction.Call){
             when(memInfo) {
+                is PTAUnresolvedCallInfo<TFlags> -> unresolvedCallMap[locInst] = memInfo
                 is PTACallInfo<TFlags> ->  {
                     /**
                      * SBF to SBF call for which a user-provided summary is available
@@ -753,7 +805,9 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
      **/
     class MemoryPartitioningListener<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> (
             private val tacEncoder: (locInst: LocatedSbfInstruction, memInfo: PTAMemoryInfo<TFlags>) -> Unit,
-            private val memSummaries: MemorySummaries
+            private val memSummaries: MemorySummaries,
+            private val vFac: TACVariableFactory<TFlags>,
+            private val useDynamicFrames: Boolean,
     ) : InstructionListener<MemoryDomain<TNum, TOffset, TFlags>> {
         override fun instructionEvent(locInst: LocatedSbfInstruction,
                                       pre: MemoryDomain<TNum, TOffset, TFlags>,
@@ -974,7 +1028,7 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                 }
             }
 
-            override fun noSummaryFound(locInst: LocatedSbfInstruction) {}
+            override fun noSummaryFound(locInst: LocatedSbfInstruction, memory: UnresolvedCallMemory) {}
 
             override fun processReturnArgument(locInst: LocatedSbfInstruction, type: MemSummaryArgumentType) {}
 
@@ -998,6 +1052,149 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
             }
 
             fun getPTAMemInfo() = PTACallInfo(sumFields)
+        }
+
+        /**
+         * The memory that a call with effect [memory] may write, given [pre].
+         *
+         * Pointers are followed from the arguments and, for [UnresolvedCallMemory.WritesThroughArgs], from the stack
+         * the call may write, through the links of the points-to graph. A non-stack object that
+         * [UnresolvedCallMemory.WritesBytes] writes is havoced whole, and the pointers in it are not followed. A
+         * pointer at a known address is restored: the object a register or a restored pointer points to has its base
+         * at the pointer minus the offset of the cell, and its fields are at known offsets from that base. Fields of a
+         * summarized node, and of a node reached through a pointer that is not restored, are only havoced. A stack
+         * pointer that the written range covers only in part is havoced, and so is a word the pointer analysis cannot
+         * tell is a pointer (see `isPointerTarget`). Integers, and nodes that can only be globals, are not written: an
+         * SBF program has no writable static data.
+         */
+        private fun getUnresolvedCallInfo(
+            memory: UnresolvedCallMemory.Writes,
+            pre: MemoryDomain<TNum, TOffset, TFlags>
+        ): PTAUnresolvedCallInfo<TFlags> {
+            val g = pre.getPTAGraph()
+            val stackNode = g.getStack()
+            val stack = unresolvedCallStackWrites(memory, pre, useDynamicFrames)
+            val followsPointers = memory is UnresolvedCallMemory.WritesThroughArgs
+
+            fun isWritable(n: PTANode<TFlags>): Boolean {
+                val flags = n.flags
+                val onlyGlobal = flags.isMayGlobal && !flags.isMayHeap && !flags.isMayExternal && !flags.isMayStack
+                return !n.mustBeInteger() && !onlyGlobal
+            }
+
+            /**
+             * A word whose target is [n] holds a pointer. A word read before it was written also links to a node,
+             * which is fresh and external whatever the word holds, so that alone is no evidence.
+             */
+            fun isPointerTarget(n: PTANode<TFlags>): Boolean {
+                val flags = n.flags
+                return !n.mustBeInteger() &&
+                    (flags.isMayHeap || flags.isMayStack || flags.isMayGlobal ||
+                        flags.access != NodeAccess.None || n.getSuccs().isNotEmpty())
+            }
+
+            var untrackedPointerArgs = 0
+            var stackPointersInMemory = 0
+            val ptaPointerSlots = mutableSetOf<Long>()
+            val maps = linkedSetOf<TACByteMapVariable>()
+            val restoredPointers = mutableListOf<TACMemSplitter.RestoredPointer>()
+            // A cell the call may write through, and where the pointer to it comes from if its value is known
+            val worklist = ArrayDeque<Pair<PTACell<TFlags>, TACMemSplitter.PointerSource?>>()
+
+            fun follow(c: PTACell<TFlags>, source: TACMemSplitter.PointerSource?) {
+                val n = c.getNode()
+                if (n == stackNode) {
+                    if (!stack.contains(c.getOffset().v)) {
+                        stackPointersInMemory++
+                    }
+                } else if (isWritable(n)) {
+                    worklist.add(c to source)
+                }
+            }
+
+            for (reg in memory.args) {
+                val r = Value.Reg(reg)
+                val sc = g.getRegCell(r)
+                if (sc == null) {
+                    val type = pre.getAsScalarValue(r).type()
+                    if (type is SbfType.PointerType && type !is SbfType.PointerType.Stack) {
+                        untrackedPointerArgs++
+                    }
+                } else if (sc.getNode() != stackNode) {
+                    if (sc.isConcrete()) {
+                        follow(sc.concretize(), TACMemSplitter.PointerSource.Reg(reg))
+                    } else {
+                        follow(sc.getNode().createCell(0), null)
+                    }
+                }
+            }
+
+            var unknownTargets = stack.unknownOffsets
+            for (range in stack.ranges) {
+                if (followsPointers) {
+                    unknownTargets += g.getUntrackedStackFields(range.start, range.size).size
+                    g.getUnmaterializedStackTargets(range.start, range.size).forEach { follow(it, null) }
+                }
+                for (link in stackNode.getLinksInRange(PTAOffset(range.start), range.size, isStrict = false)) {
+                    if (link.cell.getNode().mustBeInteger()) {
+                        continue
+                    }
+                    val fieldStart = link.field.offset.v
+                    if (link.field.size.toLong() == POINTER_BYTES &&
+                        fieldStart >= range.start && fieldStart + POINTER_BYTES <= range.end &&
+                        isPointerTarget(link.cell.getNode())) {
+                        ptaPointerSlots += fieldStart
+                    }
+                    if (!followsPointers) {
+                        continue
+                    }
+                    val source = if (link.field.size.toLong() == POINTER_BYTES) {
+                        TACMemSplitter.PointerSource.Stack(vFac.getByteStackVar(link.field.offset))
+                    } else {
+                        null
+                    }
+                    follow(link.cell, source)
+                }
+            }
+
+            val visitedWithSource = mutableSetOf<PTANode<TFlags>>()
+            val visited = mutableSetOf<PTANode<TFlags>>()
+            while (worklist.isNotEmpty()) {
+                val (c, source) = worklist.removeFirst()
+                val n = c.getNode()
+                // A node is traversed once, and again if it is first reached through an unknown pointer
+                val restores = source != null && n.isExactNode() && visitedWithSource.add(n)
+                if (!visited.add(n) && !restores) {
+                    continue
+                }
+                val map = vFac.getByteMapVar(n)
+                maps += map
+                for ((field, succ) in n.getSuccs()) {
+                    if (succ.getNode().mustBeInteger()) {
+                        continue
+                    }
+                    val isPointer = field.size.toLong() == POINTER_BYTES && isPointerTarget(succ.getNode())
+                    val restored = if (restores && isPointer) {
+                        TACMemSplitter.RestoredPointer(map, checkNotNull(source), field.offset.v - c.getOffset().v)
+                            .also { restoredPointers += it }
+                    } else {
+                        null
+                    }
+                    if (followsPointers) {
+                        follow(succ, restored?.let { TACMemSplitter.PointerSource.Restored(it) })
+                    }
+                }
+            }
+
+            return PTAUnresolvedCallInfo(
+                stack,
+                ptaPointerSlots,
+                maps.toList(),
+                restoredPointers,
+                unknownTargets,
+                stackPointersInMemory,
+                untrackedPointerArgs
+            )
         }
 
         /** Get concrete cell pointed by r10 **/
@@ -1115,7 +1312,13 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                             else -> {}
                         }
 
-                        null
+                        if (memSummaries.getSummary(inst.name) == null) {
+                            (unresolvedCallMemory(inst) as? UnresolvedCallMemory.Writes)?.let {
+                                getUnresolvedCallInfo(it, pre)
+                            }
+                        } else {
+                            null
+                        }
                     }
                     else -> {
                         null

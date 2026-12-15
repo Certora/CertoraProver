@@ -1242,7 +1242,11 @@ class MemEqualityPredicateDomain<Flags: IPTANodeFlags<Flags>>(
         memoryAbsVal: MemoryDomain<TNum, TOffset, Flags>
     ) {
         class MemEqualityPredicateSummaryVisitor: SummaryVisitor {
-            override fun noSummaryFound(locInst: LocatedSbfInstruction) {
+            override fun noSummaryFound(locInst: LocatedSbfInstruction, memory: UnresolvedCallMemory) {
+                when (memory) {
+                    is UnresolvedCallMemory.Writes -> memcmpSet = SetOfMemEqualityPredicate()
+                    UnresolvedCallMemory.Unchanged, is UnresolvedCallMemory.AssumedUnchanged -> {}
+                }
                 forget(Value.Reg(SbfRegister.R0))
             }
             override fun processReturnArgument(locInst: LocatedSbfInstruction, type: MemSummaryArgumentType) {

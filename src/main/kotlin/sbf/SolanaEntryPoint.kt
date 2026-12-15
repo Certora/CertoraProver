@@ -672,6 +672,7 @@ private fun addDefaultSummaries(memSummaries: MemorySummaries) {
     SolanaFunction.addSummaries(memSummaries)
     CompilerRtFunction.addSummaries(memSummaries)
     AbortFunctions.addSummaries(memSummaries)
+    AnchorFunctions.addSummaries(memSummaries)
 }
 
 /**

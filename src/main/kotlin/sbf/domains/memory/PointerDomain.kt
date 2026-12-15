@@ -2029,6 +2029,19 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
         return sc
     }
 
+    /** The cells that the unmaterialized stack bytes overlapping `[start, start+size)` point to **/
+    fun getUnmaterializedStackTargets(start: Long, size: Long): List<PTACell<Flags>> {
+        val targets = mutableListOf<PTACell<Flags>>()
+        unmaterializedStack.forEachOverlapping(start, start + size - 1) { _, c -> targets += c }
+        return targets
+    }
+
+    /** The stack fields overlapping `[start, start+size)` that might point anywhere **/
+    fun getUntrackedStackFields(start: Long, size: Long): List<PTAField> {
+        val range = FiniteInterval.mkInterval(start, size)
+        return untrackedStackFields.filter { it.toInterval().overlap(range) }
+    }
+
     /** Return the special node that represents the program stack **/
     fun getStack(msg: String = "getStack failed because stack node is not exact"): PTANode<Flags> {
         val stackC = getRegCell(Value.Reg(SbfRegister.R10))
@@ -5306,7 +5319,7 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
 
         class PointerSummaryVisitor: SummaryVisitor {
             private var curArg: Int = 1
-            override fun noSummaryFound(locInst: LocatedSbfInstruction) {
+            override fun noSummaryFound(locInst: LocatedSbfInstruction, memory: UnresolvedCallMemory) {
                 forget(Value.Reg(SbfRegister.R0))
                 warn { "The pointer domain summarized ${locInst.inst} by only havocing r0" }
             }

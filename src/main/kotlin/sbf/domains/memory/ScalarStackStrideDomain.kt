@@ -646,8 +646,7 @@ class StackStridePredicateDomain(
     /** Return true iff [locInst] is a call to a CVT function **/
     private fun<TNum, TOffset, TScalarDom> analyzeCVTCall(
         locInst: LocatedSbfInstruction,
-        scalars: TScalarDom,
-        memSummaries: MemorySummaries
+        scalars: TScalarDom
     ): Boolean
         where TNum : INumValue<TNum>,
               TOffset : IOffset<TOffset>,
@@ -681,7 +680,7 @@ class StackStridePredicateDomain(
             }
             else -> {}
         }
-        base.analyzeExternalCall(locInst, scalars, memSummaries)
+        base.analyzeExternalCall(locInst, scalars, globalState)
         return true
     }
 
@@ -689,8 +688,7 @@ class StackStridePredicateDomain(
     /** Return true iff [locInst] is a call to a Solana syscall **/
     private fun<TNum, TOffset, TScalarDom> analyzeSolanaCall(
         locInst: LocatedSbfInstruction,
-        scalars: TScalarDom,
-        memSummaries: MemorySummaries
+        scalars: TScalarDom
     ): Boolean
         where TNum : INumValue<TNum>,
               TOffset : IOffset<TOffset>,
@@ -705,28 +703,27 @@ class StackStridePredicateDomain(
             SolanaFunction.SOL_MEMCPY_TRUNC,
             SolanaFunction.SOL_MEMMOVE,
             SolanaFunction.SOL_MEMSET -> base.analyzeMemIntrinsics(locInst, scalars)
-            else -> base.analyzeExternalCall(locInst, scalars, memSummaries)
+            else -> base.analyzeExternalCall(locInst, scalars, globalState)
         }
         return true
     }
 
     private fun<TNum, TOffset, TScalarDom> analyzeCall(
         locInst: LocatedSbfInstruction,
-        scalars: TScalarDom,
-        memSummaries: MemorySummaries
+        scalars: TScalarDom
     ) where TNum : INumValue<TNum>,
             TOffset : IOffset<TOffset>,
             TScalarDom: ScalarValueProvider<TNum, TOffset> {
-        if (analyzeCVTCall(locInst, scalars, memSummaries)) {
+        if (analyzeCVTCall(locInst, scalars)) {
             return
         }
 
-        if (analyzeSolanaCall(locInst, scalars, memSummaries)) {
+        if (analyzeSolanaCall(locInst, scalars)) {
             return
         }
 
         // default case
-        base.analyzeExternalCall(locInst, scalars, memSummaries)
+        base.analyzeExternalCall(locInst, scalars, globalState)
     }
 
     private fun<TNum, TOffset, TScalarDom> analyzeStore(
@@ -851,8 +848,7 @@ class StackStridePredicateDomain(
 
     fun<TNum, TOffset, TScalarDom> analyze(
         locInst: LocatedSbfInstruction,
-        scalars: TScalarDom,
-        memSummaries: MemorySummaries
+        scalars: TScalarDom
     ) where TNum : INumValue<TNum>,
             TOffset : IOffset<TOffset>,
             TScalarDom: ScalarValueProvider<TNum, TOffset> {
@@ -866,7 +862,7 @@ class StackStridePredicateDomain(
             when (s) {
                 is SbfInstruction.Un -> forget(s.dst)
                 is SbfInstruction.Bin -> analyzeBin(locInst, scalars)
-                is SbfInstruction.Call -> analyzeCall(locInst, scalars, memSummaries)
+                is SbfInstruction.Call -> analyzeCall(locInst, scalars)
                 is SbfInstruction.CallReg -> {}
                 is SbfInstruction.Select -> forget(s.dst)
                 is SbfInstruction.Havoc -> forget(s.dst)
@@ -1110,7 +1106,7 @@ class ScalarStackStridePredicateDomain<TNum: INumValue<TNum>, TOffset: IOffset<T
             }
 
             scalars.analyze(locInst, cfgInfo)
-            predicates.analyze(locInst, scalars, globalState.memSummaries)
+            predicates.analyze(locInst, scalars)
 
             if (SolanaConfig.UseScalarPredicateDomain.get()) {
                 if (inst is SbfInstruction.Assume) {

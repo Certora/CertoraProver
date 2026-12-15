@@ -115,6 +115,7 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
     }
     if (summary == null) {
         unsupportedCalls.add(inst.name)
+        cmds += translateUnresolvedCall(locInst)
     }
     return cmds
 }

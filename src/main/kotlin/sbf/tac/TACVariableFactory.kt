@@ -122,6 +122,10 @@ class TACVariableFactory<Flags: IPTANodeFlags<Flags>>(
         }
     }
 
+    /** The stack variables created so far at offsets in `[start, end)` **/
+    fun getByteStackVarsIn(start: Long, end: Long): List<TACByteStackVariable> =
+        byteStackCache.values.filter { it.offset.v in start until end }
+
     /** Map a cell [c] to a TAC ByteMap variable **/
     fun getByteMapVar(c: PTACell<Flags>): TACByteMapVariable = getByteMapVar(c.getNode())
 

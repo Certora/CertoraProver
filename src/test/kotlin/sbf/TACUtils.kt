@@ -39,6 +39,7 @@ import sbf.testing.SbfTestDSL
 import kotlinx.coroutines.runBlocking
 import vc.data.TACCmd
 import report.DummyLiveStatsReporter
+import sbf.callgraph.AnchorFunctions
 import sbf.callgraph.CompilerRtFunction
 import sbf.callgraph.SolanaFunction
 import sbf.disassembler.*
@@ -103,6 +104,7 @@ fun toTAC (cfg: SbfCFG,
     CVTFunction.addSummaries(memSummaries)
     SolanaFunction.addSummaries(memSummaries)
     CompilerRtFunction.addSummaries(memSummaries)
+    AnchorFunctions.addSummaries(memSummaries)
     extraSummaries.forEach { (name, summary) -> memSummaries.addSummary(name, summary) }
     val sbfTypesFac = ConstantSetSbfTypeFactory(SolanaConfig.ScalarMaxVals.get().toULong())
     val flagsFac = { BasicPTANodeFlags() }

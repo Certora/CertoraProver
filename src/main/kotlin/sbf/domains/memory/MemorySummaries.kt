@@ -119,7 +119,7 @@ typealias MemSummaryArguments = List<MemSummaryArgument>
 
 /** Convenient visitor to process all summary arguments **/
 interface SummaryVisitor {
-    fun noSummaryFound(locInst: LocatedSbfInstruction)
+    fun noSummaryFound(locInst: LocatedSbfInstruction, memory: UnresolvedCallMemory)
 
     /** After function call to [locInst] the type of r0 is [type] **/
     fun processReturnArgument(locInst: LocatedSbfInstruction, type: MemSummaryArgumentType)
@@ -197,7 +197,7 @@ class MemorySummaries private constructor(
         check(inst is SbfInstruction.Call) {"visitSummary expects a call instead of $inst"}
         val summary = getSummary(inst.name)
         if (summary == null) {
-            vis.noSummaryFound(locInst)
+            vis.noSummaryFound(locInst, unresolvedCallMemory(inst))
         } else {
             for (sumArg in summary.args) {
                 // We can have information about R0 but also if R0 is a pointer we can have information about
@@ -241,7 +241,7 @@ class MemorySummaries private constructor(
     <ANNOTATION>+ <FUNCTION_NAME>
 
     where
-      <ANNOTATION> ::= <ARGUMENT-TYPE> | "#[force]"
+      <ANNOTATION> ::= <ARGUMENT-TYPE> | "#[force]" | "#[reads_only]"
       <FUNCTION_NAME> is a regex
       <TYPE> = num | ptr_stack | ptr_input |  ptr_global | ptr_heap | ptr_external
       <ARGUMENT-TYPE> ::= "#[type(" [r0| (*i<W>)(r<R>+<O>)] ":" <TYPE> "(" <S> ")" ")"
@@ -261,6 +261,9 @@ class MemorySummaries private constructor(
          *    `#[type((*i<W>)(r<N>+<O>): TYPE)]` if the execution of the call succeeds then the type of `(*i<W>)(r<N>+<O>)` is `TYPE`
          *    `#[force]` the function is never inlined, so the summary always applies. This overrides the inlining file,
          *               including `#[inline]`.
+         *    `#[reads_only]` the function writes no memory: the memory its `num` types describe is read, not
+         *               havoced. Without a summary, a call may write all the memory reachable from its arguments
+         *               (see [UnresolvedCallMemory]). Without an r0 type, the type of `r0` is `any`.
          */
         fun readSpecFile(filename: String): MemorySummaries {
             val filenameFromSourcesDir = ArtifactFileUtils.wrapPathWith(filename, Config.getSourcesSubdirInInternal())
@@ -274,7 +277,11 @@ class MemorySummaries private constructor(
         @Suppress("ForbiddenMethodCall")
         private val forceRegex = """\s*\#\[\s*force\s*\]\s*""".toRegex()
 
-        fun isSummaryAnnotation(input: String) = argumentTypeRegex.matches(input) || forceRegex.matches(input)
+        @Suppress("ForbiddenMethodCall")
+        private val readsOnlyRegex = """\s*\#\[\s*reads_only\s*\]\s*""".toRegex()
+
+        fun isSummaryAnnotation(input: String) =
+            argumentTypeRegex.matches(input) || forceRegex.matches(input) || readsOnlyRegex.matches(input)
 
         @TestOnly
         @Suppress("ForbiddenMethodCall")
@@ -305,12 +312,17 @@ class MemorySummaries private constructor(
             // these two are reset inside the loop once the function name is read
             var argumentTypes = mutableListOf<MemSummaryArgument>()
             var overridesInlining = false
+            var readsOnly = false
             for (line in lines) {
                 if (line == "" || line.startsWith(";")) { // ; for comments
                     continue
                 }
                 if (forceRegex.matches(line)) {
                     overridesInlining = true
+                    continue
+                }
+                if (readsOnlyRegex.matches(line)) {
+                    readsOnly = true
                     continue
                 }
                 var matched = false
@@ -378,10 +390,23 @@ class MemorySummaries private constructor(
                     if (summaries.any {(x,_) -> x == regex}) {
                         throw CannotParseSummaryFile(line, filename, grammar,"Found duplicated regex $regex in $filename")
                     }
-                    summaries.add(Pair(regex, MemorySummary(argumentTypes, overridesInlining = overridesInlining)))
+                    if (readsOnly && argumentTypes.any { !it.isReturnValue && it.type != MemSummaryArgumentType.NUM }) {
+                        throw CannotParseSummaryFile(line, filename, grammar,
+                            "A `#[reads_only]` summary can only give memory the type num")
+                    }
+                    if (readsOnly && argumentTypes.none { it.isReturnValue }) {
+                        argumentTypes.add(MemSummaryArgument(SbfRegister.R0, type = MemSummaryArgumentType.ANY))
+                    }
+                    summaries.add(
+                        Pair(
+                            regex,
+                            MemorySummary(argumentTypes, overridesInlining = overridesInlining, onlyReadsArgs = readsOnly)
+                        )
+                    )
                     // reset for the next function
                     argumentTypes = mutableListOf()
                     overridesInlining = false
+                    readsOnly = false
                 }
             }
             return MemorySummaries(summaries)

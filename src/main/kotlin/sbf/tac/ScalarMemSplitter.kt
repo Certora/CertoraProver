@@ -140,6 +140,9 @@ where TNum : INumValue<TNum>,
      * (the call is unreachable). An empty list is a summary that records no memory fields.
      * It mirrors [PTAMemSplitter] but using only information from the scalar domain.
      */
+    override fun getTACMemoryFromUnresolvedCall(locInst: LocatedSbfInstruction) =
+        TACMemSplitter.UnresolvedCallInfo.NotModeled
+
     override fun getTACMemoryFromSummary(locInst: LocatedSbfInstruction): List<TACMemSplitter.SummaryArgInfo>? {
         val inst = locInst.inst
         check(inst is SbfInstruction.Call) {"precondition of getTACMemoryFromSummary fails"}

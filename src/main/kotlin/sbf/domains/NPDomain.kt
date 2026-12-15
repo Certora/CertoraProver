@@ -316,17 +316,18 @@ data class NPDomain<D, TNum, TOffset>(
      *  Remove any constraint that contains a variable that might represent any byte
      *  overlapping with any interval in [xs].
      */
-    private fun removeOverlaps(xs: List<FiniteInterval>): NPDomain<D, TNum, TOffset> {
+    private fun removeOverlaps(xs: List<FiniteInterval>): NPDomain<D, TNum, TOffset> =
+        removeStackSlotsIf { v -> xs.any { y -> v.toFiniteInterval().overlap(y) } }
+
+    private fun removeStackSlotsIf(pred: (StackSlotVariable) -> Boolean): NPDomain<D, TNum, TOffset> {
         if (isBottom()) {
             return this
         }
 
-        fun overlap(x: FiniteInterval, ys: List<FiniteInterval>) = ys.any { y -> x.overlap(y) }
-
         val newCsts = csts.removeAll { cst ->
             cst.getVariables()
                 .filterIsInstance<StackSlotVariable>()
-                .any { v -> overlap(v.toFiniteInterval(), xs) }
+                .any(pred)
         }
 
         return NPDomain(newCsts, isBot = false, sbfTypeFac)
@@ -1236,7 +1237,22 @@ data class NPDomain<D, TNum, TOffset>(
                               registerTypes: AnalysisRegisterTypes<D, TNum, TOffset>): NPDomain<D, TNum, TOffset> {
 
         class NPDomainSummaryVisitor(var absVal: NPDomain<D, TNum, TOffset>): SummaryVisitor {
-            override fun noSummaryFound(locInst: LocatedSbfInstruction) {
+            override fun noSummaryFound(locInst: LocatedSbfInstruction, memory: UnresolvedCallMemory) {
+                if (memory is UnresolvedCallMemory.Writes) {
+                    // The cache misses an instruction that a transformation of the CFG, such as
+                    // `SemanticConeOfInfluence`, moved after the forward analysis ran
+                    val pre = registerTypes.getAbstractState(locInst)
+                    absVal = if (pre == null) {
+                        absVal.removeStackSlotsIf { true }
+                    } else {
+                        val writes = unresolvedCallStackWrites(
+                            memory,
+                            pre,
+                            registerTypes.analysis.getGlobalVariableMap().elf.useDynamicFrames()
+                        )
+                        absVal.removeOverlaps(writes.ranges.map { FiniteInterval.mkInterval(it.start, it.size) })
+                    }
+                }
                 // Note that havocking r0 is not, in general, sound but without a summary
                 // we cannot do more.
                 absVal = absVal.havoc(RegisterVariable(Value.Reg(SbfRegister.R0), vFac))

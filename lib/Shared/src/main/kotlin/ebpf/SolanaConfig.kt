@@ -259,6 +259,24 @@ object SolanaConfig {
         )
     ) {}
 
+    val HavocUnresolvedCalls = object : ConfigType.BooleanCmdLine(
+        false,
+        Option(
+            "solanaHavocUnresolvedCalls",
+            true,
+            "A call that is neither inlined nor summarized may write any data reachable from its pointer " +
+                "arguments, rather than nothing. The pointers stored in that memory are assumed unchanged, " +
+                "and a stack argument may write up to the end of its frame. cvlr's memhavoc_c writes only the " +
+                "stack bytes it is given, or the whole heap object, and core::slice::memchr::memchr_aligned " +
+                "only its result. " +
+                "core::ptr::drop_in_place, core::fmt::write and the fmt methods of the formatting traits are " +
+                "assumed to write nothing the rule reads. " +
+                "The Prover reports each function that this or another assumption affects. Only the " +
+                "pta memory splitter (the default) writes memory in TAC; with another -solanaMemorySplitter the " +
+                "calls are reported as not modeled. [default: false]"
+        )
+    ) {}
+
     private val OptimisticNoMemmove = object : ConfigType.BooleanCmdLine(
         false,
         Option(

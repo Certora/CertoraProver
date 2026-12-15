@@ -139,6 +139,7 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
     // Only for printing user warnings
     // Unsupported calls. We just keep track of them to reduce the number of user warnings
     val unsupportedCalls: MutableSet<String> = mutableSetOf()
+    val unresolvedCalls = UnresolvedCallReport()
     val functionArgInference = FunctionArgumentInference(cfg)
     // We need type information about registers and stack contents.
     // It's much cheaper to analyze the whole cfg from scratch with a ScalarAnalysis and rebuild invariants at the
@@ -1502,6 +1503,8 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             }
             sbfLogger.warn { sb.toString() }
         }
+
+        unresolvedCalls.report(name)
 
         if (SolanaConfig.PrintTACToStdOut.get()) {
             sbfLogger.info {"------- TAC program --------\n" + dumpTAC(program)}
