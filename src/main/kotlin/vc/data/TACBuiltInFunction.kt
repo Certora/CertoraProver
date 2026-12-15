@@ -234,7 +234,7 @@ sealed class TACBuiltInFunction : AmbiSerializable {
 
         override fun eval(params: List<BigInteger>): BigInteger =
             super.eval(params).let {
-                (params[0].from2s(tag) * params[1].from2s(tag)).inSignedBounds()
+                (params[0].from2s(tag) * params[1].from2s(tag)).inSignedBounds(tag)
             }.asBigInteger
     }
 
@@ -249,7 +249,7 @@ sealed class TACBuiltInFunction : AmbiSerializable {
 
         override fun eval(params: List<BigInteger>): BigInteger =
             super.eval(params).let {
-                (params[0].from2s(tag) + params[1].from2s(tag)).inSignedBounds()
+                (params[0].from2s(tag) + params[1].from2s(tag)).inSignedBounds(tag)
             }.asBigInteger
     }
 
@@ -265,7 +265,7 @@ sealed class TACBuiltInFunction : AmbiSerializable {
 
         override fun eval(params: List<BigInteger>): BigInteger =
             super.eval(params).let {
-                (params[0].from2s(tag) - params[1].from2s(tag)).inSignedBounds()
+                (params[0].from2s(tag) - params[1].from2s(tag)).inSignedBounds(tag)
             }.asBigInteger
     }
 
