@@ -1109,10 +1109,29 @@ class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int,
      */
     private data class LoopVariableDesc(
         val initValue: BigInteger?,
-        val step: BigInteger?
+        val step: BigInteger?,
+        /**
+         * The smallest modulus the variable is reduced by on its way around the loop, as `(i + step) mod 2^64` is.
+         * The variable then steps by [step] only while it does not wrap, which each caller has to make sure of.
+         */
+        val modulus: BigInteger? = null,
+        /** The most times [step] is added along one chain of definitions. */
+        val stepApplications: Int = 0
     ) {
+        /**
+         * Callers check that the variable does not wrap within a single [step], so a variable that is reduced by
+         * [modulus] cannot be described once [step] is added more than once per iteration.
+         */
+        private fun checked() = takeIf { modulus == null || stepApplications <= 1 }
+
+        fun wrappingAt(m: BigInteger) = copy(modulus = modulus?.min(m) ?: m).checked()
+
+        /** Adds [newStep] to the variable, returning null if inconsistent with [step] */
+        fun applyStep(newStep: BigInteger) =
+            mergeStep(newStep)?.copy(stepApplications = stepApplications + 1)?.checked()
+
         /** Merges a step value, returning null if inconsistent */
-        fun mergeStep(newStep: BigInteger): LoopVariableDesc? {
+        private fun mergeStep(newStep: BigInteger): LoopVariableDesc? {
             return if (step == null || step == newStep) {
                 copy(step = newStep)
             } else {
@@ -1129,12 +1148,17 @@ class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int,
             }
         }
 
-        /** Pointwise merge of two descriptors, returning null if steps are inconsistent */
+        /** Pointwise merge of the descriptors of two alternative definitions, returning null if inconsistent */
         fun merge(other: LoopVariableDesc): LoopVariableDesc? {
             val mergedStep = other.step?.let { mergeStep(it)?.step ?: return null } ?: step
             val mergedInit = other.initValue?.let { mergeInit(it)?.initValue ?: return null } ?: initValue
 
-           return LoopVariableDesc(mergedInit, mergedStep)
+            return LoopVariableDesc(
+                initValue = mergedInit,
+                step = mergedStep,
+                modulus = listOfNotNull(modulus, other.modulus).minOrNull(),
+                stepApplications = maxOf(stepApplications, other.stepApplications)
+            ).checked()
         }
 
         companion object {
@@ -1150,6 +1174,7 @@ class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int,
      * @param visited tracks visited defs to prevent infinite recursion from loop backedges
      * @param initPredicate returns true if the constant is a valid initialization value
      * @param buildPattern builds the pattern to match step operations (e.g., Var + Const or Var - Const)
+     * @param revisited collects the defs that were reached again after being visited
      * @return LoopVariableDesc with discovered init and step, or null if not a valid loop variable
      */
     private fun extractLoopVariableDesc(
@@ -1157,16 +1182,16 @@ class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int,
         origin: CmdPointer,
         visited: MutableSet<CmdPointer>,
         initPredicate: (BigInteger) -> Boolean,
-        buildPattern: PatternDSL.() -> PatternBuilder<Pair<TACSymbol.Var, BigInteger>>
+        buildPattern: PatternDSL.() -> PatternBuilder<Pair<TACSymbol.Var, BigInteger>>,
+        revisited: MutableSet<CmdPointer> = mutableSetOf()
     ): LoopVariableDesc? {
         val g = this.code.analysisCache.graph
         val def = this.code.analysisCache.def
         val nonTrivialDef = NonTrivialDefAnalysis(g, def)
-        val defsOfV = nonTrivialDef.nontrivialDef(v, origin)
+        val (seen, unseen) = nonTrivialDef.nontrivialDef(v, origin).partition { it in visited }
+        revisited.addAll(seen)
 
-        return defsOfV.filter { ptr ->
-            ptr !in visited
-        }.monadicMap { ptr ->
+        return unseen.monadicMap { ptr ->
             visited.add(ptr)
             val r = g.elab(ptr).maybeNarrow<TACCmd.Simple.AssigningCmd.AssignExpCmd>() ?: return@monadicMap null
             when (val e = r.cmd.rhs) {
@@ -1178,14 +1203,20 @@ class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int,
                 }
                 is TACExpr.Sym.Var -> {
                     // Propagate from the assigned variable
-                    extractLoopVariableDesc(e.s, ptr, visited, initPredicate, buildPattern)
+                    extractLoopVariableDesc(e.s, ptr, visited, initPredicate, buildPattern, revisited)
+                }
+                is TACExpr.BinOp.Mod -> {
+                    val reduced = e.o1 as? TACExpr.Sym.Var ?: return@monadicMap null
+                    val m = e.o2.getAsConst()?.takeIf { it > BigInteger.ZERO } ?: return@monadicMap null
+                    extractLoopVariableDesc(reduced.s, ptr, visited, initPredicate, buildPattern, revisited)
+                        ?.wrappingAt(m)
                 }
                 else -> {
                     val pattern = PatternDSL.build { buildPattern() }
                     val (variable, const) = PatternMatcher.compilePattern(g, pattern).queryFrom(r)
                         .toNullableResult() ?: return@monadicMap null
-                    extractLoopVariableDesc(variable, ptr, visited, initPredicate, buildPattern)
-                        ?.mergeStep(const)
+                    extractLoopVariableDesc(variable, ptr, visited, initPredicate, buildPattern, revisited)
+                        ?.applyStep(const)
                 }
             }
         }?.let { descs ->
@@ -1195,6 +1226,60 @@ class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int,
                 descs.reduce { a, b -> a.merge(b) ?: return null }
             }
         }
+    }
+
+    /**
+     * Bounds a loop that exits once [v] equals [bound], where [v] is derived from the loop variable instead of being
+     * it, as in a loop that tests the stepped value: `next := i + step; if next == bound exit; i := next`.
+     *
+     * [extractLoopVariableDesc] does not tell whether the step is applied before the test, so the result can exceed
+     * the number of iterations by one, but is never below it.
+     *
+     * [v] has to be defined in [loop] and the chain has to lead from [v]'s definition back to itself. A [v] defined
+     * outside [loop] does not change while it runs, so the chain would bound an enclosing loop instead. A [v] that
+     * changes every iteration through a cycle that does not pass its own definition, as `v := i + s` with the
+     * latch doing `i := i + s`, is refused too.
+     */
+    private fun guessEqLoopFromInductionChain(
+        loop: Loop,
+        v: TACSymbol.Var,
+        origin: CmdPointer,
+        bound: BigInteger
+    ): BigInteger? {
+        val g = this.code.analysisCache.graph
+        val defsOfV = NonTrivialDefAnalysis(g, this.code.analysisCache.def).nontrivialDef(v, origin)
+            .takeIf { defs -> defs.all { it.block in loop.body } }
+            ?: return null
+
+        /** The init and step of a recurrence through [v] that steps from its init to [bound] without wrapping. */
+        fun initAndStep(
+            initPredicate: (BigInteger) -> Boolean,
+            buildPattern: PatternDSL.() -> PatternBuilder<Pair<TACSymbol.Var, BigInteger>>
+        ): Pair<BigInteger, BigInteger>? {
+            val revisited = mutableSetOf<CmdPointer>()
+            val desc = extractLoopVariableDesc(v, origin, mutableSetOf(), initPredicate, buildPattern, revisited)
+                ?.takeIf { revisited.any { it in defsOfV } }
+                ?: return null
+            return desc.initValue?.let { init ->
+                desc.step?.takeIf { desc.modulus == null || init.max(bound) < desc.modulus }?.let { init to it }
+            }
+        }
+        val (init, step) = initAndStep(
+            initPredicate = { it < bound },
+            buildPattern = { (Var + Const { c: BigInteger -> c > BigInteger.ZERO }).commute.toBuilder() }
+        ) ?: initAndStep(
+            initPredicate = { it > bound },
+            buildPattern = { (Var - Const { c: BigInteger -> c > BigInteger.ZERO }).toBuilder() }
+        ) ?: return null
+        val range = (bound - init).abs()
+        if (range % step != BigInteger.ZERO) {
+            return null
+        }
+        Logger.regression {
+            "Detected Eq loop on a derived variable in ${code.name}: init=$init, bound=$bound, " +
+                "step=$step, iterations=${range / step}"
+        }
+        return range / step
     }
 
     /**
@@ -1257,7 +1342,7 @@ class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int,
                 )
                 val defs = nonTriv.nontrivialDef(loopVar, defCmdOfCond.ptr)
                 if(defs.size < 2) {
-                    return null
+                    return guessEqLoopFromInductionChain(loop, loopVar, defCmdOfCond.ptr, compVal)
                 }
                 val (constInit, complex) = defs.monadicMap { defSite ->
                     g.elab(defSite).maybeNarrow<TACCmd.Simple.AssigningCmd.AssignExpCmd>()
@@ -1362,6 +1447,12 @@ class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int,
                     if (desc?.step == null || desc.initValue == null || desc.step <= BigInteger.ZERO) {
                         return null
                     }
+                    // the last value before the exit is below `bound + step`, and must not wrap
+                    if (desc.modulus != null &&
+                        (defCmdOfCond.cmd.rhs is TACExpr.BinRel.Slt || o2 + desc.step - BigInteger.ONE >= desc.modulus)
+                    ) {
+                        return null
+                    }
 
                     // iterations = ceil(bound / step) if init is 0, or ceil((bound - init) / step) otherwise
                     val range = o2 - desc.initValue
@@ -1377,6 +1468,12 @@ class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int,
                     )
 
                     if (desc?.step == null || desc.initValue == null || desc.step <= BigInteger.ZERO) {
+                        return null
+                    }
+                    // the last value before the exit is above `bound - step`, and must not wrap below 0
+                    if (desc.modulus != null && (defCmdOfCond.cmd.rhs is TACExpr.BinRel.Sgt ||
+                            desc.step > o2 + BigInteger.ONE || desc.initValue >= desc.modulus)
+                    ) {
                         return null
                     }
 
