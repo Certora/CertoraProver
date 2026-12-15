@@ -48,6 +48,7 @@ class FormatterTest {
         "long_filter",
         "many_if_predicates",
         "visit_twice1",
+        "nested_blank_lines",
     )
     fun compare(fileName: Path) {
         val source = readSource(fileName)
