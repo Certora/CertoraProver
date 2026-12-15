@@ -195,6 +195,12 @@ internal class SolanaProgram private constructor(
                 cfgs.callGraphStructureToDot(ArtifactManagerFactory().outputDir)
             }
 
+            reportFramesOverlappingStackArguments(
+                rules.filter { it.ruleIdentifier.toElfFunctionName() !in missingFunctions },
+                cfgs,
+                inliningConfig,
+            )
+
             val calledFunctions = cfgs.getCFGs().flatMapToSet { cfg ->
                 cfg.getBlocks().values.flatMap { block ->
                     block.getInstructions().mapNotNull { (it as? SbfInstruction.Call)?.name }
@@ -202,6 +208,51 @@ internal class SolanaProgram private constructor(
             }
             return SolanaProgram(cfgs, inliningConfig, memSummaries.resolving(calledFunctions), missingFunctions)
         }
+    }
+}
+
+/**
+ * Warns once for each function that overwrites its own locals with stack arguments, naming the [rules] that reach it.
+ */
+private fun reportFramesOverlappingStackArguments(
+    rules: List<EcosystemAgnosticRule>,
+    cfgs: SbfCallGraph,
+    inliningConfig: InlinerConfig,
+) {
+    val overlapsByEntry = try {
+        framesOverlappingStackArguments(
+            rules.map { it.ruleIdentifier.toElfFunctionName() },
+            cfgs,
+            inliningConfig,
+        )
+    } catch (checkError: Exception) {
+        // The check runs once for all rules and only warns, so a failure must not stop encoding any rule.
+        sbfLogger.warn { "Could not check the frames for overlaps with stack arguments: $checkError" }
+        return
+    }
+    val rulesByOverlap = rules
+        .flatMap { rule ->
+            overlapsByEntry[rule.ruleIdentifier.toElfFunctionName()].orEmpty()
+                .map { overlap -> overlap to rule.ruleIdentifier.toString() }
+        }
+        .groupBy { (overlap, _) -> overlap.function }
+    for (members in rulesByOverlap.values) {
+        val overlap = members.first().first
+        val alert = try {
+            frameOverlapAlert(overlap, members.map { (_, rule) -> rule })
+        } catch (alertError: Exception) {
+            // Formatting the alert reads DWARF. A failure there must not stop encoding.
+            sbfLogger.warn { "Could not build a Solana alert for the frame of ${overlap.function}: $alertError" }
+            continue
+        }
+        sbfLogger.warn { alert.hint }
+        CVTAlertReporter.reportAlert(
+            type = CVTAlertType.SOLANA_ENCODING,
+            severity = CVTAlertSeverity.WARNING,
+            jumpToDefinition = alert.jumpToDefinition,
+            message = alert.message,
+            hint = alert.hint,
+        )
     }
 }
 
@@ -230,9 +281,7 @@ private fun solanaRuleToTAC(
     val target = rule.ruleIdentifier.toString()
     // 1. Inline all internal calls starting from `target` as root
     val inlinedProg = timeIt(target, "inlining") {
-        val root = rule.ruleIdentifier.toElfFunctionName()
-        checkFramesOverlappingStackArguments(root, prog, inliningConfig)
-        inline(root, target, prog, memSummaries, inliningConfig)
+        inline(rule.ruleIdentifier.toElfFunctionName(), target, prog, memSummaries, inliningConfig)
     }
 
 

@@ -21,11 +21,12 @@ package sbf
 import sbf.callgraph.MutableSbfCallGraph
 import sbf.disassembler.*
 import sbf.domains.*
+import sbf.inliner.InlineSpec
+import sbf.inliner.InlinerConfig
 import sbf.inliner.InlinerConfigFromFile
 import sbf.callgraph.SbfCallGraph
-import sbf.inliner.checkFramesOverlappingStackArguments
+import sbf.inliner.framesOverlappingStackArguments
 import sbf.inliner.inline
-import sbf.support.FrameOverlapsStackArguments
 import sbf.cfg.BinOp
 import sbf.cfg.CondOp
 import sbf.testing.SbfTestDSL
@@ -225,20 +226,22 @@ class InlinerTest {
         return MutableSbfCallGraph(mutableListOf(entrypoint, foo), setOf("entrypoint"), globals)
     }
 
-    private fun checkFrames(prog: SbfCallGraph) =
-        checkFramesOverlappingStackArguments("entrypoint", prog, noInlinerConfig)
+    private fun overlaps(prog: SbfCallGraph) =
+        framesOverlappingStackArguments("entrypoint", prog, noInlinerConfig)
 
-    private fun assertOverlapReported(function: String, frameBytes: Int, prog: SbfCallGraph) {
-        val error = assertThrows<FrameOverlapsStackArguments> { checkFrames(prog) }
-        Assertions.assertEquals(6002, error.userInfo.code)
-        Assertions.assertTrue(
-            error.userInfo.msg.startsWith("Function \"$function\" uses at least $frameBytes bytes of stack")
-        ) { error.userInfo.msg }
+    private fun assertOverlapReported(function: String, frameBytes: Long, prog: SbfCallGraph) {
+        val overlap = overlaps(prog).single()
+        Assertions.assertEquals(function, overlap.function)
+        Assertions.assertEquals(frameBytes, overlap.frameBytes)
+    }
+
+    private fun assertNoOverlap(prog: SbfCallGraph) {
+        Assertions.assertEquals(listOf<Any>(), overlaps(prog))
     }
 
     @Test
     fun `a frame larger than the compiled frame that passes stack arguments is reported`() {
-        assertOverlapReported("entrypoint", 4200, callToFoo({
+        assertOverlapReported("entrypoint", 4200L, callToFoo({
             r1 = r10[-4200]
             r10[-4096] = r1
             r5 = r10
@@ -247,7 +250,7 @@ class InlinerTest {
 
     @Test
     fun `a stack address below the compiled frame counts as frame use`() {
-        assertOverlapReported("entrypoint", 4400, callToFoo({
+        assertOverlapReported("entrypoint", 4400L, callToFoo({
             r1 = r10
             BinOp.ADD(r1, -4400)
             r10[-4096] = r1
@@ -257,7 +260,7 @@ class InlinerTest {
 
     @Test
     fun `a stack address computed by subtraction and copies counts as frame use`() {
-        assertOverlapReported("entrypoint", 4500, callToFoo({
+        assertOverlapReported("entrypoint", 4500L, callToFoo({
             r1 = r10
             BinOp.SUB(r1, 4000)
             r2 = r1
@@ -269,11 +272,131 @@ class InlinerTest {
 
     @Test
     fun `a callee whose only call is external is checked`() {
-        assertOverlapReported("foo", 4200, callToFoo({}, fooBody = {
+        assertOverlapReported("foo", 4200L, callToFoo({}, fooBody = {
             r1 = r10[-4200]
             r5 = r10
             "sol_memset_"()
         }))
+    }
+
+    @Test
+    fun `every overlapping function is reported`() {
+        val found = overlaps(callToFoo({
+            r1 = r10[-4300]
+            r5 = r10
+        }, fooBody = {
+            r1 = r10[-4200]
+            r5 = r10
+            "sol_memset_"()
+        }))
+        Assertions.assertEquals(
+            listOf("entrypoint" to 4300L, "foo" to 4200L),
+            found.map { it.function to it.frameBytes },
+        )
+    }
+
+    /** `entrypoint` calls [callee], whose own frame overlaps its stack arguments. */
+    private fun callToOverlappingCallee(callee: String, elf: IElfFileView = DefaultElfFileView): MutableSbfCallGraph {
+        val entrypoint = SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                callee()
+                exit()
+            }
+        }
+        val calleeCFG = SbfTestDSL.makeCFG(callee) {
+            bb(0) {
+                r1 = r10[-4200]
+                r5 = r10
+                "sol_memset_"()
+                exit()
+            }
+        }
+        entrypoint.normalize()
+        calleeCFG.normalize()
+        return MutableSbfCallGraph(mutableListOf(entrypoint, calleeCFG), setOf("entrypoint"), GlobalVariables(elf))
+    }
+
+    @Test
+    fun `a never-inlined callee is not checked`() {
+        val neverInlineFoo = InlinerConfigFromFile(listOf(), listOf(Regex("^foo$") to 0))
+        Assertions.assertEquals(
+            listOf<Any>(),
+            framesOverlappingStackArguments("entrypoint", callToOverlappingCallee("foo"), neverInlineFoo),
+        )
+    }
+
+    @Test
+    fun `a never-inlined entry is still checked, with its inlined callees`() {
+        val neverInlineAllButFoo = InlinerConfigFromFile(listOf(Regex("^foo$")), listOf(Regex(".*") to 0))
+        val prog = callToFoo({
+            r1 = r10[-4300]
+            r5 = r10
+        }, fooBody = {
+            r1 = r10[-4200]
+            r5 = r10
+            "sol_memset_"()
+        })
+        val found = framesOverlappingStackArguments("entrypoint", prog, neverInlineAllButFoo)
+        Assertions.assertEquals(
+            listOf("entrypoint" to 4300L, "foo" to 4200L),
+            found.map { it.function to it.frameBytes },
+        )
+    }
+
+    @Test
+    fun `checking several entries reuses inlining queries and ignores external calls`() {
+        val ruleA = SbfTestDSL.makeCFG("rule_a") {
+            bb(0) {
+                "foo"()
+                "foo"()
+                "sol_memset_"()
+                exit()
+            }
+        }
+        val ruleB = SbfTestDSL.makeCFG("rule_b") {
+            bb(0) {
+                "foo"()
+                exit()
+            }
+        }
+        val foo = SbfTestDSL.makeCFG("foo") {
+            bb(0) {
+                r1 = r10[-4200]
+                r5 = r10
+                "sol_memset_"()
+                exit()
+            }
+        }
+        ruleA.normalize()
+        ruleB.normalize()
+        foo.normalize()
+        val prog = MutableSbfCallGraph(mutableListOf(ruleA, ruleB, foo), setOf("rule_a", "rule_b"), globals)
+        val queried = mutableListOf<String>()
+        val countingConfig = object : InlinerConfig {
+            override fun getInlineSpec(fname: String): InlineSpec {
+                queried.add(fname)
+                return InlineSpec.DoInline
+            }
+        }
+
+        val found = framesOverlappingStackArguments(listOf("rule_a", "rule_b"), prog, countingConfig)
+
+        Assertions.assertEquals(listOf("foo"), found["rule_a"]?.map { it.function })
+        Assertions.assertEquals(listOf("foo"), found["rule_b"]?.map { it.function })
+        Assertions.assertEquals(listOf("foo"), queried)
+    }
+
+    @Test
+    fun `an allocator shim is not checked`() {
+        assertNoOverlap(callToOverlappingCallee("__rust_alloc"))
+    }
+
+    @Test
+    fun `a program with dynamic frames is not checked`() {
+        val dynamicFrames = object : IElfFileView by DefaultElfFileView {
+            override fun useDynamicFrames() = true
+        }
+        assertNoOverlap(callToOverlappingCallee("foo", dynamicFrames))
     }
 
     /**
@@ -315,12 +438,12 @@ class InlinerTest {
 
     @Test
     fun `stack arguments passed from a call shared by several paths are seen`() {
-        assertOverlapReported("entrypoint", 4200, sharedCallToFoo({ r5 = r10 }, { r5 = r10 }))
+        assertOverlapReported("entrypoint", 4200L, sharedCallToFoo({ r5 = r10 }, { r5 = r10 }))
     }
 
     @Test
     fun `r5 is not a stack argument when only some paths set it to r10`() {
-        checkFrames(sharedCallToFoo({ r5 = r10 }, {
+        assertNoOverlap(sharedCallToFoo({ r5 = r10 }, {
             r5 = r10
             BinOp.ADD(r5, -40)
         }))
@@ -350,12 +473,12 @@ class InlinerTest {
         entrypoint.normalize()
         foo.normalize()
         val prog = MutableSbfCallGraph(mutableListOf(entrypoint, foo), setOf("entrypoint"), globals)
-        assertOverlapReported("entrypoint", 4200, prog)
+        assertOverlapReported("entrypoint", 4200L, prog)
     }
 
     @Test
     fun `an indirect call can pass stack arguments`() {
-        assertOverlapReported("entrypoint", 4200, callToFoo({
+        assertOverlapReported("entrypoint", 4200L, callToFoo({
             r1 = r10[-4200]
             r5 = r10
             callx(r2)
@@ -365,7 +488,7 @@ class InlinerTest {
 
     @Test
     fun `a register clobbered by an indirect call is no longer a stack address`() {
-        checkFrames(callToFoo({
+        assertNoOverlap(callToFoo({
             r2 = r10
             BinOp.SUB(r2, 4000)
             callx(r3)
@@ -377,14 +500,14 @@ class InlinerTest {
 
     @Test
     fun `a frame larger than the compiled frame without stack arguments is not reported`() {
-        checkFrames(callToFoo({
+        assertNoOverlap(callToFoo({
             r1 = r10[-4200]
         }))
     }
 
     @Test
     fun `the address of a local in r5 is not a stack argument`() {
-        checkFrames(callToFoo({
+        assertNoOverlap(callToFoo({
             r1 = r10[-4200]
             r5 = r10
             BinOp.ADD(r5, -40)
@@ -393,7 +516,7 @@ class InlinerTest {
 
     @Test
     fun `a register clobbered by a call is no longer a stack address`() {
-        checkFrames(callToFoo({
+        assertNoOverlap(callToFoo({
             r2 = r10
             BinOp.SUB(r2, 4000)
             r5 = r10
@@ -405,7 +528,7 @@ class InlinerTest {
 
     @Test
     fun `stack arguments within the compiled frame are not reported`() {
-        checkFrames(callToFoo({
+        assertNoOverlap(callToFoo({
             r1 = r10[-4000]
             r10[-4096] = r1
             r5 = r10
@@ -422,7 +545,7 @@ class InlinerTest {
             r0 = r5[-4096]
             r1 = r10[-200]
         })
-        checkFrames(prog)
+        assertNoOverlap(prog)
         val inlined = inline("entrypoint", prog, MemorySummaries(), noInlinerConfig)
         inline("entrypoint", inlined, MemorySummaries(), noInlinerConfig)
     }

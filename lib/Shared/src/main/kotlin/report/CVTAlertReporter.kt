@@ -120,7 +120,7 @@ enum class CVTAlertType(
         externalName = "Foundry mode",
         defaultUrl = CheckedUrl.FOUNDRY_INTEGRATION
     ),
-    /** A Solana rule the front end could not encode. */
+    /** A Solana front-end encoding error or warning. */
     SOLANA_ENCODING(
         externalName = "Solana Encoding",
         defaultUrl = CheckedUrl.LATEST_DOCS,
