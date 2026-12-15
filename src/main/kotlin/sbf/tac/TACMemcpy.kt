@@ -65,12 +65,7 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
     val cmds = mutableListOf<TACCmd.Simple>()
     cmds += Debug.startFunction("memcpy","(dst=Stack$dstRange, src=Stack$srcRange, len=$len)")
 
-    val havocMap = info.locationsToHavoc.vars
-    when (havocMap.size) {
-        0 -> {}
-        1 -> cmds += havocScalars(havocMap.toList().single().second)
-        else -> cmds += weakHavocScalars(dstReg, zeroC, havocMap)
-    }
+    cmds += havocStackVariables(dstReg, zeroC, info.locationsToHavoc.vars)
 
     if (srcRange.size == 1 && dstRange.size == 1) {
         // common case: one source and one destination
@@ -118,12 +113,7 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
     val cmds = mutableListOf<TACCmd.Simple>()
     cmds += Debug.startFunction("memcpy", "(dst=Stack$dstRange, src=non-stack, len=$len)")
 
-    val havocMap = info.locationsToHavoc.vars
-    when (havocMap.size) {
-        0    -> {}
-        1    -> cmds += havocScalars(havocMap.toList().single().second)
-        else -> cmds += weakHavocScalars(dstReg, zeroC, havocMap)
-    }
+    cmds += havocStackVariables(dstReg, zeroC, info.locationsToHavoc.vars)
 
     cmds += withReadableByteMap(info.byteMap, "memcpyNonStackToStack") { byteMapVar ->
         val inner = mutableListOf<TACCmd.Simple>()

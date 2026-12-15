@@ -38,7 +38,6 @@ import tac.StartBlock
 import tac.Tag
 import vc.data.CoreTACProgram
 import vc.data.TACCmd
-import vc.data.TACExpr
 import vc.data.MutableBlockGraph
 import vc.data.Procedure
 import vc.data.TACMeta
@@ -1029,26 +1028,6 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
     }
 
     /**
-     * Havoc each variable of [interiors], on the paths where `[base] + [offset]` points to the stack offset it is
-     * listed under. Each variable gets its own value.
-     */
-    private fun havocStoreInteriors(
-        base: TACExpr.Sym.Var,
-        offset: TACExpr.Sym.Const,
-        interiors: Map<PTAOffset, List<TACByteStackVariable>>
-    ): List<TACCmd.Simple> =
-        when (interiors.size) {
-            0 -> listOf()
-            1 -> havocScalars(interiors.values.single())
-            else -> interiors.flatMap { (stackOffset, vars) ->
-                vars.flatMap { v ->
-                    val value = vFac.mkFreshIntVar()
-                    listOf(havoc(value), weakAssign(v.tacVar, pointsToStack(base, offset, stackOffset), value.asSym()))
-                }
-            }
-        }
-
-    /**
      * A summarized call assigns the whole value of a stack argument of several bytes to the variable of its first byte.
      * The variables of the other bytes are havoced, as for a store.
      */
@@ -1193,14 +1172,9 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                                 "TAC translateMem expects HavocScalars"
                             }
 
-                            val havocMap = scalarsToHavoc.vars
-                            when (havocMap.size) {
-                                0 -> {}
-                                1 -> newCmds += havocScalars(havocMap.toList().single().second)
-                                else -> newCmds += weakHavocScalars(baseE, offsetE, havocMap)
-                            }
+                            newCmds += havocStackVariables(baseE, offsetE, scalarsToHavoc.vars)
                         }
-                        newCmds += havocStoreInteriors(baseE, offsetE, loadOrStore.storeInteriors)
+                        newCmds += havocStackVariables(baseE, offsetE, loadOrStore.storeInteriors)
                         newCmds += stackStore(
                             baseE,
                             offsetE,
