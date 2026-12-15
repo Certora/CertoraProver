@@ -232,6 +232,8 @@ private fun postProcessCFG(cfg: MutableSbfCFG, debugSymbols: DebugSymbols, globa
     cfg.verify(false, "[after simplify]")
     cfg.normalize()
     cfg.verify(true, "[after normalize]")
+    makeLoopsReducible(cfg)
+    cfg.verify(true, "[after makeLoopsReducible]")
 }
 
 

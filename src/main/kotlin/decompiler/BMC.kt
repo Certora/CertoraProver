@@ -18,6 +18,7 @@
 package decompiler
 import algorithms.SCCGraphInfo
 import algorithms.dominates
+import algorithms.topologicalOrderOrNull
 import allocator.Allocator
 import analysis.*
 import analysis.PatternDSL.PatternBuilder
@@ -60,6 +61,16 @@ private val logger = Logger(LoggerTypes.BMC)
 class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int, private var code: CoreTACProgram) {
 
     class DanglingAllocatorIdException(msg: String, val seq: Allocator.Id, val id: Int) : IllegalStateException(msg)
+
+    /**
+     * Unrolling left a cycle through [blocks] in [program]. The unroller finds loops as natural loops, so a loop that is
+     * entered at more than one of its blocks, and so has no block dominating the rest, is never unrolled. Nor is a
+     * program of a single block, which can only loop by jumping to itself.
+     */
+    class LoopNotUnrolledException(val program: String, val blocks: Set<NBId>) : IllegalStateException(
+        "Unrolling left a cycle in $program through $blocks. A loop entered at more than one of its blocks, or a " +
+            "program of a single block, is not unrolled."
+    )
 
     companion object {
         private val callIndexStrat : CallIndexStrategy<WithLoopIndex> =
@@ -807,8 +818,8 @@ class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int,
     }
 
     fun bmcUnroll(): CoreTACProgram {
-        // If the code consists of a single block, and we assume block 0 has no loops, then there is nothing to do
         if (code.code.size == 1) {
+            checkNoCycleLeft()
             return code
         }
 
@@ -847,7 +858,18 @@ class BMCRunner(@Suppress("PrivatePropertyName") private val UNROLL_CONST : Int,
             }
             loops = getNaturalLoops(code.analysisCache.graph)
         }
+        checkNoCycleLeft()
         return TACTypeChecker.checkProgram(code)
+    }
+
+    private fun checkNoCycleLeft() {
+        val graph = code.analysisCache.graph.blockSucc
+        if (topologicalOrderOrNull(graph) != null) {
+            return
+        }
+        val sccs = SCCGraphInfo(graph)
+        val cycle = graph.keys.first(sccs::isInLoop).let { sccs.sccs.getValue(sccs.nodeToSccIndex.getValue(it)) }
+        throw LoopNotUnrolledException(code.name, cycle)
     }
 
     /**

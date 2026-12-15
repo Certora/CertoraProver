@@ -117,6 +117,8 @@ The workflow is the following:
 
 `TernarySimplifier` has to run before any `IntervalsRewriter`. The Solana pipeline runs `IntervalsRewriter` at level 1 and above. Independent of the Solana optimization level, `TACVerifier.checkVCOnPresimplified` also runs it after simple-simple whenever `-intervalsRewriter` is positive (default 2) and coverage mode is not advanced. `IntervalsRewriter` turns a non-overflowing shift-left into a multiplication, which hides the disjoint known bits that `TernarySimplifier` turns back into an addition. LLVM lowers a u128 shift by a constant `k` to such an `or`: the low word of `x >> k` is `(lo >> k) | (hi << (64 - k))`. A pass that must see those bits before intervals belongs in `levelZeroOptimizations`, not behind `optLevel >= 1`.
 
+The unroller in `runDSAandUnrollLoops` unrolls natural loops only. LLVM can emit a loop with two entries, for example a rotated search loop that the code before it jumps into both at its top and in its middle. No block of such a loop dominates the rest, so the loop analysis does not see it, the cycle survives unrolling, and the first pass that needs an acyclic program fails (`TernaryCalculator`, `InsertMapDefinitions`). `makeLoopsReducible` (`cfg/MakeLoopsReducible.kt`) copies blocks so that every loop has one entry. It runs on each function's CFG in `postProcessCFG`. The passes after it must keep each loop single-entry: none may add an edge from outside a loop to a block of the loop other than its header. If one does, `bmcUnroll` throws `LoopNotUnrolledException`, naming the blocks of the cycle it could not unroll.
+
 ## Non-stack memory ##
 
 `sbfCFGsToTAC` documents the encoding. The parts that are easy to miss:
