@@ -50,6 +50,7 @@ abstract class SerializationAdapter<T: Any>(private val serializer: KSerializer<
     }
 
     @Throws(ObjectStreamException::class)
+    @Suppress("ReadResolveRequirements") // Serialization proxy; resolves to the wrapped type T
     fun readResolve() : Any {
         return json.decodeFromString(serializer, data!!)
     }

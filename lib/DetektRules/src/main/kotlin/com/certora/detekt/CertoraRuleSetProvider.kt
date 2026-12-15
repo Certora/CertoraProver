@@ -32,6 +32,7 @@ class CertoraRuleSetProvider : RuleSetProvider {
             MustHaveKSerializable(config),
             KSerializableBaseClassRequirements(config),
             SerializableObjectNeedsReadResolve(config),
+            ReadResolveRequirements(config),
             SerializedPropertyRequirements(config),
             CVLErrorsNeedDocs(config),
             Deprecation(config),
