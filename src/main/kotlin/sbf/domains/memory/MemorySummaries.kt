@@ -102,8 +102,12 @@ data class MemSummaryArgument(val r: SbfRegister,
         }
     }
 
+    /** Whether this describes the value of `r0` itself, as opposed to memory that `r0` points to. */
+    val isReturnValue: Boolean
+        get() = r == SbfRegister.R0 && width.toInt() == 0 && offset == 0L
+
     override fun toString(): String {
-        return if (r == SbfRegister.R0 && width.toInt() == 0 && offset.toInt() == 0) {
+        return if (isReturnValue) {
             "$r:$type"
         } else {
             "*u${width*8}($r+$offset):$type"
@@ -135,7 +139,10 @@ interface SummaryVisitor {
  * If [isAbort] is true then [args] will be ignored.
  * If [overridesInlining] is true then the summarized function is never inlined, so the summary always applies.
  */
-data class MemorySummary(val args: MemSummaryArguments, val isAbort: Boolean = false, val overridesInlining: Boolean = false)
+data class MemorySummary(val args: MemSummaryArguments, val isAbort: Boolean = false, val overridesInlining: Boolean = false) {
+    /** The last `r0:` entry, the one [MemorySummaries.visitSummary] leaves in effect. */
+    val returnValue: MemSummaryArgument? get() = args.lastOrNull { it.isReturnValue }
+}
 
 /** This class contains the user-provided memory summaries **/
 class MemorySummaries private constructor(
@@ -177,7 +184,7 @@ class MemorySummaries private constructor(
             for (sumArg in summary.args) {
                 // We can have information about R0 but also if R0 is a pointer we can have information about
                 // *(u64*)r0+0, *(u64*)r0+8, and so on.
-                if (sumArg.r == SbfRegister.R0 && sumArg.width.toInt() == 0 && sumArg.offset.toULong() == 0UL ) {
+                if (sumArg.isReturnValue) {
                     vis.processReturnArgument(locInst, sumArg.type)
                 } else {
                     check(sumArg.r <= SbfRegister.R5) {"A summary can only refer to r0-r5"}

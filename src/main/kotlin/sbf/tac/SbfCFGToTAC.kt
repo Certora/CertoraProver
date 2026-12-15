@@ -109,7 +109,7 @@ fun <TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFlags: IPTANodeFlags<TFl
 internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>>(
     private val cfg: SbfCFG,
     val globals: GlobalVariables,
-    private val memSummaries: MemorySummaries,
+    val memSummaries: MemorySummaries,
     val memoryAnalysis: MemoryAnalysis<TNum, TOffset, TFlags>?
 ): TACDebugView {
     private val blockMap: MutableMap<Label, NBId> = mutableMapOf()

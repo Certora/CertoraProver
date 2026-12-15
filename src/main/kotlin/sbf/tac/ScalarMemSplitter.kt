@@ -145,10 +145,7 @@ where TNum : INumValue<TNum>,
         check(inst is SbfInstruction.Call) {"precondition of getTACMemoryFromSummary fails"}
         val summary = memSummaries.getSummary(inst.name) ?: return null
 
-        // The r0 return-type descriptor (width 0, offset 0) names r0's type, not a memory write.
-        val memoryArgs = summary.args.filterNot { arg ->
-            arg.r == SbfRegister.R0 && arg.width.toInt() == 0 && arg.offset == 0L
-        }
+        val memoryArgs = summary.args.filterNot { it.isReturnValue }
         val regTypes = memoryArgs.map { arg ->
             // Modified fields have the form `*(r+offset)`. If `r` is r0 it can be overwritten,
             // so its type is read after the instruction.
