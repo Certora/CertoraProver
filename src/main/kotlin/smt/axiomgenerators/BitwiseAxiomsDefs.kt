@@ -316,7 +316,7 @@ class BitwiseAxiomsDefs(val lxf: LExpressionFactory, private val precision: Int)
             // mask has 0's as lower order bits.
             else ->
                 unaryAxiom("${name}_lower0", "bwor with small value is plus") {
-                    a.within(ZERO, twoTo(ones[0].left)) implies (lMask bitwiseOr a eq (a + lMask))
+                    a.within(ZERO, twoTo(ones[0].right)) implies (lMask bitwiseOr a eq (a + lMask))
                 }
         }
     }

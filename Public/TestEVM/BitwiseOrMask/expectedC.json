@@ -1,0 +1,11 @@
+{
+	"rules": {
+		"envfreeFuncsStaticCheck": {
+			"SUCCESS": [
+				"orTen(uint256)"
+			]
+		},
+		"orTenIsNotPlusBelowFour": "FAIL",
+		"orTenIsPlusBelowTwo": "SUCCESS"
+	}
+}
