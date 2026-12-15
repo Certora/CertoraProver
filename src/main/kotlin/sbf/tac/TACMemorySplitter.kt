@@ -78,15 +78,16 @@ class DummyMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlag
 }
 
 /**
- * For a store of [width] bytes at each absolute stack offset in [offsets], the variables of the bytes after the first
- * one, keyed by the offset relative to [stackPtr].
+ * For a store [inst] at each absolute stack offset in [offsets], the variables of the bytes after the first one,
+ * keyed by the offset relative to [stackPtr]. Empty for a load or a one-byte store.
  */
 internal fun <TFlags : IPTANodeFlags<TFlags>> TACVariableFactory<TFlags>.storeInteriors(
+    inst: SbfInstruction.Mem,
     offsets: List<Long>,
     stackPtr: PTAOffset,
-    width: Long
-): Map<PTAOffset, List<TACByteStackVariable>> =
-    if (width <= 1) {
+): Map<PTAOffset, List<TACByteStackVariable>> {
+    val width = inst.access.width.toLong()
+    return if (inst.isLoad || width <= 1) {
         mapOf()
     } else {
         offsets.associate { offset ->
@@ -94,6 +95,7 @@ internal fun <TFlags : IPTANodeFlags<TFlags>> TACVariableFactory<TFlags>.storeIn
             PTAOffset(offset) - stackPtr to interiors
         }
     }
+}
 
 /**
  * Perform memory splitting (aka memory disambiguation) by leveraging the Memory domain
@@ -472,16 +474,16 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
         val isStack = derefN == memInfo.stackPtr.getNode()
         return if (isStack) {
             val stackPtrOffset = memInfo.stackPtr.getOffset()
-            val derefSymOffset = memInfo.c.getOffset()
+            val offsets = memInfo.c.getOffset().toLongList()
 
-            val stackVarMap = derefSymOffset.toLongList().map { offset ->
+            val stackVarMap = offsets.map { offset ->
                 // the key must be the (negative) offset relative to the stack pointer
                 // the value is a TAC variable constructed from the absolute offset
                 PTAOffset(offset - stackPtrOffset.v) to vFac.getByteStackVar(PTAOffset(offset))
             }.toMap()
 
 
-            val reconstructedValues = derefSymOffset.toLongList()
+            val reconstructedValues = offsets
                 .map { offset ->
                     PTAOffset(offset - stackPtrOffset.v) to
                         memInfo.getReconstructedValue(derefN.createCell(offset))?.withSource { field ->
@@ -498,11 +500,7 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                 stackVarMap,
                 reconstructedValues,
                 getVarsToHavocAsStack(memInfo.killedFields, stackPtrOffset),
-                if (inst.isLoad) {
-                    mapOf()
-                } else {
-                    vFac.storeInteriors(derefSymOffset.toLongList(), stackPtrOffset, inst.access.width.toLong())
-                }
+                vFac.storeInteriors(inst, offsets, stackPtrOffset)
             )
 
         } else {

@@ -138,8 +138,26 @@ interface SummaryVisitor {
  * [args] are the summarized values of the call arguments **after** the call returns.
  * If [isAbort] is true then [args] will be ignored.
  * If [overridesInlining] is true then the summarized function is never inlined, so the summary always applies.
+ * If [onlyReadsArgs] is true then the call reads the memory that [args] describe and leaves it unchanged.
+ * Currently consulted during TAC translation (`havocSummaryArgInteriors` and `summarizeCall`); abstract domains
+ * and other `visitSummary` consumers still treat [args] as written unless they handle the function directly,
+ * so every non-return memory argument must have type [MemSummaryArgumentType.NUM] (a pointer-typed argument would
+ * let the pointer domain re-link the field to a fresh node while TAC keeps the old pointer).
  */
-data class MemorySummary(val args: MemSummaryArguments, val isAbort: Boolean = false, val overridesInlining: Boolean = false) {
+data class MemorySummary(
+    val args: MemSummaryArguments,
+    val isAbort: Boolean = false,
+    val overridesInlining: Boolean = false,
+    val onlyReadsArgs: Boolean = false,
+) {
+    init {
+        if (onlyReadsArgs) {
+            require(args.all { it.isReturnValue || it.type == MemSummaryArgumentType.NUM }) {
+                "onlyReadsArgs summaries only support NUM memory arguments: $args"
+            }
+        }
+    }
+
     /** The last `r0:` entry, the one [MemorySummaries.visitSummary] leaves in effect. */
     val returnValue: MemSummaryArgument? get() = args.lastOrNull { it.isReturnValue }
 }
@@ -208,6 +226,8 @@ class MemorySummaries private constructor(
     fun isKnownAbortFn(fname: String) = getSummary(fname)?.isAbort == true
 
     fun overridesInlining(fname: String) = getSummary(fname)?.overridesInlining == true
+
+    fun onlyReadsArgs(fname: String) = getSummary(fname)?.onlyReadsArgs == true
 
     companion object {
         /**

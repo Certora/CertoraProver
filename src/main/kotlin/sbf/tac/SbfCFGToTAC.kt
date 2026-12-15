@@ -1037,10 +1037,10 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
         offset: TACExpr.Sym.Const,
         interiors: Map<PTAOffset, List<TACByteStackVariable>>
     ): List<TACCmd.Simple> =
-        if (interiors.size == 1) {
-            havocScalars(interiors.values.single())
-        } else {
-            interiors.flatMap { (stackOffset, vars) ->
+        when (interiors.size) {
+            0 -> listOf()
+            1 -> havocScalars(interiors.values.single())
+            else -> interiors.flatMap { (stackOffset, vars) ->
                 vars.flatMap { v ->
                     val value = vFac.mkFreshIntVar()
                     listOf(havoc(value), weakAssign(v.tacVar, pointsToStack(base, offset, stackOffset), value.asSym()))
@@ -1050,13 +1050,12 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
 
     /**
      * A summarized call assigns the whole value of a stack argument of several bytes to the variable of its first byte.
-     * The variables of the other bytes are havoced, as for a store. `sol_set_clock_sysvar` shares its summary with
-     * `sol_get_clock_sysvar` but only reads the arguments.
+     * The variables of the other bytes are havoced, as for a store.
      */
     private fun havocSummaryArgInteriors(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
         val inst = locInst.inst
         check(inst is SbfInstruction.Call)
-        if (SolanaFunction.from(inst.name) == SolanaFunction.SOL_SET_CLOCK_SYSVAR) {
+        if (memSummaries.onlyReadsArgs(inst.name)) {
             return listOf()
         }
         return mem.getTACMemoryFromSummary(locInst).orEmpty().flatMap { arg ->

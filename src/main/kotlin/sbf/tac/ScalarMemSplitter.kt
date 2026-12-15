@@ -514,11 +514,7 @@ where TNum : INumValue<TNum>,
             variables = variables,
             reconstructedValues = mapOf(),
             locationsToHavoc = TACMemSplitter.HavocScalars(mapOf()),
-            storeInteriors = if (inst.isLoad) {
-                mapOf()
-            } else {
-                vFac.storeInteriors(offsets, PTAOffset(r10Offset), inst.access.width.toLong())
-            }
+            storeInteriors = vFac.storeInteriors(inst, offsets, PTAOffset(r10Offset))
         )
     }
 

@@ -22,6 +22,9 @@ import sbf.callgraph.SolanaFunction
 import sbf.cfg.*
 import sbf.disassembler.SbfRegister
 import sbf.disassembler.Label
+import sbf.domains.MemSummaryArgument
+import sbf.domains.MemSummaryArgumentType
+import sbf.domains.MemorySummary
 import sbf.support.UnknownStackContentError
 import org.junit.jupiter.api.*
 import org.junit.jupiter.params.*
@@ -1041,6 +1044,59 @@ class TACMemcpyTest {
         val tacProg = ConfigScope(SolanaConfig.MemorySplitter, splitter).use { toTAC(cfg) }
         println(dumpTAC(tacProg))
         Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    @Test
+    fun `default-summarized call with onlyReadsArgs keeps byte 0 and interior bytes of its stack argument`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(1) {
+                r1 = 16
+                "__rust_alloc"()
+                r6 = r0
+                r1 = r0
+                r2 = 0
+                r3 = 16
+                "sol_memset_"()
+                r1 = r10
+                BinOp.SUB(r1, 200)
+                r2 = r6
+                r3 = 16
+                "sol_memcpy_"()
+                r1 = r10
+                BinOp.SUB(r1, 200)
+                "read_only_summary_fn"()
+                r1 = 16
+                "__rust_alloc"()
+                r7 = r0
+                r1 = r0
+                r2 = r10
+                BinOp.SUB(r2, 200)
+                r3 = 16
+                "sol_memcpy_"()
+                r4 = r7[0, 1]
+                assert(CondOp.EQ(r4, 0))
+                r5 = r7[1, 1]
+                assert(CondOp.EQ(r5, 0))
+                exit()
+            }
+        }
+        cfg.normalize()
+        cfg.verify(true)
+        val summaryArgs = listOf(
+            MemSummaryArgument(r = SbfRegister.R0, type = MemSummaryArgumentType.NUM),
+            MemSummaryArgument(r = SbfRegister.R1, offset = 0, width = 8, type = MemSummaryArgumentType.NUM),
+        )
+        val readOnlyTac = toTAC(
+            cfg,
+            extraSummaries = mapOf("read_only_summary_fn" to MemorySummary(summaryArgs, onlyReadsArgs = true)),
+        )
+        Assertions.assertEquals(true, verify(readOnlyTac))
+
+        val writableTac = toTAC(
+            cfg,
+            extraSummaries = mapOf("read_only_summary_fn" to MemorySummary(summaryArgs, onlyReadsArgs = false)),
+        )
+        Assertions.assertEquals(false, verify(writableTac))
     }
 
     @Test

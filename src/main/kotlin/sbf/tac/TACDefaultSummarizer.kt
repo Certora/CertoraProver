@@ -42,7 +42,11 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
 
     val summary = memSummaries.getSummary(inst.name)
     val returnValue = summary?.returnValue
-    val summaryArgs = mem.getTACMemoryFromSummary(locInst).orEmpty()
+    val summaryArgs = if (summary?.onlyReadsArgs == true) {
+        listOf()
+    } else {
+        mem.getTACMemoryFromSummary(locInst).orEmpty()
+    }
     val cmds = mutableListOf(Debug.externalCall(inst))
     // When the summary types r0, memory arguments such as `*(u64*)(r0+8)` describe the returned pointer. Otherwise
     // they describe the pointer r0 held before the call.

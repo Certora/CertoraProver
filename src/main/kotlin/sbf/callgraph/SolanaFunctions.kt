@@ -258,7 +258,10 @@ enum class SolanaFunction(val syscall: ExternalFunction) {
                             MemSummaryArgument(r = SbfRegister.R1, offset = 16, width = 8, type = MemSummaryArgumentType.NUM),
                             MemSummaryArgument(r = SbfRegister.R1, offset = 24, width = 8, type = MemSummaryArgumentType.NUM),
                             MemSummaryArgument(r = SbfRegister.R1, offset = 32, width = 8, type = MemSummaryArgumentType.NUM))
-                        memSummaries.addSummary(f.syscall.name, MemorySummary(summaryArgs))
+                        memSummaries.addSummary(
+                            f.syscall.name,
+                            MemorySummary(summaryArgs, onlyReadsArgs = f == SOL_SET_CLOCK_SYSVAR)
+                        )
                     }
                     SOL_GET_RENT_SYSVAR -> {
                         val summaryArgs = listOf(

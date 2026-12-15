@@ -95,13 +95,15 @@ object DefaultElfFileView: IElfFileView {
 
 fun toTAC (cfg: SbfCFG,
            summaryFileContents: List<String> = listOf(),
-           globals: GlobalVariables = GlobalVariables(DefaultElfFileView)
+           globals: GlobalVariables = GlobalVariables(DefaultElfFileView),
+           extraSummaries: Map<String, MemorySummary> = mapOf(),
 ): CoreTACProgram {
     val prog = MutableSbfCallGraph(mutableListOf(cfg), setOf(cfg.getName()), globals)
     val memSummaries = MemorySummaries.readSpecFile(summaryFileContents, "unknown")
     CVTFunction.addSummaries(memSummaries)
     SolanaFunction.addSummaries(memSummaries)
     CompilerRtFunction.addSummaries(memSummaries)
+    extraSummaries.forEach { (name, summary) -> memSummaries.addSummary(name, summary) }
     val sbfTypesFac = ConstantSetSbfTypeFactory(SolanaConfig.ScalarMaxVals.get().toULong())
     val flagsFac = { BasicPTANodeFlags() }
     val memResults = if (SolanaConfig.MemorySplitter.get() == MemorySplitter.PTA) {
