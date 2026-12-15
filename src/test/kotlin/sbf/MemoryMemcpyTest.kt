@@ -1738,4 +1738,164 @@ class MemoryMemcpyTest {
             }
         }
     }
+
+
+    /**
+     * A memcpy from the stack to non-stack memory transfers the unmaterialized bytes of the stack (CERT-10196).
+     *
+     * The stack bytes `[sp-200, sp-193]` are unmaterialized: they hold the content of a summarized heap node, a
+     * pointer to the node of `r7`. They are copied to an exact heap buffer and then loaded from it, as a clone of an
+     * `AccountInfo` pushed into a `Vec` and then read back. The loaded pointer must be the node of `r7`. Without the
+     * transfer, the load reads uninitialized memory and gets a fresh node.
+     *
+     * The load comes after the memcpy, so its link exists only when the memcpy is analyzed again after the forward
+     * analysis has converged.
+     */
+    @Test
+    fun `memcpy from unmaterialized stack to non-stack memory transfers its content`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                // The node that the summarized heap points to.
+                r1 = 8
+                "__rust_alloc"()
+                r7 = r0
+                // A summarized heap node that points to the node of r7.
+                "CVT_nondet_u64"()
+                r3 = r0
+                r1 = 8
+                "__rust_alloc"()
+                BinOp.ADD(r0, r3)
+                r0[0] = r7           // store at unknown offset -> heap becomes summarized
+                // stack(sp-200, 8) <- summarized heap: the stack bytes become unmaterialized.
+                r2 = r0
+                r1 = r10
+                BinOp.SUB(r1, 200)
+                r3 = 8
+                "sol_memcpy_"()
+                // exact heap(0, 8) <- stack(sp-200, 8)
+                r1 = 48
+                "__rust_alloc"()
+                r6 = r0
+                r1 = r6
+                r2 = r10
+                BinOp.SUB(r2, 200)
+                r3 = 8
+                "sol_memcpy_"()
+                // Load the copied pointer.
+                r4 = r6[0]
+                goto (1)
+            }
+            bb(1) {
+                assert(CondOp.EQ(r4, 0UL)) // to keep alive r4 at the end of block 0
+                assert(CondOp.EQ(r7, 0UL)) // to keep alive r7 at the end of block 0
+                exit()
+            }
+        }
+        cfg.normalize()
+        println("$cfg")
+
+        ConfigScope(SanityChecks, true).use {
+            val results = MemoryAnalysis(
+                cfg,
+                globals,
+                MemorySummaries(),
+                ConstantSbfTypeFactory(),
+                nodeAllocator.flagsFactory,
+                memDomainOpts,
+                processor = null
+            ).getPost(Label.Address(0))
+            check(results != null) { "no abstract state at exit of block 0" }
+
+            val g = results.getPTAGraph()
+            val r4Cell = checkNotNull(g.getRegCell(Value.Reg(SbfRegister.R4))) { "r4 is not a cell" }
+            val r7Cell = checkNotNull(g.getRegCell(Value.Reg(SbfRegister.R7))) { "r7 is not a cell" }
+            Assertions.assertEquals(r7Cell.getNode().id, r4Cell.getNode().id)
+        }
+    }
+
+    /**
+     * A memcpy from unmaterialized stack bytes to exact non-stack memory unifies the content of the bytes with each
+     * link of the destination that shares a byte with the copy, whatever its width, and with no other link.
+     *
+     * The 8 unmaterialized bytes are copied to `dst[4, 11]`. The link at `(0, 8)` straddles the start of the copy and
+     * the link at `(10, 4)` its end. The link at `(16, 8)` is outside.
+     */
+    @Test
+    fun `memcpy from unmaterialized stack to exact memory unifies the overlapping links`() {
+        ConfigScope(SanityChecks, true).use {
+            val s = UnmaterializedAndLinkedStack(8UL)
+            val dst = s.g.mkNode()
+            val atStart = s.g.mkNode()
+            val atEnd = s.g.mkNode()
+            val outside = s.g.mkNode()
+            listOf(dst, atStart, atEnd, outside).forEach { it.setWrite() }
+            dst.mkLink(0, 8, atStart.createCell(0))
+            dst.mkLink(10, 4, atEnd.createCell(0))
+            dst.mkLink(16, 8, outside.createCell(0))
+            s.memcpy(s.stack.createSymCell(3000), dst.createSymCell(4), 8UL)
+
+            s.g.setRegCell(s.r1, dst.createSymCell(0))
+            checkPointsToNode(s.g, s.r1, 0, 8, s.unmatSucc, s.scalars)
+            checkPointsToNode(s.g, s.r1, 10, 4, s.unmatSucc, s.scalars)
+            Assertions.assertNotEquals(s.unmatSucc.getNode().id, outside.getNode().id)
+        }
+    }
+
+    /**
+     * A memcpy of 0 bytes from inside an unmaterialized stack region copies nothing, to exact or summarized memory.
+     * The interval of 0 bytes at 3004 is `[3004, 3003]`, which a lookup in the unmaterialized stack still matches.
+     */
+    @Test
+    fun `memcpy of 0 bytes from unmaterialized stack to non-stack memory unifies nothing`() {
+        ConfigScope(SanityChecks, true).use {
+            val s = UnmaterializedAndLinkedStack(8UL)
+            val exact = s.g.mkNode()
+            val exactSucc = s.g.mkNode()
+            listOf(exact, exactSucc).forEach { it.setWrite() }
+            exact.mkLink(0, 8, exactSucc.createCell(0))
+            s.memcpy(s.stack.createSymCell(3004), exact.createSymCell(4), 0UL)
+            Assertions.assertNotEquals(s.unmatSucc.getNode().id, exactSucc.getNode().id)
+
+            val summSucc = s.g.mkNode()
+            val summ = s.summarizedPointingTo(summSucc)
+            s.memcpy(s.stack.createSymCell(3004), summ.createSymCell(0), 0UL)
+            Assertions.assertNotEquals(s.unmatSucc.getNode().id, summSucc.getNode().id)
+        }
+    }
+
+    /**
+     *  A memcpy to non-stack memory whose stack source may be at two offsets, one unmaterialized and one a link.
+     *  The destination has no link before the memcpy, so it gets the link of the linked source, which may also hold
+     *  the unmaterialized source, whatever the order of the offsets.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `memcpy to non-stack memory from an unmaterialized or a linked stack slot aliases both`(
+        unmaterializedFirst: Boolean
+    ) {
+        ConfigScope(SanityChecks, true).use {
+            val s = UnmaterializedAndLinkedStack(8UL)
+            val dst = s.g.mkNode()
+            dst.setWrite()
+            val srcOffsets = if (unmaterializedFirst) { listOf(3000L, 3100L) } else { listOf(3100L, 3000L) }
+            s.memcpy(s.stack.createSymCell(PTASymOffset(srcOffsets)), dst.createSymCell(0), 8UL)
+
+            s.g.setRegCell(s.r1, dst.createSymCell(0))
+            checkPointsToNode(s.g, s.r1, 0, 8, s.linked, s.scalars)
+            checkPointsToNode(s.g, s.r1, 0, 8, s.unmatSucc, s.scalars)
+        }
+    }
+
+    /** As above, with a summarized destination: its links can hold any byte of the copy. */
+    @Test
+    fun `memcpy from unmaterialized stack to summarized memory unifies its links`() {
+        ConfigScope(SanityChecks, true).use {
+            val s = UnmaterializedAndLinkedStack(8UL)
+            val other = s.g.mkNode()
+            val summ = s.summarizedPointingTo(other)
+            s.memcpy(s.stack.createSymCell(3000), summ.createSymCell(0), 8UL)
+
+            Assertions.assertEquals(s.unmatSucc.getNode().id, other.getNode().id)
+        }
+    }
 }

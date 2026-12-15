@@ -4322,9 +4322,9 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
      *   ------------------------------------------------------------
      *   memcpySummToStack
      *     summ            stack     known           strong
-     *   memcpyExactToExact
+     *   memcpyExactToExact + memcpyUnmatStackToNonStack
      *     stack           exact     known           weak
-     *   memcpyExactToSumm
+     *   memcpyExactToSumm + memcpyUnmatStackToNonStack
      *     stack           summ      known           weak
      *   ------------------------------------------------------------
      *  ```
@@ -4341,6 +4341,9 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
      *  was executed.
      *  To avoid this, we re-run the transfer function after the flow-sensitive forward analysis has converged,
      *  ensuring that no new links can appear.
+     *
+     *  The same holds for the destination's node when unmaterialized stack is copied to it: the copied bytes are
+     *  unified with the links of the destination (see `memcpyUnmatStackToNonStack`), and a later load can add one.
      */
     @TestOnly
     fun<ScalarDomain: ScalarValueProvider<TNum, TOffset>> doMemcpy(
@@ -4692,6 +4695,84 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
             }
         }
 
+        /**
+         * Transfer function: the unmaterialized part of a memcpy to non-stack memory from the stack at each of
+         * [srcCells].
+         *
+         * [memcpyExactToExact] and [memcpyExactToSumm] transfer the links of the stack. The bytes of the source in
+         * [unmaterializedStack] have no link, but they have content: the cell of their region. Non-stack memory has
+         * no unmaterialized regions, and we cannot add links to the destination because we do not know the layout of
+         * the copied bytes. Instead, each link of the destination that shares a byte with the copy of a region is
+         * unified with the cell of the region, whatever the width of the link, as a load from the region would do
+         * (see [loadFromUnmatMem]). The caller transfers the links of all sources first, so that the result does not
+         * depend on the order of [srcCells].
+         *
+         * The link of a load from the destination can be created after the memcpy is analyzed. It is unified when
+         * the memcpy is analyzed again after the forward analysis has converged (see the note in [doMemcpy]).
+         * Bytes of the destination that are never loaded get no link, so a later memcpy of them back to the stack
+         * gives them a fresh cell there, as for any bytes of non-stack memory without a link (see
+         * [memcpyExactToStack]).
+         */
+        fun memcpyUnmatStackToNonStack(srcCells: List<PTACell<Flags>>, len: Long, dstC: PTACell<Flags>) {
+            check(dstC.getNode() != getStack()) { "memcpyUnmatStackToNonStack: destination node is stack" }
+
+            val (srcLen, dstLen) = when (kind) {
+                MemcpyKind.Widening  -> len to 8L
+                MemcpyKind.Narrowing -> 8L to len
+                MemcpyKind.SameWidth -> len to len
+            }
+            // A memcpy of 0 bytes copies nothing. The interval of 0 bytes would be inverted.
+            if (srcLen <= 0L || dstLen <= 0L) {
+                return
+            }
+
+            // For each unmaterialized region copied: the bytes of the destination, relative to `dstC`, that receive
+            // it (start and size), and its cell. A widening or narrowing memcpy copies a single value, so any of its
+            // bytes can come from the region.
+            val copies = mutableListOf<Triple<Long, Long, PTACell<Flags>>>()
+            for (srcC in srcCells) {
+                check(srcC.getNode() == getStack()) { "memcpyUnmatStackToNonStack: source node is not stack" }
+                val srcOffset = srcC.getOffset().v
+                val srcRange = FiniteInterval.mkInterval(srcOffset, srcLen)
+                unmaterializedStack.forEachOverlapping(srcRange.l, srcRange.u) { region, unmatC ->
+                    when (kind) {
+                        MemcpyKind.SameWidth -> {
+                            val l = region.l.coerceAtLeast(srcRange.l)
+                            val u = region.u.coerceAtMost(srcRange.u)
+                            copies.add(Triple(l - srcOffset, u - l + 1, unmatC))
+                        }
+                        MemcpyKind.Widening, MemcpyKind.Narrowing -> copies.add(Triple(0L, dstLen, unmatC))
+                    }
+                }
+            }
+
+            // A unification can forward or summarize the destination node, or merge another node into it and add
+            // links to it. Then the links seen so far are stale, and we start again with all the copies, until a pass
+            // changes nothing. Each restart follows a unification that forwarded a node, so this terminates.
+            do {
+                val dstNode = dstC.getNode()
+                val dstFields = dstNode.getSuccs().keys.toSet()
+                var changed = false
+                copyLoop@ for ((start, size, unmatC) in copies) {
+                    val dstLinks = if (dstNode.isExactNode()) {
+                        dstNode.getLinksInRange(dstC.getOffset() + start, size, isStrict = false)
+                    } else {
+                        // We do not know which links of a summarized node hold the copied bytes: all of them may.
+                        dstNode.getSuccs().map { (field, succC) -> PTALink(field, succC) }
+                    }
+                    for (dstLink in dstLinks) {
+                        unifyMemcpyContents(dstLink.cell, unmatC, locInst)
+                        if (dstC.getNode() != dstNode || dstNode.getSuccs().keys != dstFields) {
+                            changed = true
+                            break@copyLoop
+                        }
+                    }
+                }
+            } while (changed)
+            // check stack is not summarized
+            getStack("stack cannot be summarized after memcpy (2)")
+        }
+
         fun memcpyExactToWeakStack(srcC: PTACell<Flags>, len: Long, dstC: PTACell<Flags>) {
             check(dstC.getNode() == getStack()) { "memcpyExactToWeakStack: destination node is not stack" }
 
@@ -4813,15 +4894,17 @@ class PTAGraph<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, Flags: IPTANode
                  * Thus, we don't need to do anything special if multiple source offsets.
                  */
                 val dstC = dstSc.concretize() // it might collapse the node but no runtime error because no stack
-                if (dstC.getNode().isExactNode()) {
-                    srcOffsets.forEach { srcOffset ->
-                        memcpyExactToExact(srcSc.getNode().createCell(srcOffset), lenC, dstC)
-                    }
-                } else {
-                    srcOffsets.forEach { srcOffset ->
-                        memcpyExactToSumm(srcSc.getNode().createCell(srcOffset), lenC, dstC)
+                val srcCells = srcOffsets.map { srcOffset -> srcSc.getNode().createCell(srcOffset) }
+                srcCells.forEach { srcC ->
+                    // A unification of the previous iteration can summarize the destination.
+                    if (dstC.getNode().isExactNode()) {
+                        memcpyExactToExact(srcC, lenC, dstC)
+                    } else {
+                        memcpyExactToSumm(srcC, lenC, dstC)
                     }
                 }
+                // After the links of all sources, so that the result does not depend on the order of `srcOffsets`.
+                memcpyUnmatStackToNonStack(srcCells, lenC, dstC)
             }
             isDstStack -> {
                 if (lenC == null) {
