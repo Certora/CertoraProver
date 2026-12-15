@@ -793,10 +793,10 @@ class CloudVerification:
             cloud_logger.error(f"{GENERAL_ERR_PREFIX}"  f"Unexpected response {e}")
             return False
 
-    def __compress_and_upload_zip_files(self) -> bool:
+    def __compress_zip_files(self) -> bool:
         """
-        compresses all files to a zip file and uploads it to the server
-        :return: True if there were no errors in compressing or uploading
+        compresses all files to a zip file
+        :return: True if there were no errors in compressing
         """
         cloud_logger.debug("Compressing the files")
         # remove previous zip file
@@ -868,11 +868,13 @@ class CloudVerification:
             result = compress_files(self.ZipFilePath, *files_list, short_output=Ctx.is_minimal_cli_output(self.context))
 
         Util.flush_stdout()
-        if not result:
-            return False
-        if self.context.test == str(Util.TestValue.CHECK_ZIP):
-            raise Util.TestResultsReady(self.ZipFilePath)
+        return bool(result)
 
+    def __upload_zip_files(self) -> bool:
+        """
+        uploads the zip file to the presigned url that the verification request returned
+        :return: True if there were no errors in uploading
+        """
         cloud_logger.debug("Uploading files...")
         if self.upload(self.presigned_url, self.ZipFilePath):
             try:
@@ -902,13 +904,17 @@ class CloudVerification:
                  Otherwise, returns None.
         """
 
+        # CHECK_ZIP stops after the zip is built and before any request reaches the server.
+        if self.context.test == str(Util.TestValue.CHECK_ZIP):
+            if not self.__compress_zip_files():
+                return None
+            raise Util.TestResultsReady(self.ZipFilePath)
+
         post_result = self.__send_verification_request(cl_args)
         if not post_result:
             return None
 
-        file_upload_success = self.__compress_and_upload_zip_files()
-
-        if not file_upload_success:
+        if not self.__compress_zip_files() or not self.__upload_zip_files():
             return None
 
         # set results urls. They are all functions of the form: self.set_output_url(self.userId, self.anonymousKey)
@@ -1237,7 +1243,9 @@ class CloudVerification:
                 self.anim_thread.join()  # wait for the animation thread
 
     def __del__(self) -> None:
-        Util.remove_file(self.ZipFilePath)
+        # In CHECK_ZIP mode, TestResultsReady gives the zip to the caller, so the caller owns the file.
+        if self.context.test != str(Util.TestValue.CHECK_ZIP):
+            Util.remove_file(self.ZipFilePath)
         Util.remove_file(self.logZipFilePath)
 
     def url_print_format(self) -> str:

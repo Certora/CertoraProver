@@ -17,6 +17,7 @@ import base64
 import io
 import json
 import os
+import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
@@ -124,7 +125,9 @@ class TestAppLinks(unittest.TestCase):
         with patch.object(certoraCloudIO.CloudVerification, "prepare_auth_data", return_value={}), \
                 patch.object(certoraCloudIO.CloudVerification, "verification_request", return_value=object()), \
                 patch.object(certoraCloudIO, "parse_json", return_value=json_response), \
-                patch.object(certoraCloudIO.CloudVerification, "_CloudVerification__compress_and_upload_zip_files",
+                patch.object(certoraCloudIO.CloudVerification, "_CloudVerification__compress_zip_files",
+                             return_value=True), \
+                patch.object(certoraCloudIO.CloudVerification, "_CloudVerification__upload_zip_files",
                              return_value=True), \
                 patch.object(certoraCloudIO, "JobList") as job_list_cls, redirect_stdout(io.StringIO()):
             self.assertIsNotNone(cv.cli_verify("cl_args"))
@@ -132,6 +135,33 @@ class TestAppLinks(unittest.TestCase):
         self.assertEqual(cv.app_report_url, APP_REPORT)
         self.assertEqual(job_list_cls.return_value.add_job.call_args.args[1], CLI_REPORT)
         cv.vscode_extension_info_writer.add_field.assert_called_once_with("verification_report_url", CLI_REPORT)
+
+    def test_check_zip_stops_before_verification_request(self) -> None:
+        cv = make_verification()
+        cv.context.test = str(Util.TestValue.CHECK_ZIP)
+        with patch.object(certoraCloudIO.CloudVerification, "_CloudVerification__compress_zip_files",
+                          return_value=True) as compress, \
+                patch.object(certoraCloudIO.CloudVerification, "_CloudVerification__send_verification_request") \
+                as send, \
+                patch.object(certoraCloudIO.CloudVerification, "_CloudVerification__upload_zip_files") as upload:
+            with self.assertRaises(Util.TestResultsReady) as raised:
+                cv.cli_verify("cl_args")
+        self.assertEqual(raised.exception.data, cv.ZipFilePath)
+        compress.assert_called_once()
+        send.assert_not_called()
+        upload.assert_not_called()
+
+    def test_check_zip_keeps_the_zip_when_the_object_is_freed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cv = make_verification()
+            cv.context.test = str(Util.TestValue.CHECK_ZIP)
+            cv.ZipFilePath = Path(tmp) / "run.zip"
+            cv.logZipFilePath = Path(tmp) / "run_cli_debug_log.zip"
+            cv.ZipFilePath.write_bytes(b"zip")
+            cv.logZipFilePath.write_bytes(b"log")
+            cv.__del__()
+            self.assertTrue(cv.ZipFilePath.exists())
+            self.assertFalse(cv.logZipFilePath.exists())
 
     def test_poll_log_error_prints_app_report_url(self) -> None:
         cv = verified_cloud(reportUrl=APP_REPORT)
