@@ -26,6 +26,9 @@ import datastructures.stdcollections.*
 import sbf.SolanaConfig
 import utils.*
 
+val modz8 = ConcreteModZm(8)
+val modz16 = ConcreteModZm(16)
+val modz32 = ConcreteModZm(32)
 val modz64 = ConcreteModZm(64)
 val modz128 = ConcreteModZm(128)
 
@@ -124,6 +127,47 @@ abstract class SbfTACBuilder(regVars: ArrayList<TACSymbol.Var>) : TACExprBase(re
      * two's complement, `2^64 + value`.
      */
     fun mkConst(value: Value.Imm) = mkConst(value.v.toLong())
+
+    private fun narrowModZm(widthBytes: Short): ConcreteModZm? = when (widthBytes.toInt()) {
+        1 -> modz8
+        2 -> modz16
+        4 -> modz32
+        8 -> null
+        else -> throw TACTranslationError("Unsupported memory access width: $widthBytes bytes (expected 1, 2, 4, or 8)")
+    }
+
+    /**
+     * A 256-bit TAC constant from [value] truncated to [widthBytes] bytes.
+     *
+     * Narrow stores (`stb`/`sth`/`stw`) write only the low [widthBytes] bytes of their sign-extended 32-bit
+     * immediate (e.g. `stw` of `-1` writes `0xFFFF_FFFF`), and narrow loads zero-extend, so values narrower than
+     * 8 bytes are masked to their unsigned width in both builders. Eight-byte values delegate to [mkConst].
+     */
+    fun mkConst(value: ULong, widthBytes: Short): TACSymbol.Const {
+        val modz = narrowModZm(widthBytes)
+        return if (modz != null) {
+            mkConst(value.toLong() and modz.maxUnsigned.toLong())
+        } else {
+            mkConst(value.toLong())
+        }
+    }
+
+    /**
+     * Truncate [e] to [widthBytes] bytes (zero-extending to 256 bits).
+     *
+     * Uses `e mod 2^(8 * widthBytes)` rather than `BWAnd(e, 2^(8 * widthBytes) - 1)`: in the integer arithmetic
+     * SMT encodings (LIA/NIA), `BWAnd` introduces an uninterpreted function and bitwise axioms that reduce to the
+     * same constant-modulus `mod`, while `Mod` is native in NIA, uses a single `mod_by_const` axiom in LIA, is
+     * simplified by `IntervalsRewriter` in both builders, and is additionally simplified by `ModMathSimplifier`
+     * and `IntervalBasedExprSimplifier` under the eager builder (`-solanaTACSoundSignedMath`).
+     *
+     * Constant expressions are folded directly; 8-byte accesses return [e] unchanged.
+     */
+    fun truncateToWidth(e: TACExpr, widthBytes: Short): TACExpr {
+        val modz = narrowModZm(widthBytes) ?: return e
+        return (e as? TACExpr.Sym.Const)?.let { mkConst(it.s.value.mod(modz.modulus)).asSym() }
+            ?: TACExpr.BinOp.Mod(e, modz.modulus.asTACExpr)
+    }
 
     /** Convert an SBF [Value.Reg] to a TAC variable **/
     fun mkVar(reg: Value.Reg) = mkVar(reg.r)

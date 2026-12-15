@@ -80,9 +80,10 @@ private fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANode
  *
  * A cell of a non-stack byte map is read whole, whatever the width of the load, so the cells a memset writes can only
  * hold the bytes it writes if it is known at which width they are read. Under [SolanaConfig.optimisticMemset] they
- * are assumed to be read as words of [SolanaConfig.WordSize] bytes, and a narrower load is masked to its width: a
- * cell from which such a word fits in the region holds this word. The other cells, and every cell without the flag,
- * are nondet.
+ * are assumed to be read at most as words of [SolanaConfig.WordSize] bytes, and a narrower non-stack load (or
+ * non-stack-source `memcpy_zext` / `memcpy_trunc`) is truncated to its width: a cell from which such a word fits in
+ * the region holds this word. Plain equal-width `memcpy` copies whole cells and is not truncated. The other cells,
+ * and every cell without the flag, are nondet.
  */
 private class RepeatedWord(val value: BigInteger, val size: Long) {
     companion object {

@@ -44,6 +44,8 @@ internal fun <TFlags : IPTANodeFlags<TFlags>> createStackVarsFromRange(
     return vars
 }
 
+private data class ResolvedStackOffset(val expr: TACExpr, val alreadyInWidth: Boolean)
+
 /**
  * Emit TAC to model the load `*([base] + [o])`
  *
@@ -68,20 +70,26 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
     check(inst.isLoad)
 
     val isNarrowedLoad = inst.metaData.getVal(SbfMeta.NARROWED_LOAD) != null
-    val width = inst.access.width.toLong()
+    val width = inst.access.width
 
     /** The value at [offset], or null if its bytes are unknown or do not cover the load exactly. */
-    fun resolveOffset(offset: PTAOffset, tacVar: TACByteStackVariable): TACExpr? {
-        val reconstructed = reconstructedValues[offset] ?: return tacVar.tacVar.asSym()
-        // A known constant is sign-extended, like stack variables and immediates, while the byte encoding is the
-        // zero-extended 64-bit value: a reconstructed negative constant only equals a negative immediate through here.
-        return reconstructed.v.toLongOrNull()?.let { sbfTacB.mkConst(it).asSym() }
-            ?: reconstructed.bytes?.let { reconstructFromStackBytes(it, width) }
+    fun resolveOffset(offset: PTAOffset, tacVar: TACByteStackVariable): ResolvedStackOffset? {
+        val reconstructed = reconstructedValues[offset]
+            ?: return ResolvedStackOffset(tacVar.tacVar.asSym(), alreadyInWidth = false)
+        // `reconstructed.v` arises for 8-byte merges, where a known constant is sign-extended like 8-byte stack
+        // variables and immediates (while the byte encoding is the zero-extended 64-bit value, so a reconstructed
+        // negative constant only equals a negative immediate through here). Using `mkConst(it.toULong(), width)`
+        // preserves sign-extension for 8-byte merges and would zero-extend if a narrow constant were ever produced.
+        val expr = reconstructed.v.toLongOrNull()?.let { sbfTacB.mkConst(it.toULong(), width).asSym() }
+            ?: reconstructed.bytes?.let { reconstructFromStackBytes(it, width.toLong()) }
+            ?: return null
+        return ResolvedStackOffset(expr, alreadyInWidth = true)
     }
 
     val resolved = variables.mapValues { (offset, tacVar) -> resolveOffset(offset, tacVar) }
     val havocked = resolved.filterValues { it == null }.mapValues { vFac.mkFreshIntVar() }
-    val stackLocs = resolved.mapValues { (offset, expr) -> expr ?: havocked.getValue(offset).asSym() }
+    val stackLocs = resolved.mapValues { (offset, res) -> res?.expr ?: havocked.getValue(offset).asSym() }
+    val allInWidth = resolved.values.all { it != null && it.alreadyInWidth }
 
     val debugCmds = if (havocked.isEmpty()) {
         listOf()
@@ -94,7 +102,7 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
 
     val rhs = resolveStackAccess(base, o, stackLocs)
     return debugCmds + listOf(
-        assign(lhs, if (isNarrowedLoad) { sbfTacB.mask(rhs, width * 8) }  else { rhs })
+        assign(lhs, if (isNarrowedLoad && !allInWidth) { sbfTacB.truncateToWidth(rhs, width) } else { rhs })
     )
 }
 
@@ -102,8 +110,8 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
  * Return the [width]-byte value made of [bytes], or null if [bytes] do not cover each of the [width] bytes exactly once
  * with pieces of 1, 2, 4, or 8 bytes.
  *
- * Every piece is masked, even one that starts at byte 0 of its variable: a stack store assigns the whole source register
- * without truncating it to the store width, so the bits of a variable above the bytes that were stored are arbitrary.
+ * Every piece is masked, even one that starts at byte 0 of its variable: the source variable may come from a wider
+ * store, an unwritten/havoced slot, or a non-stack memcpy, so bits above the extracted bytes can be arbitrary.
  */
 context(SbfCFGToTAC<TNum, TOffset, TFlags>)
 private fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> reconstructFromStackBytes(

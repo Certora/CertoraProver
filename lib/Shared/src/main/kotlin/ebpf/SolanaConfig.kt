@@ -253,7 +253,8 @@ object SolanaConfig {
             true,
             "Optimistically assume that the bytes of a non-zero memset on non-stack memory are read as words " +
                 "of -solanaWordSize bytes, and store the repeated byte at each offset where a whole word fits. " +
-                "Also masks every narrow non-stack load to its width. " +
+                "Also truncates narrow non-stack loads, non-constant register stores, non-stack-source " +
+                "memcpy_zext, and memcpy_trunc copies to their width (plain equal-width memcpy is not truncated). " +
                 "Not enabled by -solanaDefactoSemantics. [default: false]"
         )
     ) {}

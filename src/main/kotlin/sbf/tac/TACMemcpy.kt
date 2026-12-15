@@ -26,7 +26,8 @@ import kotlin.collections.single
 /** Emit TAC code for memcpy from non-stack to non-stack **/
 context(SbfCFGToTAC<TNum, TOffset, TFlags>)
 internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> memcpyNonStackToNonStack(
-    info: TACMemSplitter.NonStackMemTransferInfo
+    info: TACMemSplitter.NonStackMemTransferInfo,
+    truncateFirstCellWidth: Short? = null
 ): List<TACCmd.Simple> {
     val dstReg = sbfTacB.mkVar(SbfRegister.R1)
     val srcReg = sbfTacB.mkVar(SbfRegister.R2)
@@ -41,8 +42,20 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
     cmds += withReadableByteMap(info.source, "memcpy_src") { srcV ->
         withWritableByteMap(info.destination, "memcpy_dst") { dstV ->
             val inner = mutableListOf<TACCmd.Simple>()
-            inner += havocByteMapLocation(info.locationsToHavoc.vars, dstV, dstReg)
-            inner += TACCmd.Simple.ByteLongCopy(dstReg, srcReg, lenS, dstV.tacVar, srcV.tacVar)
+            if (truncateFirstCellWidth != null) {
+                val srcVal = vFac.mkFreshIntVar()
+                inner += sbfTacB.load(srcVal, srcReg, truncateFirstCellWidth, srcV.tacVar)
+                val truncated = vFac.mkFreshIntVar()
+                inner += assign(truncated, sbfTacB.truncateToWidth(srcVal.asSym(), truncateFirstCellWidth))
+                inner += havocByteMapLocation(info.locationsToHavoc.vars, dstV, dstReg)
+                if (len != 1L) {
+                    inner += TACCmd.Simple.ByteLongCopy(dstReg, srcReg, lenS, dstV.tacVar, srcV.tacVar)
+                }
+                inner += store(dstV.tacVar, dstReg, truncated)
+            } else {
+                inner += havocByteMapLocation(info.locationsToHavoc.vars, dstV, dstReg)
+                inner += TACCmd.Simple.ByteLongCopy(dstReg, srcReg, lenS, dstV.tacVar, srcV.tacVar)
+            }
             inner
         }
     }
@@ -53,7 +66,8 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
 /** Emit TAC code for memcpy from stack to stack **/
 context(SbfCFGToTAC<TNum, TOffset, TFlags>)
 internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> memcpyStackToStack(
-    info: TACMemSplitter.StackMemTransferInfo
+    info: TACMemSplitter.StackMemTransferInfo,
+    truncateFirstCellWidth: Short? = null
 ): List<TACCmd.Simple> {
     val len = info.length
     val srcRange = info.source
@@ -74,7 +88,12 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
         for (i in 0 until len) {
             val srcV = vFac.getByteStackVar(PTAOffset(srcSlice.lb + i)).tacVar
             val dstV = vFac.getByteStackVar(PTAOffset(dstSlice.lb + i)).tacVar
-            cmds += assign(dstV, srcV.asSym())
+            val rhs = if (i == 0L && truncateFirstCellWidth != null) {
+                sbfTacB.truncateToWidth(srcV.asSym(), truncateFirstCellWidth)
+            } else {
+                srcV.asSym()
+            }
+            cmds += assign(dstV, rhs)
         }
     } else {
         for (i in 0 until len) {
@@ -82,13 +101,18 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
                 for ((dstOffset, dstSlice) in dstRange) {
                     val srcV = vFac.getByteStackVar(PTAOffset(srcSlice.lb + i)).tacVar
                     val dstV = vFac.getByteStackVar(PTAOffset(dstSlice.lb + i)).tacVar
+                    val rhs = if (i == 0L && truncateFirstCellWidth != null) {
+                        sbfTacB.truncateToWidth(srcV.asSym(), truncateFirstCellWidth)
+                    } else {
+                        srcV.asSym()
+                    }
                     cmds += weakAssign(
                         dstV,
                         sbfTacB {
                             pointsToStack(srcReg, zeroC, srcOffset) and
                             pointsToStack(dstReg, zeroC, dstOffset)
                         },
-                        srcV.asSym()
+                        rhs
                     )
                 }
             }
@@ -101,7 +125,8 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
 /** Emit TAC code for memcpy from non-stack to stack **/
 context(SbfCFGToTAC<TNum, TOffset, TFlags>)
 internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> memcpyNonStackToStack(
-    info: TACMemSplitter.NonStackToStackTransferInfo
+    info: TACMemSplitter.NonStackToStackTransferInfo,
+    truncateFirstCellWidth: Short? = null
 ): List<TACCmd.Simple> {
 
     val dstRange = info.stack
@@ -119,16 +144,21 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
         val inner = mutableListOf<TACCmd.Simple>()
         val byteVarsAtSrc = mapLoads(byteMapVar, srcReg, 1, len, inner)
         byteVarsAtSrc.forEachIndexed { i, srcV ->
+            val rhs = if (i == 0 && truncateFirstCellWidth != null) {
+                sbfTacB.truncateToWidth(srcV.asSym(), truncateFirstCellWidth)
+            } else {
+                srcV.asSym()
+            }
             if (dstRange.size == 1) {
                 // one single destination
                 val dstSlice = dstRange.toList().single().second
                 val dstV = vFac.getByteStackVar(PTAOffset(dstSlice.lb + i)).tacVar
-                inner += assign(dstV, srcV.asSym())
+                inner += assign(dstV, rhs)
             } else {
                 // for each destination byte we create an ite with the old and new value from the source map
                 for ((dstOffset, dstSlice) in dstRange) {
                     val dstV = vFac.getByteStackVar(PTAOffset(dstSlice.lb + i)).tacVar
-                    inner += weakAssign(dstV, pointsToStack(dstReg, zeroC, dstOffset), srcV.asSym())
+                    inner += weakAssign(dstV, pointsToStack(dstReg, zeroC, dstOffset), rhs)
                 }
             }
         }
@@ -141,7 +171,8 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
 /** Emit TAC code for `memcpy` from stack to non-stack **/
 context(SbfCFGToTAC<TNum, TOffset, TFlags>)
 internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> memcpyStackToNonStack(
-    info: TACMemSplitter.StackToNonStackTransferInfo
+    info: TACMemSplitter.StackToNonStackTransferInfo,
+    truncateFirstCellWidth: Short? = null
 ): List<TACCmd.Simple> {
 
     val srcRange = info.stack
@@ -162,7 +193,13 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
                 it.key to vFac.getByteStackVar(PTAOffset(it.value.lb + i)).tacVar.asSym()
             }.toMap()
             val srcBV = vFac.mkFreshIntVar()
-            inner += assign(srcBV, resolveStackAccess(srcReg, zeroC, stackLocs))
+            val srcExpr = resolveStackAccess(srcReg, zeroC, stackLocs)
+            val rhs = if (i == 0L && truncateFirstCellWidth != null) {
+                sbfTacB.truncateToWidth(srcExpr, truncateFirstCellWidth)
+            } else {
+                srcExpr
+            }
+            inner += assign(srcBV, rhs)
             // store in the destination map
             inner += mapStores(byteMapVar, dstReg, PTAOffset(i), srcBV)
         }
