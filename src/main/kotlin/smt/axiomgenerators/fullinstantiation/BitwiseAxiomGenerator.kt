@@ -168,12 +168,20 @@ class BitwiseAxiomGenerator(
 
                         statsBuilder.bwxors++
 
+                        fun addMaskApp(mask: BigInteger, arg: LExpression) {
+                            val def = defs.combinedBwXorWithMask(mask)
+                            if (add1(def, arg)) {
+                                visitGeneratedAxioms(def, arg)
+                            }
+                        }
+
                         when (e.lhs.isConst to e.rhs.isConst) {
+                            true to false -> addMaskApp(lhs.asConst, rhs)
+                            false to true -> addMaskApp(rhs.asConst, lhs)
+                            false to false -> add1(defs.combinedBwXorBinary, lhs, rhs)
                             true to true -> axioms.addX(listOf(), env, "bitwise def" toExpr {
                                 e eq litInt(lhs.asConst.xor(rhs.asConst))
                             })
-
-                            else -> add1(defs.combinedBwXorBinary, lhs, rhs)
                         }
                     }
 

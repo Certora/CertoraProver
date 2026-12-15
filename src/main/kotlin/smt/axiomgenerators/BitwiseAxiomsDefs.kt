@@ -321,7 +321,70 @@ class BitwiseAxiomsDefs(val lxf: LExpressionFactory, private val precision: Int)
         }
     }
 
-    //TODO: Xor
+    //-------------------------------------------------------------------------
+    // bitwise-xor axioms with a constant
+
+    /**
+     * Precise axioms for xor with a constant `c` whose 1-bits form one interval, bits `[r, l)`.
+     * They come from `a ^ c = a + c - 2 * (a & c)`, which holds bit by bit, with `a & c` written as in
+     * [bwAndMaskAxioms]:
+     *  - a single bit `c = 2^k`: flipping bit `k` adds `c` when the bit is 0 and subtracts it when the bit is 1.
+     *    For `k = 0` this is `a ^ 1 = (a even ? a + 1 : a - 1)`.
+     *  - low bits (`r = 0`): `a ^ c = a + c - 2 * (a % 2^l)`.
+     *  - high bits (`l = 256`): `a ^ c = c - a + 2 * (a % 2^r)`.
+     *  - any other interval: `a ^ c = a + c - 2 * ((a % 2^l) - (a % 2^r))`.
+     * Both operand orders are stated. The formulas hold for 256-bit words only, so they are guarded by the word range.
+     * Other constants get no axiom here.
+     */
+    private fun bwXorMaskAxioms(mask: BigInteger): UnaryIntAxiomDef? = lxf {
+        if (mask.signum() <= 0 || mask >= MAX_EVM_UINT256) {
+            return@lxf null
+        }
+        val ones = ones(mask)
+        if (ones.size != 1) {
+            return@lxf null
+        }
+        val left = ones[0].left
+        val right = ones[0].right
+        val lMask = litInt(mask)
+        val name = "bwxor_${mask.toString(16)}"
+
+        fun xorAxiom(axiomName: String, description: String, result: (LExpression) -> LExpression) =
+            unaryAxiom(axiomName, description) {
+                val xored = result(a)
+                a.within(ZERO, twoTo(EVM_BITWIDTH256)) implies and(
+                    (a bitwiseXor lMask) eq xored,
+                    (lMask bitwiseXor a) eq xored,
+                )
+            }
+
+        when {
+            left == right + 1 && precision >= 2 ->
+                xorAxiom("${name}_flip_bit", "a ^ 2^k flips bit k of a") { a ->
+                    ite((a intModDontNorm twoTo(left)) lt lMask, a + lMask, a - lMask)
+                }
+
+            right == 0 && precision >= 2 ->
+                xorAxiom("${name}_via_mod", "a ^ 0xff = a + 0xff - 2 * (a % 256)") { a ->
+                    val low = a intModDontNorm twoTo(left)
+                    a + lMask - low - low
+                }
+
+            left == EVM_BITWIDTH256 && precision >= 2 ->
+                xorAxiom("${name}_via_mod", "a ^ 0xff...f00 = 0xff...f00 - a + 2 * (a % 256)") { a ->
+                    val low = a intModDontNorm twoTo(right)
+                    lMask - a + low + low
+                }
+
+            precision >= 3 ->
+                xorAxiom("${name}_via_mod", "a ^ 0xff00 = a + 0xff00 - 2 * ((a % 2^16) - (a % 256))") { a ->
+                    val middle = (a intModDontNorm twoTo(left)) - (a intModDontNorm twoTo(right))
+                    a + lMask - middle - middle
+                }
+
+            else -> null
+        }
+    }
 
 
     //----------------------------------------------------------------------------------------
@@ -392,6 +455,22 @@ class BitwiseAxiomsDefs(val lxf: LExpressionFactory, private val precision: Int)
             unaryAxiom("combinedBwOr_${mask.toString(16)}", "all mask and non mask related axioms") {
                 lxf {
                     val generalAxioms = combinedBwOrBinary.applyDef(a, litInt(mask))
+                    maskAxioms?.let {
+                        it.applyDef(a) and generalAxioms
+                    } ?: generalAxioms
+                }
+            }
+        }
+
+    private val createdMaskXorAxioms = mutableMapOf<BigInteger, UnaryIntAxiomDef>()
+
+    fun combinedBwXorWithMask(mask: BigInteger) =
+        createdMaskXorAxioms.getOrPut(mask) {
+            combinedBwXorBinary // create and register this axiom before the next.
+            val maskAxioms = bwXorMaskAxioms(mask)
+            unaryAxiom("combinedBwXor_${mask.toString(16)}", "all mask and non mask related axioms") {
+                lxf {
+                    val generalAxioms = combinedBwXorBinary.applyDef(a, litInt(mask))
                     maskAxioms?.let {
                         it.applyDef(a) and generalAxioms
                     } ?: generalAxioms
