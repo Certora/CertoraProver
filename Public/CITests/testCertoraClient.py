@@ -22,9 +22,10 @@ import shutil
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from unittest import mock
 from pathlib import Path
-from typing import List, Any, Dict, Optional
+from typing import List, Any, Dict, Iterator, NamedTuple, Optional, Tuple
 from collections import OrderedDict
 
 
@@ -1535,6 +1536,231 @@ class TestClient(unittest.TestCase):
         for attr in Attrs.RangerAttributes.unsupported_attributes():
             attr_name = attr.get_conf_key()
             assert not getattr(result, attr_name), f"test_ranger: {attr_name} should not be in set during Ranger run"
+
+    def test_finder_source_dir_after_failure(self) -> None:
+        """
+        Regression test for CERT-9641:
+        1. If an earlier file fails both finder rounds, a subsequent file that succeeds must still
+           point `sourceDir` at its `.post_autofinders.*` backup (not `.`), so its instrumented
+           srcmap offsets stay in bounds of the resolved source file.
+        2. With `--disable_source_finders`, if a file fails autofinders, its SDC must keep
+           `sourceDir == "."`, `auto_finders_failed` must be recorded as True (and
+           `--assert_autofinder_success` must fail), `source_finders_failed` must remain False
+           (while `--assert_source_finders_success` is rejected up front), and subsequent files
+           still get their `.post_autofinders.*` backup.
+        3. If a file fails round 1 (source finders) and succeeds round 2 (autofinders only), its
+           SDC must point `sourceDir` at round 2's `.post_autofinders.*` backup.
+        """
+        from CertoraProver.certoraBuild import CertoraBuildGenerator
+
+        contract_a = (
+            "// SPDX-License-Identifier: MIT\n"
+            "pragma solidity >=0.8.0;\n"
+            "contract A {\n"
+            "    function helper(uint256 x) internal pure returns (uint256) {\n"
+            "        uint256 y = x + 1;\n"
+            "        return y;\n"
+            "    }\n"
+            "    function foo(uint256 x) external pure returns (uint256) {\n"
+            "        return helper(x);\n"
+            "    }\n"
+            "}\n"
+        )
+        contract_b = (
+            "// SPDX-License-Identifier: MIT\n"
+            "pragma solidity >=0.8.0;\n"
+            "contract B {\n"
+            "    function helper(uint256 x) internal pure returns (uint256) {\n"
+            "        uint256 y = x + 1;\n"
+            "        uint256 z = y * 2;\n"
+            "        return z;\n"
+            "    }\n"
+            "    function bar(uint256 x) external pure returns (uint256) {\n"
+            "        return helper(x);\n"
+            "    }\n"
+            "}\n"
+        )
+        spec_text = "rule sanity { assert true; }\n"
+
+        def max_srcmap_end_for_file(srcmap: str, target_idx: str) -> int:
+            start, length, file_idx = 0, 0, ""
+            max_end = 0
+            for entry in srcmap.split(";"):
+                if entry:
+                    parts = entry.split(":")
+                    if len(parts) > 0 and parts[0]:
+                        start = int(parts[0])
+                    if len(parts) > 1 and parts[1]:
+                        length = int(parts[1])
+                    if len(parts) > 2 and parts[2]:
+                        file_idx = parts[2]
+                if file_idx == target_idx:
+                    max_end = max(max_end, start + length)
+            return max_end
+
+        def find_file_in_srclist(sdc: Dict[str, Any], filename: str) -> Tuple[str, str]:
+            for idx, rel_path in sdc["srclist"].items():
+                if Path(rel_path).name == filename:
+                    return idx, rel_path
+            raise AssertionError(f"{filename} not found in srclist: {sdc['srclist']}")
+
+        orig_collect_for_file = CertoraBuildGenerator.collect_for_file
+
+        def make_patched_collect(fail_count_for_a: int) -> Any:
+            a_finder_attempts = 0
+
+            def patched_collect_for_file(self_gen: Any, build_arg_contract_file: str, *args: Any, **kwargs: Any) -> Any:
+                nonlocal a_finder_attempts
+                if kwargs.get("reroute_main_path", False) and Path(build_arg_contract_file).name == "A.sol":
+                    a_finder_attempts += 1
+                    if a_finder_attempts <= fail_count_for_a:
+                        raise Util.SolcCompilationException("Simulated Stack too deep")
+                return orig_collect_for_file(self_gen, build_arg_contract_file, *args, **kwargs)
+
+            return patched_collect_for_file
+
+        post_prefix = str(Util.POST_AUTOFINDER_BACKUP_DIR)
+        pre_prefix = str(Util.PRE_AUTOFINDER_BACKUP_DIR)
+
+        class FinderCaseResult(NamedTuple):
+            sdcs: Dict[str, Dict[str, Any]]
+            props: Dict[str, Any]
+            resolved_sizes: Dict[str, int]
+            uninstrumented_sizes: Dict[str, int]
+            post_backup_sizes: Dict[str, Dict[str, int]]
+
+        @contextmanager
+        def prepared_case(
+            fail_count_for_a: int,
+            extra_flags: List[str],
+        ) -> Iterator[Tuple[TestUtil.ProverTestSuite, List[str]]]:
+            with tempfile.TemporaryDirectory() as working_dir, Util.change_working_directory(working_dir):
+                Path("A.sol").write_text(contract_a)
+                Path("B.sol").write_text(contract_b)
+                Path("Dummy.spec").write_text(spec_text)
+                suite = TestUtil.ProverTestSuite(test_attribute=str(Util.TestValue.AFTER_BUILD))
+                flags = ["A.sol", "B.sol", "--verify", "B:Dummy.spec", "--build_only"] + extra_flags
+                with mock.patch.object(CertoraBuildGenerator, "collect_for_file", make_patched_collect(fail_count_for_a)):
+                    yield suite, flags
+
+        def run_case(fail_count_for_a: int, extra_flags: List[str]) -> FinderCaseResult:
+            with prepared_case(fail_count_for_a, extra_flags) as (suite, flags):
+                suite.expect_checkpoint(description=f"finder fallback ({extra_flags})", run_flags=flags)
+
+                with Util.get_certora_build_file().open() as fh:
+                    build_data = json.load(fh)
+                sdcs = {sdc["primary_contract"]: sdc for sdc in build_data.values()}
+                with Util.get_built_output_props_file().open() as fh:
+                    props = json.load(fh)
+                sources_dir = Util.get_certora_sources_dir()
+                resolved_sizes: Dict[str, int] = {}
+                uninstrumented_sizes: Dict[str, int] = {}
+                post_backup_sizes: Dict[str, Dict[str, int]] = {}
+                post_backup_dirs = sorted(sources_dir.glob(f"{post_prefix}.*"))
+                for contract_name, filename in [("A", "A.sol"), ("B", "B.sol")]:
+                    sdc = sdcs[contract_name]
+                    _, rel_path = find_file_in_srclist(sdc, filename)
+                    resolved_sizes[contract_name] = len((sources_dir / sdc["sourceDir"] / rel_path).read_bytes())
+                    uninstrumented_sizes[contract_name] = len((sources_dir / rel_path).read_bytes())
+                    post_backup_sizes[contract_name] = {
+                        backup_dir.name: len((backup_dir / rel_path).read_bytes())
+                        for backup_dir in post_backup_dirs
+                        if (backup_dir / rel_path).exists()
+                    }
+                return FinderCaseResult(
+                    sdcs=sdcs,
+                    props=props,
+                    resolved_sizes=resolved_sizes,
+                    uninstrumented_sizes=uninstrumented_sizes,
+                    post_backup_sizes=post_backup_sizes,
+                )
+
+        def run_failure_case(fail_count_for_a: int, extra_flags: List[str], expected_msg: str) -> None:
+            with prepared_case(fail_count_for_a, extra_flags) as (suite, flags):
+                suite.expect_failure(
+                    description=f"finder failure ({extra_flags})",
+                    run_flags=flags,
+                    expected=expected_msg,
+                )
+
+        # Case 1 (CERT-9641): A fails both rounds; B succeeds.
+        with self.subTest(case="both_rounds_fail_for_a"):
+            res = run_case(fail_count_for_a=2, extra_flags=[])
+            self.assertTrue(res.props["auto_finders_failed"])
+            self.assertTrue(res.props["source_finders_failed"])
+            self.assertEqual(res.sdcs["A"]["sourceDir"], ".")
+            self.assertEqual(res.sdcs["A"]["origSourceDir"], ".")
+            self.assertTrue(res.sdcs["B"]["sourceDir"].startswith(post_prefix),
+                            f"Expected B sourceDir to point at post_autofinders backup, got {res.sdcs['B']['sourceDir']}")
+            self.assertTrue(res.sdcs["B"]["origSourceDir"].startswith(pre_prefix),
+                            f"Expected B origSourceDir to point at pre_autofinders backup, got {res.sdcs['B']['origSourceDir']}")
+            b_idx, _ = find_file_in_srclist(res.sdcs["B"], "B.sol")
+            b_max_end = max_srcmap_end_for_file(res.sdcs["B"]["contracts"][0]["srcmap"], b_idx)
+            self.assertGreater(b_max_end, res.uninstrumented_sizes["B"],
+                               "B's instrumented srcmap should exceed uninstrumented B.sol size")
+            self.assertLessEqual(b_max_end, res.resolved_sizes["B"],
+                                 "B's instrumented srcmap must fit within the resolved sourceDir file")
+
+        # Case 2: --disable_source_finders, A fails autofinders; B succeeds.
+        with self.subTest(case="disable_source_finders_a_fails"):
+            res = run_case(fail_count_for_a=1, extra_flags=["--disable_source_finders"])
+            self.assertTrue(res.props["auto_finders_failed"])
+            self.assertFalse(res.props["source_finders_failed"])
+            self.assertEqual(res.sdcs["A"]["sourceDir"], ".")
+            self.assertEqual(res.sdcs["A"]["origSourceDir"], ".")
+            self.assertTrue(res.sdcs["B"]["sourceDir"].startswith(post_prefix),
+                            f"Expected B sourceDir to point at post_autofinders backup, got {res.sdcs['B']['sourceDir']}")
+            self.assertTrue(res.sdcs["B"]["origSourceDir"].startswith(pre_prefix),
+                            f"Expected B origSourceDir to point at pre_autofinders backup, got {res.sdcs['B']['origSourceDir']}")
+            b_idx, _ = find_file_in_srclist(res.sdcs["B"], "B.sol")
+            self.assertLessEqual(max_srcmap_end_for_file(res.sdcs["B"]["contracts"][0]["srcmap"], b_idx),
+                                 res.resolved_sizes["B"])
+
+        # Case 2b: --disable_source_finders + --assert_autofinder_success must fail when A fails.
+        with self.subTest(case="disable_source_finders_assert_autofinder_success"):
+            run_failure_case(fail_count_for_a=1,
+                             extra_flags=["--disable_source_finders", "--assert_autofinder_success"],
+                             expected_msg="Failed to create autofinders, failing")
+
+        # Case 2c: --disable_source_finders (directly or via --dynamic_bound) + --assert_source_finders_success is rejected.
+        for conflicting_flag in (["--disable_source_finders"], ["--dynamic_bound", "1"]):
+            with self.subTest(case=f"conflicting_source_finder_flags_{conflicting_flag[0]}"):
+                run_failure_case(
+                    fail_count_for_a=0,
+                    extra_flags=conflicting_flag + ["--assert_source_finders_success"],
+                    expected_msg="'disable_source_finders' and 'assert_source_finders_success' cannot be both set",
+                )
+
+        # Case 3: A fails round 1 (source finders) and succeeds round 2 (autofinders only); B succeeds.
+        with self.subTest(case="round1_fails_round2_succeeds_for_a"):
+            res = run_case(fail_count_for_a=1, extra_flags=[])
+            self.assertFalse(res.props["auto_finders_failed"])
+            self.assertTrue(res.props["source_finders_failed"])
+            self.assertTrue(res.sdcs["A"]["sourceDir"].startswith(post_prefix),
+                            f"Expected A sourceDir to point at round-2 post_autofinders backup, got {res.sdcs['A']['sourceDir']}")
+            self.assertTrue(res.sdcs["A"]["origSourceDir"].startswith(pre_prefix))
+            self.assertEqual(res.sdcs["A"]["contracts"][0]["localAssignments"], {})
+            instrumented_a_backups = {
+                backup_name: size
+                for backup_name, size in res.post_backup_sizes["A"].items()
+                if size > res.uninstrumented_sizes["A"]
+            }
+            self.assertEqual(len(instrumented_a_backups), 2,
+                             f"Expected round-1 and round-2 instrumented copies of A.sol, got {instrumented_a_backups}")
+            self.assertIn(res.sdcs["A"]["sourceDir"], instrumented_a_backups)
+            self.assertEqual(res.resolved_sizes["A"], min(instrumented_a_backups.values()),
+                             f"Expected A sourceDir to select the shorter round-2 copy, got {res.sdcs['A']['sourceDir']} "
+                             f"among {instrumented_a_backups}")
+            self.assertLess(res.resolved_sizes["A"], max(instrumented_a_backups.values()),
+                            f"Expected round-2 copy to be strictly shorter than round-1 copy: {instrumented_a_backups}")
+            a_idx, _ = find_file_in_srclist(res.sdcs["A"], "A.sol")
+            a_max_end = max_srcmap_end_for_file(res.sdcs["A"]["contracts"][0]["srcmap"], a_idx)
+            self.assertGreater(a_max_end, res.uninstrumented_sizes["A"])
+            self.assertLessEqual(a_max_end, res.resolved_sizes["A"])
+            self.assertTrue(res.sdcs["B"]["sourceDir"].startswith(post_prefix))
+            self.assertTrue(res.sdcs["B"]["origSourceDir"].startswith(pre_prefix))
+            self.assertNotEqual(res.sdcs["A"]["sourceDir"], res.sdcs["B"]["sourceDir"])
+            self.assertNotEqual(res.sdcs["B"]["contracts"][0]["localAssignments"], {})
 
 
 if __name__ == '__main__':

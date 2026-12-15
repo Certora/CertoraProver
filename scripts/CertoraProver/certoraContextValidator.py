@@ -278,7 +278,6 @@ class CertoraContextValidator:
             check_map_attributes(context)
         check_parametric_contracts(context)
         check_optional_jar_flags_consistency(context)
-        check_autofinder_settings(context)
 
         check_rule(context)
 
@@ -316,6 +315,7 @@ class CertoraContextValidator:
                 "'disable_source_finders' is set to true while 'dynamic_bound' is set to 1 or higher"
             )
             context.disable_source_finders = True
+        check_autofinder_settings(context)
         package_name = Util.get_package_and_version()[1]
         # if --fe_version was not set then if the package is alpha/beta we set it to latest else we set it to production
         if not context.fe_version:
@@ -824,6 +824,9 @@ def check_parametric_contracts(context: CertoraContext) -> None:
 def check_autofinder_settings(context: CertoraContext) -> None:
     if context.disable_internal_function_instrumentation and context.assert_autofinder_success:
         raise Util.CertoraUserInputError("'disable_internal_function_instrumentation' and 'assert_autofinder_success'"
+                                         " cannot be both set")
+    if context.disable_source_finders and context.assert_source_finders_success:
+        raise Util.CertoraUserInputError("'disable_source_finders' and 'assert_source_finders_success'"
                                          " cannot be both set")
 
 
