@@ -244,6 +244,11 @@ abstract class VerificationFlow<R : SingleRule> : Closeable {
                 )
             }
             DestructiveOptimizationsModeEnum.DISABLE -> solveSingleStage(encodedRule.rule, encodedRule.code)
+            // TWOSTAGE_KEEP_NAMES runs TwoStage, as RuleChecker does on EVM, so a violation or a
+            // witness the solver finds gets its call trace from the rule's own program
+            DestructiveOptimizationsModeEnum.TWOSTAGE_KEEP_NAMES -> solveTwoStage(encodedRule)
+            // differs from ENABLE only in which annotations survive
+            DestructiveOptimizationsModeEnum.ENABLE_KEEP_NAMES,
             DestructiveOptimizationsModeEnum.ENABLE -> solveSingleStage(
                 rule = encodedRule.rule,
                 code = prepareForDestructiveMode(encodedRule.code)

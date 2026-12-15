@@ -454,7 +454,7 @@ object Config {
                 " run. The entry point is specified as a ReportType. Example: A tac file that was dumped via " +
                 "`-Dreport.presolver.rule` can be re-run using `-tacEntryPoint presolver.rule` (or alternatively " +
                 "`-tacEntryPoint presolver_rule`). Current working options are `presimplified.rule`, " +
-                "`presolver.rule`, and `generic.flow`. [default: presimplified.rule]"
+                "`presolver.rule`, `postdsa.rule`, and `generic.flow`. [default: presimplified.rule]"
         )
     ) {}
 
@@ -2415,6 +2415,46 @@ object Config {
         )
     )
 
+    val DumpFirstPostDSA = object : ConfigType.BooleanCmdLine(
+        default = false,
+        option = Option(
+            "dumpFirstPostDSA",
+            true,
+            "Write the POSTDSA_RULE dump of the first rule that has an assert, and exit without solving it. The dump " +
+                "is the rule's TAC right after DSA, which -tacEntryPoint postdsa.rule reloads. For several rules, " +
+                "use -dumpPostDSARulesMatching [default: false]"
+        )
+    ) {}
+
+    val DumpPostDSARulesMatching = object : ConfigType.StringCmdLine(
+        default = "",
+        option = Option(
+            "dumpPostDSARulesMatching",
+            true,
+            "Write the POSTDSA_RULE dump of every rule whose name matches this regex, and solve no rule. It is an " +
+                "error if no rule matches. Not with -dumpFirstPostDSA [default: \"\"]"
+        )
+    ) {
+        // checked when the command line is parsed, so a bad pattern fails before any rule is compiled
+        @Suppress("ForbiddenMethodCall") // same regex use as getRuleChoices
+        override fun check(newValue: String) = runCatching { Regex(newValue) }.isSuccess
+        override fun illegalArgMessage(newValue: String) = "-$name is not a valid regex"
+    }
+
+    /** Whether this run only writes POSTDSA_RULE dumps ([DumpFirstPostDSA], [DumpPostDSARulesMatching]) and solves nothing. */
+    val dumpsPostDSA: Boolean get() = DumpFirstPostDSA.get() || DumpPostDSARulesMatching.get().isNotEmpty()
+
+    val DumpPreSSA = object : ConfigType.BooleanCmdLine(
+        default = false,
+        option = Option(
+            "dumpPreSSA",
+            true,
+            "Dump the TAC right before DSAToSSA, as a PRESSA_RULE artifact: the program the solver gets, short of " +
+                "SSA. For a dump reloaded with -tacEntryPoint postdsa.rule, it shows what the reload made of the " +
+                "file [default: false]"
+        )
+    ) {}
+
     val printCEX = ConfigType.BooleanCmdLine(
         default = false,
         option = Option(
@@ -2554,7 +2594,8 @@ object Config {
             "simulateTimeout",
             true,
             "Do not check formulas (skip calling solvers), pretend it was a TIMEOUT (thus triggering " +
-                "the timeout reporting). [default: false]"
+                "the timeout reporting). " +
+                "[default: false]"
         )
     ) {}
     val ShouldDeleteSMTFiles: ConfigType.BooleanCmdLine = object : ConfigType.BooleanCmdLine(
@@ -3731,6 +3772,12 @@ object Config {
                 setOf()
             }*/
 
+        // the dumps this run's dump flags ask for: -dumpFirstPostDSA, -dumpPostDSARulesMatching, -dumpPreSSA
+        val onByDumpFlags = setOfNotNull(
+            ReportTypes.POSTDSA_RULE.takeIf { dumpsPostDSA },
+            ReportTypes.PRESSA_RULE.takeIf { DumpPreSSA.get() },
+        )
+
         return ReportTypes.entries.toTypedArray().toSet()
             .find {
                 reportName.lowercase().startsWith(it.toFilenamePrefix().lowercase() + OUTPUT_NAME_DELIMITER)
@@ -3742,7 +3789,7 @@ object Config {
                         false
                     }
 
-                    in onByDefault -> true
+                    in onByDefault, in onByDumpFlags -> true
                     ReportTypes.NONE -> false
                     else -> isLoggerSetInEnv(matchingReportType.loggerCategory) || isEnabledReport(matchingReportType)
                 }

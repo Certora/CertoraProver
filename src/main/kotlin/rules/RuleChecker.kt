@@ -135,6 +135,13 @@ class RuleChecker(
                                 .prepareForTwoStageInterpreted()
                         }
 
+                        // TWOSTAGE_KEEP_NAMES runs TwoStage, so a violation found on the optimized program is
+                        // solved again on the rule's own program, as any other is.
+                        DestructiveOptimizationsModeEnum.TWOSTAGE_KEEP_NAMES ->
+                            twoStageDestructiveOptimizationsCheck(scene, compiledCVLRule) to null
+
+                        // differs from ENABLE only in which annotations survive
+                        DestructiveOptimizationsModeEnum.ENABLE_KEEP_NAMES,
                         DestructiveOptimizationsModeEnum.ENABLE ->
                             CompiledRule.create(
                                 compiledCVLRule.rule,

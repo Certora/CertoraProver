@@ -278,6 +278,8 @@ object HeuristicalFolding {
             /** This annotation is only maintained in the twostage modes.
              * It's important that we keep this annotation to limit the search space in the second round */
             && (it.cmd.annot.k != TWOSTAGE_META_BLOCKORIGIN)
+            /** The keep-names modes keep their naming annotations as annotations: tools parse them, not label text. */
+            && !(c.keepsNamingAnnotations && AnnotationRemovers.namesSource(it.cmd.annot))
         }
             .forEach {
                 p.update(it.ptr) { TACCmd.Simple.LabelCmd(it.cmd.toString())}

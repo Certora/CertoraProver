@@ -21,6 +21,8 @@ import analysis.worklist.StepResult
 import analysis.worklist.VisitingWorklistIteration
 import config.Config
 import config.DebugAdapterProtocolMode
+import config.DestructiveOptimizationsModeEnum
+import config.keepsNamingAnnotations
 import datastructures.stdcollections.*
 import dwarf.*
 import kotlinx.serialization.Serializable
@@ -33,6 +35,7 @@ import utils.*
 import vc.data.CoreTACProgram
 import vc.data.SnippetCmd
 import vc.data.TACMeta
+import java.nio.file.Paths
 
 val logger = Logger(LoggerTypes.SBF_DEBUG_ANNOTATOR)
 
@@ -185,7 +188,11 @@ class DWARFEdgeLabelAnnotator(
         input.verify(false, "after annotating cfg with debug information")
     }
 
-    private fun insertNewBasicBlockWithTarget(annotations: List<DWARFCfgEdgeLabel>, redirectedLabel: Label): MutableSbfBasicBlock {
+    /** A new block holding [annotations] that jumps to [redirectedLabel]; none when [emitsOnlyNames] and there is nothing to hold. */
+    private fun insertNewBasicBlockWithTarget(annotations: List<DWARFCfgEdgeLabel>, redirectedLabel: Label): MutableSbfBasicBlock? {
+        if (emitsOnlyNames() && annotations.isEmpty()) {
+            return null
+        }
         val newBlockLabel = input.freshLabel()
         val newBlock = input.getOrInsertBlock(newBlockLabel)
         newBlock.add(annotations.toDwarfInstruction())
@@ -214,8 +221,10 @@ class DWARFEdgeLabelAnnotator(
                 0 -> {
                     //Handling end of control flow.
                     val currStack = getCallStackAtLocationSortedByDepth(insToAddr[lastCurrIns]!!)
-                    val toPopEndOfControlFlow = currStack.map { it.toFunctionEnd() }
-                    currBB.add(currBB.getInstructions().lastIndex, toPopEndOfControlFlow.toDwarfInstruction())
+                    val toPopEndOfControlFlow = currStack.map { it.toFunctionEnd() }.emitted()
+                    if (!emitsOnlyNames() || toPopEndOfControlFlow.isNotEmpty()) {
+                        currBB.add(currBB.getInstructions().lastIndex, toPopEndOfControlFlow.toDwarfInstruction())
+                    }
                 }
 
                 1 -> {
@@ -223,6 +232,7 @@ class DWARFEdgeLabelAnnotator(
                     val targetAndAnnotation = labelToAnnotations.first()
                     val target = targetAndAnnotation.first
                     val newBlock = insertNewBasicBlockWithTarget(targetAndAnnotation.second, target)
+                        ?: return@forEach
                     val newIns = when (lastCurrIns) {
                         is SbfInstruction.Jump.ConditionalJump -> {
                             check(lastCurrIns.falseTarget == null)
@@ -255,17 +265,22 @@ class DWARFEdgeLabelAnnotator(
 
                     val newTarget1Block = insertNewBasicBlockWithTarget(target1.second, oldTargetBlock1Label)
                     val newTarget2Block = insertNewBasicBlockWithTarget(target2.second, oldTargetBlock2Label)
+                    if (newTarget1Block == null && newTarget2Block == null) {
+                        return@forEach
+                    }
+                    val succ1 = newTarget1Block ?: oldTarget1
+                    val succ2 = newTarget2Block ?: oldTarget2
 
-                    val newIns = SbfInstruction.Jump.ConditionalJump(lastCurrIns.cond, newTarget1Block.getLabel(), newTarget2Block.getLabel(), lastCurrIns.metaData)
+                    val newIns = SbfInstruction.Jump.ConditionalJump(lastCurrIns.cond, succ1.getLabel(), succ2.getLabel(), lastCurrIns.metaData)
 
                     currBB.removeSucc(oldTarget1)
                     currBB.removeSucc(oldTarget2)
 
-                    currBB.addSucc(newTarget1Block)
-                    currBB.addSucc(newTarget2Block)
+                    currBB.addSucc(succ1)
+                    currBB.addSucc(succ2)
 
-                    newTarget1Block.addSucc(oldTarget1)
-                    newTarget2Block.addSucc(oldTarget2)
+                    newTarget1Block?.addSucc(oldTarget1)
+                    newTarget2Block?.addSucc(oldTarget2)
 
                     currBB.replaceInstruction(currBB.numOfInstructions() - 1, newIns)
                 }
@@ -277,7 +292,7 @@ class DWARFEdgeLabelAnnotator(
 
         val intialCallStack = getCallStackAtLocationSortedByDepth(entryAddr)
         checkWarn(intialCallStack.all { it.scopes.size == 1 }) { "Expecting opening call stack at beginning of method to only have one opening at any level " }
-        val openingAnnotations = intialCallStack.flatMap { it.toStartLabels(input.getMutableEntry().getInstruction(0), entryAddr, entryAddr) } + listOfNotNull(getExplicitDebugStep(entryAddr))
+        val openingAnnotations = (intialCallStack.flatMap { it.toStartLabels(input.getMutableEntry().getInstruction(0), entryAddr, entryAddr) } + listOfNotNull(getExplicitDebugStep(entryAddr))).emitted()
         if (openingAnnotations.isNotEmpty()) {
             input.getMutableEntry().add(0, openingAnnotations.toDwarfInstruction())
         }
@@ -291,6 +306,7 @@ class DWARFEdgeLabelAnnotator(
         } else {
             getEdgeAnnotationsWhenAddressChanges(current, currAddr, succAddr)
         }.also { check(it.toSet().size == it.size){ "There is duplicated information in the labels $it"} }
+            .emitted()
     }
 
     private fun annotateCFGBlocks() {
@@ -753,7 +769,41 @@ fun estimateFrameBase(
     return highest?.let { minOf(lowest, it) } ?: lowest
 }
 
-fun Range.Range.isInSources(): Boolean = (!Config.CallTraceDebugAdapterProtocolOnlyInSources.get() || this.fileExistsInSourcesDir())
+/**
+ * Whether [this] is the user's code: a file the run uploaded. In the keep-names modes, where the ranges give a dump
+ * its Rust names and no debugger shows their text, a run that uploaded no Rust source at all (a prebuilt program given
+ * by `files`, so the CLI had no crate to collect) also counts any relative path. DWARF names the workspace's own files
+ * relative to the compilation directory, and the toolchain's and the registry crates' by absolute path, so a relative
+ * path is user code even when its text is not at hand.
+ */
+@OptIn(Config.DestructiveOptimizationsOption::class)
+fun Range.Range.isInSources(): Boolean =
+    !Config.CallTraceDebugAdapterProtocolOnlyInSources.get() ||
+        this.fileExistsInSourcesDir() ||
+        (Config.DestructiveOptimizationsMode.get().keepsNamingAnnotations() &&
+            noRustSourcesUploaded && !Paths.get(this.file).isAbsolute)
+
+private val noRustSourcesUploaded by lazy {
+    CertoraFileCache.certoraSourcesDir().walk().none { it.extension == "rs" }
+}
+
+/**
+ * Whether the annotator emits only the labels that name variables ([DWARFCfgEdgeLabel.VariableBecomingLive],
+ * [DWARFCfgEdgeLabel.DirectMemoryAccess]), and no debug steps or frames.
+ *
+ * In [DestructiveOptimizationsModeEnum.ENABLE_KEEP_NAMES] every program is solved after [DWARFNamingMetas] turned the
+ * naming labels into metas and dropped the rest unread, so steps and frames would only be carried through the whole
+ * front end, about as many of them as naming labels. Not in [DestructiveOptimizationsModeEnum.TWOSTAGE_KEEP_NAMES]:
+ * its second round runs on the rule's own program, whose call trace the debugger steps through frame by frame.
+ */
+@OptIn(Config.DestructiveOptimizationsOption::class)
+fun emitsOnlyNames(): Boolean =
+    Config.DestructiveOptimizationsMode.get() == DestructiveOptimizationsModeEnum.ENABLE_KEEP_NAMES
+
+/** The labels of [this] that the annotator puts in the program, see [emitsOnlyNames]. */
+fun List<DWARFCfgEdgeLabel>.emitted(): List<DWARFCfgEdgeLabel> = letIf(emitsOnlyNames()) { labels ->
+    labels.filter { it is DWARFCfgEdgeLabel.VariableBecomingLive || it is DWARFCfgEdgeLabel.DirectMemoryAccess }
+}
 
 @Serializable
 data class SourceVariableDebugInformation(val variableName: String, val variableType: RustType?, val range: AddressRange, val operations: List<DWARFOperation>) {

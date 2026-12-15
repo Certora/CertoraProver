@@ -22,7 +22,7 @@ import analysis.CmdPointer
 import analysis.TACProgramPrinter
 import com.certora.collect.*
 import config.Config
-import config.DestructiveOptimizationsModeEnum
+import config.destructiveByDefault
 import datastructures.stdcollections.*
 import instrumentation.calls.ArgNum
 import instrumentation.calls.CalldataEncoding
@@ -182,7 +182,7 @@ class TACProgramBuilder private constructor() {
             TACSymbolTable.withVars(blocks.values.flatMapToSet { it.vars }),
             UfAxioms.empty(),
             IProcedural.empty()
-        ).letIf(Config.DestructiveOptimizationsMode.get() == DestructiveOptimizationsModeEnum.ENABLE) {
+        ).letIf(Config.DestructiveOptimizationsMode.get().destructiveByDefault()) {
             it.withDestructiveOptimizations(true)
         }
         return BuiltTACProgram(prog, labels)

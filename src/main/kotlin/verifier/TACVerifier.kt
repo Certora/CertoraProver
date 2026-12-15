@@ -31,6 +31,7 @@ import datastructures.EnumSet
 import datastructures.nonEmptyListOf
 import datastructures.stdcollections.*
 import datastructures.toNonEmptyList
+import instrumentation.transformers.AnnotationRemovers
 import instrumentation.transformers.DSAChecker
 import instrumentation.transformers.UniqueifyBoundVars
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -94,6 +95,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTimedValue
+import kotlin.system.exitProcess
 
 private val logger = Logger(LoggerTypes.SOLVERS)
 private val loggerTimes = Logger(LoggerTypes.TIMES)
@@ -334,21 +336,110 @@ class TACVerifier private constructor(
         )
         oneStateInvariant(tacObject, ReportTypes.PRESIMPLIFIED_RULE)
 
-        val finalTac = toSimpleSimpleDSAAndFold(
+        val dsaTac = toSimpleSimpleDSAAndDump(
             // past every optimization, so that only the array accesses that are still there bound their indices
-            tacObject = StorageHashSimplifier.boundArrayIndices(tacObject),
-            enableHeuristicalFolding = Config.CoverageInfoMode.get() != CoverageInfoEnum.ADVANCED
+            StorageHashSimplifier.boundArrayIndices(tacObject),
+            dump = dumpsThisRule(tacObject.name)
+        )
+        dumpRunResult(dsaTac, tacObject.name)?.let { return it }
+        // a keep-names program holds its naming annotations for the dump; solved, they are only false
+        // uses for the def analyses after them, so the rule's own solve goes without them
+        return checkVCOnPostDSA(
+            dsaTac.letIf(dsaTac.keepsNamingAnnotations, AnnotationRemovers::withoutNamingAnnotations),
+            reloaded = false
+        )
+    }
+
+    /** Whether this run writes the [ReportTypes.POSTDSA_RULE] dump of [rule], whose program is named [programName]. */
+    private fun dumpsThisRule(programName: String): Boolean =
+        Config.DumpFirstPostDSA.get() ||
+            dumpRulesMatching?.let { dumpNameMatches(it, rule.declarationId, programName) } == true
+
+    /**
+     * In a dump run ([Config.dumpsPostDSA]), what stands in for solving [dsaTac]; null in any other run. The dump, if
+     * this rule gets one, has just been written, and the external tooling replaces everything past it.
+     *
+     * `-dumpFirstPostDSA` exits the process on the first dump that has an assert. An assert-free program (a satisfy
+     * rule's `-Assertions` twin) is never the dump asked for, so the run goes on to the next sub-rule.
+     *
+     * `-dumpPostDSARulesMatching` reports every rule as vacuously verified, so one run dumps all the matches, also
+     * the sub-rules that exist only once their parent is verified (a `rule_not_vacuous` child).
+     */
+    private fun dumpRunResult(dsaTac: CoreTACProgram, programName: String): VerifierResult? =
+        runIf(Config.dumpsPostDSA) {
+            val name = programName.removeSuffix("-firstrun")
+            when {
+                !dumpsThisRule(programName) ->
+                    Logger.alwaysWarn("dump: skipping $name (no -${Config.DumpPostDSARulesMatching.name} match)")
+
+                !Config.DumpFirstPostDSA.get() -> {
+                    postDsaDumps.incrementAndGet()
+                    Logger.always("dump: POSTDSA_RULE dumped for $name; skipping its solve", respectQuiet = false)
+                }
+
+                dsaTac.parallelLtacStream().anyMatch { it.cmd is TACCmd.Simple.AssertCmd } -> {
+                    Logger.always("dump: POSTDSA_RULE dumped for $name; exiting", respectQuiet = false)
+                    exitProcess(0)
+                }
+
+                else -> {
+                    postDsaDumps.incrementAndGet()
+                    Logger.always("dump: $name has no assert; dumped, not exiting on it", respectQuiet = false)
+                }
+            }
+            VerifierResult.noAssertsInVc(
+                tac = dsaTac,
+                model = SMTCounterexampleModel.Empty,
+                elapsedTimeSeconds = 0,
+                smtFormulaCheckerResult = SmtFormulaCheckerResult.Single.Other(
+                    SatResult.UNSAT,
+                    preExecutionStatistics = PreExecutionStatistics(
+                        ConfigStatistics("dump-run-skipped"),
+                        listOf()
+                    ),
+                    resultStats = null
+                ),
+                dsaTac.analysisCache.graph,
+            )
+        }
+
+    /**
+     * The pipeline from a DSA'd program to the solver: fold, last optimizations, SSA, and the presolver dump. A
+     * [ReportTypes.POSTDSA_RULE] dump re-enters here ([reloaded], see [verifyPostDSA]).
+     *
+     * A [reloaded] program skips the tail below: the last asserts and their intervals pass, because
+     * [AbstractTACChecker.reloadOptimizations] did both on the program as it arrived, and division purification.
+     */
+    suspend fun checkVCOnPostDSA(dsaTac: CoreTACProgram, reloaded: Boolean): VerifierResult {
+        val started = System.currentTimeMillis()
+        // returns a Presolver tac
+        val finalTac = foldDSA(
+            dsaTAC = dsaTac,
+            enableHeuristicalFolding = Config.CoverageInfoMode.get() != CoverageInfoEnum.ADVANCED,
+            reloaded = reloaded
         ).letIf(
-            Config.CoverageInfoMode.get() != CoverageInfoEnum.ADVANCED && Config.intervalsRewriter.get() > 0
+            !reloaded &&
+                Config.CoverageInfoMode.get() != CoverageInfoEnum.ADVANCED && Config.intervalsRewriter.get() > 0
         ) {
             IntervalsRewriter.rewrite(
                 LastAssertsAsAssumes.rewrite(it),
                 repeat = Config.LastIntervalsRewriter.get(),
                 handleLeinoVars = false
             )
-        }.letIf(Config.PurifyDivisions.get() || Config.PurifyConstDivisions.get()) {
+        }.letIf(!reloaded && (Config.PurifyDivisions.get() || Config.PurifyConstDivisions.get())) {
             purifyDivisions(it)
-        }.let(::dsaToSsa)
+        }.let(::dumpPreSsa).let(::dsaToSsa)
+
+        if (reloaded) {
+            // the headline number: everything between the file this tooling handed back and the
+            // program the solver is about to see. `foldDSA` has already broken it into phases.
+            Logger.always(
+                "reload timing: TOTAL ${System.currentTimeMillis() - started}ms " +
+                    "(${dsaTac.analysisCache.graph.commands.count()} cmds in, " +
+                    "${finalTac.analysisCache.graph.commands.count()} out)",
+                respectQuiet = false
+            )
+        }
 
         when (Config.printFinalTac.get()) {
             1 -> TACProgramPrinter.standard().dontShowCmds<TACCmd.Simple.AnnotationCmd>().print(finalTac, "FINAL-TAC")
@@ -360,12 +451,15 @@ class TACVerifier private constructor(
         // behind the Map exemption.
         DSAChecker.checkFinalDSA(finalTac)
 
-        ArtifactManagerFactory().dumpMandatoryCodeArtifacts(
-            finalTac,
-            ReportTypes.PRESOLVER_RULE,
-            StaticArtifactLocation.Outputs,
-            DumpTime.AGNOSTIC
-        )
+        // a reload asked for its pre-SSA program wants that one, not a second, post-SSA copy of it
+        if (!(reloaded && Config.DumpPreSSA.get())) {
+            ArtifactManagerFactory().dumpMandatoryCodeArtifacts(
+                finalTac,
+                ReportTypes.PRESOLVER_RULE,
+                StaticArtifactLocation.Outputs,
+                DumpTime.AGNOSTIC
+            )
+        }
         oneStateInvariant(finalTac, ReportTypes.PRESOLVER_RULE)
 
         return handlePresolver(finalTac)
@@ -1047,6 +1141,24 @@ class TACVerifier private constructor(
     companion object {
         private val solverExceptionArtifactCounter = AtomicInteger(0)
 
+        /** The `-dumpPostDSARulesMatching` pattern, which the command-line parser validated; null if it is not set. */
+        @Suppress("ForbiddenMethodCall") // same regex use as Config.getRuleChoices
+        private val dumpRulesMatching by lazy {
+            Config.DumpPostDSARulesMatching.get().takeIf { it.isNotEmpty() }?.toRegex()
+        }
+
+        /**
+         * Whether the `-dumpPostDSARulesMatching` [pattern] picks a rule: its [declarationId], or its full name, the
+         * [programName] without TwoStage's `-firstrun`. A vacuity child's declarationId is the bare `rule_not_vacuous`,
+         * so only the full name (`parent-method-rule_not_vacuous`) tells one child from another.
+         */
+        @Suppress("ForbiddenMethodCall") // same regex use as Config.getRuleChoices
+        fun dumpNameMatches(pattern: Regex, declarationId: String, programName: String): Boolean =
+            pattern.containsMatchIn(declarationId) || pattern.containsMatchIn(programName.removeSuffix("-firstrun"))
+
+        /** How many rules a dump run ([Config.dumpsPostDSA]) has dumped so far, not counting one it exited on. */
+        val postDsaDumps = AtomicInteger(0)
+
         suspend fun verify(
             scene: ISceneIdentifiers,
             tacObject: CoreTACProgram,
@@ -1082,6 +1194,26 @@ class TACVerifier private constructor(
                 fileName,
                 it::handlePresolver
             )
+        }
+
+        /**
+         * Reload a [ReportTypes.POSTDSA_RULE] dump and run the rest of the pipeline on it ([checkVCOnPostDSA]): the
+         * reload's own simplifications ([AbstractTACChecker.reloadOptimizations]), the sweep and the folder, then
+         * [instrumentation.transformers.DSAToSSA].
+         *
+         * This is the entry point for externally transformed dumps -- unlike [verifyPresolver],
+         * which is past every pass and solves what it is handed, a program coming back in here is
+         * still optimized, so a transform does not have to preserve what the passes downstream of
+         * it would have established.
+         */
+        suspend fun verifyPostDSA(
+            scene: ISceneIdentifiers,
+            fileName: String,
+            rule: IRule,
+        ) = TACVerifier(scene, NameObject(fileName), rule).let { verifier ->
+            verifier.runVerifierOnFileWithSpecificHandler(fileName) { loaded ->
+                verifier.checkVCOnPostDSA(reloadedDump(loaded), reloaded = true)
+            }
         }
 
         val CoreTACProgram.containsStorageComparisons

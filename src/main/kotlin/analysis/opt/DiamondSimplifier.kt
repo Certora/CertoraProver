@@ -141,7 +141,9 @@ object DiamondSimplifier {
             // We don't want to reduce every possible diamond, because doing so might result in a single very complex
             // block which we will have a hard time solving.  Best to leave such as separate blocks so we can split the
             // solving.
-            val destructive = code.destructiveOptimizations
+            // a destructive merge drops the diamond's annotations, and this pass runs before AnnotationRemovers:
+            // the keep-names modes give up these merges to keep their naming annotations
+            val destructive = code.destructiveOptimizations && !code.keepsNamingAnnotations
             val relevantCommandCount =
                 listOf(block, dst, elseDst, join)
                 .sumOf {

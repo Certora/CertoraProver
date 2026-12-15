@@ -1076,6 +1076,7 @@ class CoreTACProgram private constructor(
                     ReportTypes.OPTIMIZE_PROPAGATE_CONSTANTS2,
                     ReportTypes.OPTIMIZE_INFEASIBLE_PATHS,
                     ReportTypes.INTERVALS_OPTIMIZE,
+                    ReportTypes.LAST_ASSERTS_AS_ASSUMES,
                     ReportTypes.GLOBAL_INLINER1,
                     ReportTypes.GLOBAL_INLINER2,
                     ReportTypes.OPTIMIZE_OVERFLOW,

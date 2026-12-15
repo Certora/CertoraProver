@@ -44,6 +44,9 @@ import verifier.PatchingProgramWrapper
  *
  * In a program that keeps the call trace, a [CONDITION] annotation before the assume says what the assert's
  * condition was.
+ *
+ * In a program that keeps the naming annotations (one that is dumped), a [CLAIM] annotation says it:
+ * the assume itself does not last, since the intervals rewriter erases assumes and writes its own.
  */
 object LastAssertsAsAssumes {
 
@@ -57,6 +60,13 @@ object LastAssertsAsAssumes {
     }
 
     val CONDITION = MetaKey<Condition>("last.assert.condition")
+
+    /**
+     * Before a rewritten last assert, in a program that [keepsNamingAnnotations]: the variable the assert claimed
+     * (no operands). The annotation is a use of the variable, so its definition stays in the program, and a reader of
+     * a dump finds there what the `assert false` after it claims.
+     */
+    val CLAIM = MetaKey<Condition>("last.assert.claim")
 
     private fun TACCmd.Simple.isNonTrivialAssert() =
         this is TACCmd.Simple.AssertCmd && o != TACSymbol.True
@@ -162,6 +172,9 @@ object LastAssertsAsAssumes {
                 listOfNotNull(
                     candidates[ptr]?.let { operands ->
                         TACCmd.Simple.AnnotationCmd(CONDITION, Condition(cond, operands.filter { it.isDefinedAt(ptr) }))
+                    },
+                    runIf(code.keepsNamingAnnotations) {
+                        TACCmd.Simple.AnnotationCmd(CLAIM, Condition(cond, listOf()))
                     },
                     TACCmd.Simple.AssumeNotCmd(cond),
                     assert.copy(o = TACSymbol.False)

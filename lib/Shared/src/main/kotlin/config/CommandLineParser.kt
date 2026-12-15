@@ -201,6 +201,12 @@ open class DefaultCommandLineParser {
 
         checkLegalSolverPortfolio()
         checkLegalSolanaConfig()
+        if (Config.DumpFirstPostDSA.get() && Config.DumpPostDSARulesMatching.get().isNotEmpty()) {
+            printErrAndExit(
+                "-${Config.DumpFirstPostDSA.name} exits after the first dump and " +
+                    "-${Config.DumpPostDSARulesMatching.name} dumps every matching rule: use one of them."
+            )
+        }
     }
 
     /**

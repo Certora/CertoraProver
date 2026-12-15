@@ -95,6 +95,22 @@ object TACMeta {
     // indicates a piece of scalararized EVM_MEMORY
     val EVM_MEMORY_SCALARIZED = MetaKey.Nothing("tac.is.memory.scalarized")
 
+    /**
+     * On every assignment of a reloaded [config.ReportTypes.POSTDSA_RULE] dump: its [analysis.CmdPointer] in the file,
+     * stamped as the file is loaded (`AbstractTACChecker.stampDumpOrigin`). After the reload's passes a surviving
+     * assignment still names the line it came from, and one without the meta is one the reload created.
+     */
+    val DUMP_ORIGIN = MetaKey<analysis.CmdPointer>("tac.dump.origin")
+
+    /**
+     * Written only into dumps (see [analysis.opt.intervals.IntervalsDump]): the values the
+     * intervals analysis gives a def's lhs, as `[lo,hi] [lo,hi] ...`, when they are narrower than its tag's.
+     */
+    val INTERVALS = MetaKey<String>("tac.intervals")
+
+    /** Like [INTERVALS], for the variables a command reads whose values there are narrower than at their defs. */
+    val INTERVALS_AT_USES = MetaKey<String>("tac.intervals.uses")
+
     val EVM_IMMUTABLE_ARRAY = MetaKey<ImmutableBound>("tac.immutable.array")
 
     // For symbols: Indicates the original address symbol for a bytemap representing extcodedata

@@ -207,6 +207,7 @@ sealed class RustType(@Transient private val byte_size: ULong = 8U) : HasKSerial
         private val referent_id: RustTypeId,
     ) : RustType() {
         fun referent(): RustType = resolve(referent_id)
+        fun referentId(): RustTypeId = referent_id
     }
 
     @Serializable

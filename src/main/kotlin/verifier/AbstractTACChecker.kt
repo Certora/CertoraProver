@@ -18,10 +18,17 @@
 package verifier
 
 import analysis.opt.BranchAwareSimplifier
+import analysis.opt.DefinitionalEqualitySubstitution
+import analysis.opt.LastAssertsAsAssumes
+import analysis.opt.bytemaps.optimizeBytemaps
+import analysis.opt.intervals.IntervalsDump
+import analysis.opt.intervals.IntervalsRewriter
 import config.Config
 import config.ConfigType
 import config.ReportTypes
 import datastructures.NonEmptyList
+import datastructures.stdcollections.*
+import evm.twoToThe
 import instrumentation.transformers.*
 import instrumentation.transformers.FilteringFunctions.Companion.default
 import verifier.equivalence.tracing.BufferTraceInstrumentation
@@ -34,17 +41,23 @@ import smtlibutils.data.SatResult
 import solver.CounterexampleModel
 import solver.SMTCounterexampleModel
 import solver.SolverResult
+import spec.cvlast.CVLType
 import tac.DumpTime
 import testing.TacPipelineDebuggers.oneStateInvariant
 import utils.*
 import vc.FullProgramReachabilityResult
 import vc.data.*
+import vc.data.SimplePatchingProgram.Companion.patchForEach
+import vc.data.parser.serializeTAC
+import vc.data.tacexprutil.asConstOrNull
 import vc.data.transformations.*
 import vc.gen.TACSimpleSimple
 import verifier.mus.UnsatCoreInputData
 import verifier.splits.SplitAddress
 import java.io.FileInputStream
 import java.io.Serializable
+import java.math.BigInteger
+import kotlin.time.measureTimedValue
 
 private val loggerTimes = Logger(LoggerTypes.TIMES)
 private val logger = Logger(LoggerTypes.COMMON)
@@ -207,14 +220,185 @@ abstract class AbstractTACChecker {
         }
 
         /**
-         * Runs the following on the TAC [tacObject], leaving it in DSA form, maps included:
-         * 1. toSimpleSimple conversion
-         * 2. DSA
-         * 3. the last optimizations (see [lastOptimizations]); the program before them is dumped as
-         *    [ReportTypes.PRELASTOPT_RULE]
+         * Brings [tacObject] to simple-simple DSA form, maps included.
+         *
+         * With [dump] (see [Config.dumpsPostDSA]) the result also goes through [postDsaOptimizations] and is written
+         * as [ReportTypes.POSTDSA_RULE]. That dump is the reload point for external tooling
+         * (`-tacEntryPoint postdsa.rule`, see [foldDSA]): it is before the folder and [DSAToSSA], so a dump edited
+         * outside the Prover still goes through both on its way back in.
          */
-        private fun toOptimizedDSA(tacObject: CoreTACProgram, enableHeuristicalFolding: Boolean): CoreTACProgram {
-            return CoreTACProgram.Linear(toSimpleSimpleDSA(tacObject))
+        fun toSimpleSimpleDSAAndDump(tacObject: CoreTACProgram, dump: Boolean): CoreTACProgram {
+            val dsa = toSimpleSimpleDSA(tacObject)
+            // [foldDSA] checks from here on
+            checkSameNumberOfAssertions(tacObject, dsa)
+            if (!dump) {
+                return dsa
+            }
+            return dumpProgram(dsa).also { dumpWithIntervals(it, ReportTypes.POSTDSA_RULE) }
+        }
+
+        /**
+         * Dumps [code] as [reportType], with its intervals as metas (see [IntervalsDump]). The metas go only into the
+         * file: [code] itself, what the pipeline goes on with, is left as it is.
+         */
+        private fun dumpWithIntervals(code: CoreTACProgram, reportType: ReportTypes) {
+            ArtifactManagerFactory().dumpMandatoryCodeArtifacts(
+                IntervalsDump.withIntervalMetas(code),
+                reportType,
+                StaticArtifactLocation.Outputs,
+                DumpTime.AGNOSTIC
+            )
+        }
+
+        /** Writes [dumped], a [dumpProgram], to [path] with its intervals as metas. */
+        fun writeDump(dumped: CoreTACProgram, path: String) {
+            serializeTAC(IntervalsDump.withIntervalMetas(dumped), path)
+        }
+
+        /**
+         * The program of [dsaTAC], just out of DSA, that a [ReportTypes.POSTDSA_RULE] dump holds: optimized
+         * ([postDsaOptimizations]), and in the DSA form the tooling that reads the dump relies on.
+         */
+        internal fun dumpProgram(dsaTAC: CoreTACProgram): CoreTACProgram =
+            postDsaOptimizations(dsaTAC).also(DSAChecker::checkDSA)
+
+        /**
+         * With -dumpPreSSA, dumps [dsaTAC], about to go through [dsaToSsa], as [ReportTypes.PRESSA_RULE]: the program
+         * the solver gets but for SSA. For a reloaded dump, this is what the reload made of the file.
+         */
+        fun dumpPreSsa(dsaTAC: CoreTACProgram): CoreTACProgram =
+            dsaTAC.also {
+                if (Config.DumpPreSSA.get()) {
+                    dumpWithIntervals(it, ReportTypes.PRESSA_RULE)
+                }
+            }
+
+        /**
+         * [loaded], a [ReportTypes.POSTDSA_RULE] dump as read from its file, as the reload's pipeline takes it:
+         * checked ([requireWellTypedGhosts]), stamped ([stampDumpOrigin]), and without the file's interval metas,
+         * which describe the file and not what the reload makes of it.
+         */
+        fun reloadedDump(loaded: CoreTACProgram): CoreTACProgram =
+            stampDumpOrigin(requireWellTypedGhosts(IntervalsDump.withoutIntervalMetas(loaded)))
+
+        /**
+         * Stamps every assignment of [code], a dump just reloaded, with its own pointer as [TACMeta.DUMP_ORIGIN].
+         * After the reload's passes a surviving assignment still says which line of the file it came from, also
+         * under a new name, and one with no origin is one the reload made.
+         */
+        fun stampDumpOrigin(code: CoreTACProgram): CoreTACProgram =
+            code.parallelLtacStream()
+                // assignments only: the optimizations drop assumes and state them again in other forms, so a stamp
+                // on one would track nothing
+                .filter { (_, cmd) -> cmd is TACCmd.Simple.AssigningCmd }
+                .map { (ptr, cmd) -> ptr to cmd.plusMeta(TACMeta.DUMP_ORIGIN, ptr) }
+                .patchForEach(code) { (ptr, stamped) -> replaceCommand(ptr, listOf(stamped)) }
+
+        /**
+         * Refuses [code], a dump just reloaded, if it assigns a nullary ghost a constant outside the ghost's CVL type.
+         * CVL never writes that, but tooling that edits a dump may, and such a program has two meanings: the solver
+         * bounds the ghost by its type (TypeBoundsGenerator), which makes the assignment's path infeasible, while
+         * destructive optimizations erase an unread assignment and keep the path.
+         */
+        fun requireWellTypedGhosts(code: CoreTACProgram): CoreTACProgram {
+            /** The range TypeBoundsGenerator holds a value of CVL type [t] to, or null where it bounds none as one. */
+            fun rangeOf(t: CVLType.PureCVLType) = when (t) {
+                is CVLType.PureCVLType.Primitive.UIntK -> BigInteger.ZERO..(twoToThe(t.bitWidth) - BigInteger.ONE)
+                is CVLType.PureCVLType.Primitive.IntK ->
+                    -twoToThe(t.bitWidth - 1)..(twoToThe(t.bitWidth - 1) - BigInteger.ONE)
+                is CVLType.PureCVLType.Primitive.AccountIdentifier ->
+                    BigInteger.ZERO..(twoToThe(t.bitWidth) - BigInteger.ONE)
+                else -> null
+            }
+            val ghosts = code.symbolTable.uninterpretedFunctions()
+                .mapNotNull { uf -> uf.asVarOrNull()?.let { v -> rangeOf(uf.cvlResultType)?.let { v to (uf to it) } } }
+                .toMap()
+            if (ghosts.isEmpty()) {
+                return code
+            }
+            for ((ptr, cmd) in code.analysisCache.graph.commands) {
+                val assign = cmd as? TACCmd.Simple.AssigningCmd.AssignExpCmd ?: continue
+                val (uf, range) = ghosts[assign.lhs] ?: continue
+                val value = assign.rhs.asConstOrNull ?: continue
+                if (value !in range) {
+                    throw IllegalStateException(
+                        "ill-typed reloaded TAC: $ptr assigns the ${uf.cvlResultType} ghost ${assign.lhs} the value " +
+                            "$value, outside [${range.start}, ${range.endInclusive}]; CVL never writes that, fix the " +
+                            "tool that wrote the file"
+                    )
+                }
+            }
+            return code
+        }
+
+        /**
+         * The passes run on a program about to be written as the [ReportTypes.POSTDSA_RULE] dump, so that the program
+         * a person or a tool reads is already optimized. A normal solving run does not see them.
+         *
+         * The order matters: the substitution turns CVL's `havoc v` + `assume v == e` into an assignment, which the
+         * def analyses of the next passes need; the simplifier then unifies equal values; the rewriter propagates
+         * intervals through the result; the bytemap passes come next, and a sweep of the defs left unread last.
+         *
+         * Then [settle]: the bytemap passes turn reads into the values written, whose ranges the rewriter before them
+         * did not have. Without it the reload of the dump ([reloadOptimizations]) would be the first to use them,
+         * and the solver would get simpler expressions than the ones the dump shows, e.g.,
+         * `safe_math_narrow(a * b)` for the dump's `wrap_twos_complement(unwrap_twos_complement(a) * b)`.
+         *
+         * `handleLeinoVars = false` because [DSAToSSA], which creates the reach variables, has not run yet.
+         */
+        private fun postDsaOptimizations(dsaTAC: CoreTACProgram): CoreTACProgram =
+            settle(firstPostDsaOptimizations(dsaTAC))
+
+        /**
+         * [reloadOptimizations] for a dump, run on [optimized] until it is the program a reload of it would simplify
+         * to, or [SETTLE_ROUNDS] times.
+         */
+        internal fun settle(optimized: CoreTACProgram): CoreTACProgram {
+            /** [code] as text, without the metas: two programs with the same text are the same to a reader */
+            fun text(code: CoreTACProgram) =
+                code.analysisCache.graph.blocks.joinToString("\n") { b ->
+                    "${b.id}: ${b.commands.joinToString("; ") { it.cmd.toStringNoMeta() }}"
+                }
+
+            var result = optimized
+            repeat(SETTLE_ROUNDS) {
+                val next = reloadOptimizations(result, forDump = true)
+                if (text(next) == text(result)) {
+                    return next
+                }
+                result = next
+            }
+            return result
+        }
+
+        /** How many times [settle] runs the reload's simplifications at most. */
+        private const val SETTLE_ROUNDS = 3
+
+        /** [postDsaOptimizations] before [settle]. */
+        internal fun firstPostDsaOptimizations(dsaTAC: CoreTACProgram): CoreTACProgram =
+            CoreTACProgram.Linear(dsaTAC)
+                .map(CoreToCoreTransformer(ReportTypes.DEFINITIONAL_EQUALITY_SUBSTITUTION) {
+                    DefinitionalEqualitySubstitution.go(it)
+                })
+                // with KNOWN_EQUAL: the dumped program is the one a person reads, and the metas are its hints
+                .map(CoreToCoreTransformer(ReportTypes.BRANCH_AWARE_SIMPLIFIER) {
+                    BranchAwareSimplifier.rewrite(it, knownEqualMetas = true)
+                })
+                .map(CoreToCoreTransformer(ReportTypes.INTERVALS_OPTIMIZE) {
+                    IntervalsRewriter.rewrite(it, handleLeinoVars = false)
+                })
+                .map(CoreToCoreTransformer(ReportTypes.BYTEMAP_OPTIMIZER3) {
+                    optimizeBytemaps(it, default(it))
+                })
+                // the defs the passes above left unread; without it, the first round of [settle] is mostly this sweep
+                .mapIfAllowed(CoreToCoreTransformer(ReportTypes.UNUSED_ASSIGNMENTS) {
+                    optimizeAssignments(it, default(it))
+                })
+                .ref
+
+        /** The branch-aware simplification of a DSA'd program, still in DSA form. */
+        private fun branchAwareSimplification(dsaTAC: CoreTACProgram): CoreTACProgram {
+            return CoreTACProgram.Linear(dsaTAC)
                 // placed after [TACDSA] and before [DSAToSSA], where map variables are still in the same
                 // checked diamond-DSA form as scalars, so the pass can treat all variables uniformly — and
                 // where its own precondition, that the program is in DSA, has just been established.
@@ -229,16 +413,6 @@ abstract class AbstractTACChecker {
                 // branch it decided — linearizes it, and [BlockMerger] in [lastOptimizations] then contracts the
                 // chains that creates, before [DSAToSSA] gives any block a reach variable.
                 .ref
-                .also {
-                    ArtifactManagerFactory().dumpMandatoryCodeArtifacts(
-                        it,
-                        ReportTypes.PRELASTOPT_RULE,
-                        StaticArtifactLocation.Outputs,
-                        DumpTime.AGNOSTIC
-                    )
-                    oneStateInvariant(it, ReportTypes.PRELASTOPT_RULE)
-                }
-                .let { lastOptimizations(it, enableHeuristicalFolding) }
         }
 
         /**
@@ -251,6 +425,61 @@ abstract class AbstractTACChecker {
                 .map(CoreToCoreTransformer(ReportTypes.DSA_TO_SSA) {
                     DSAChecker.requireDsa(it, "DSANormalizer")
                     DSAToSSA.rewrite(DSANormalizer.rewrite(it))
+                })
+                .ref
+
+        /**
+         * What a reloaded [ReportTypes.POSTDSA_RULE] program gets in place of [branchAwareSimplification]: a dump
+         * edited outside the Prover has had nothing applied to what the edit introduced.
+         *
+         * Under destructive optimizations the annotations go first, because they are false uses for every def
+         * analysis below; so a reloaded program does not keep its naming annotations. Then as in
+         * [postDsaOptimizations], with a sweep of dead assignments after the substitution.
+         *
+         * [forDump] runs only the simplifications, on a program about to be dumped ([settle]): the rest is not for a
+         * dump, which keeps its naming annotations, and whose last asserts are the last ones only until a tool edits it.
+         */
+        internal fun reloadOptimizations(dsaTAC: CoreTACProgram, forDump: Boolean = false): CoreTACProgram =
+            CoreTACProgram.Linear(dsaTAC)
+                .letIf(!forDump && dsaTAC.destructiveOptimizations) {
+                    it.map(CoreToCoreTransformer(ReportTypes.HEURISTICAL_FOLDING_REMOVE_ANNOTATIONS) { ctp ->
+                        HeuristicalFolding.removeAnnotations(ctp)
+                    })
+                }
+                .map(CoreToCoreTransformer(ReportTypes.DEFINITIONAL_EQUALITY_SUBSTITUTION) {
+                    DefinitionalEqualitySubstitution.go(it)
+                })
+                .mapIfAllowed(CoreToCoreTransformer(ReportTypes.UNUSED_ASSIGNMENTS) {
+                    optimizeAssignments(it, default(it))
+                })
+                // with KNOWN_EQUAL where the result is written for a reader: the dump, or what the reload made of the
+                // file (-dumpPreSSA)
+                .mapIfAllowed(CoreToCoreTransformer(ReportTypes.BRANCH_AWARE_SIMPLIFIER) {
+                    BranchAwareSimplifier.rewrite(it, knownEqualMetas = forDump || Config.DumpPreSSA.get())
+                })
+                // the last asserts of the program as it is here: a tool's edit of a dump changes which they are
+                .letIf(!forDump) {
+                    it.map(CoreToCoreTransformer(ReportTypes.LAST_ASSERTS_AS_ASSUMES, LastAssertsAsAssumes::rewrite))
+                }
+                .map(CoreToCoreTransformer(ReportTypes.INTERVALS_OPTIMIZE) {
+                    IntervalsRewriter.rewrite(it, repeat = 1, handleLeinoVars = false)
+                })
+                .map(CoreToCoreTransformer(ReportTypes.BYTEMAP_OPTIMIZER3) {
+                    optimizeBytemaps(it, default(it), cheap = true)
+                })
+                .ref
+
+        /**
+         * The part of [lastOptimizations] a reloaded program gets: the sweep with [BlockMerger], and the folder. Its
+         * annotations are already gone ([reloadOptimizations]), and [DivisionUnderapproximation] is left out.
+         */
+        private fun reloadLastOptimizations(dsaTAC: CoreTACProgram): CoreTACProgram =
+            CoreTACProgram.Linear(dsaTAC)
+                .mapIfAllowed(CoreToCoreTransformer(ReportTypes.UNUSED_ASSIGNMENTS) {
+                    optimizeAssignments(it, default(it)).let(BlockMerger::mergeBlocks)
+                })
+                .map(CoreToCoreTransformer(ReportTypes.HEURISTICAL_FOLDING_REWRITE) {
+                    HeuristicalFolding.rewrite(it)
                 })
                 .ref
 
@@ -286,20 +515,61 @@ abstract class AbstractTACChecker {
         }
 
         /**
-         * Brings a TAC object [tacObject] to simple-simple DSA form and runs the last-phase optimizations on it (the
-         * program before them is in [ReportTypes.PRELASTOPT_RULE]). The result is in DSA form, maps included; what
-         * runs on it next must keep it so, up to [dsaToSsa].
+         * Runs the following on the DSA'd [dsaTAC], keeping it in DSA form, maps included:
+         * 1. branch-aware simplification (result in [ReportTypes.PRELASTOPT_RULE])
+         * 2. the last-phase optimizations
+         * 3. safe-math assumptions and quantifier normalization
+         * What runs on the result must keep it in DSA form, up to [dsaToSsa].
+         *
+         * A program [reloaded] from a [ReportTypes.POSTDSA_RULE] dump gets [reloadOptimizations] in place of 1 and
+         * [reloadLastOptimizations] in place of 2, and the time of each phase is logged.
          */
-        fun toSimpleSimpleDSAAndFold(
-            tacObject: CoreTACProgram,
-            enableHeuristicalFolding: Boolean = true
+        fun foldDSA(
+            dsaTAC: CoreTACProgram,
+            enableHeuristicalFolding: Boolean = true,
+            reloaded: Boolean = false
         ): CoreTACProgram {
-            val preSolverProgram = toOptimizedDSA(tacObject, enableHeuristicalFolding)
-                .let(AssumeSafeMathGuarantees::transform)
-                .let { QuantifierNormalizer(it).go() }
+            // a reload is the external tooling's compile, so its phases are timed in the log
+            fun <T> timed(what: String, f: () -> T): T =
+                if (!reloaded) {
+                    f()
+                } else {
+                    measureTimedValue(f).also {
+                        Logger.always("reload timing: $what ${it.duration}", respectQuiet = false)
+                    }.value
+                }
+
+            val simplified = timed("prefix (annotations, defEq, sweep, branch-aware, intervals, bytemaps)") {
+                if (reloaded) {
+                    reloadOptimizations(dsaTAC)
+                } else {
+                    branchAwareSimplification(dsaTAC)
+                }
+            }
+
+            ArtifactManagerFactory().dumpMandatoryCodeArtifacts(
+                simplified,
+                ReportTypes.PRELASTOPT_RULE,
+                StaticArtifactLocation.Outputs,
+                DumpTime.AGNOSTIC
+            )
+            oneStateInvariant(simplified, ReportTypes.PRELASTOPT_RULE)
+
+            val lastOptimized = timed("last phase (sweep, folder)") {
+                if (reloaded) {
+                    reloadLastOptimizations(simplified)
+                } else {
+                    lastOptimizations(simplified, enableHeuristicalFolding)
+                }
+            }
+            val preSolverProgram = timed("safemath + quantifier normalizer") {
+                lastOptimized
+                    .let(AssumeSafeMathGuarantees::transform)
+                    .let { QuantifierNormalizer(it).go() }
+            }
 
             // make sure there are no new/removed asserts in the code, as this will break multi_assert_check
-            checkSameNumberOfAssertions(tacObject, preSolverProgram)
+            checkSameNumberOfAssertions(dsaTAC, preSolverProgram)
             return preSolverProgram
         }
 

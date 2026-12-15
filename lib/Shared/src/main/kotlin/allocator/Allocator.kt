@@ -209,6 +209,22 @@ object Allocator : WithMemento<Allocator.Memento> {
         }
     }
 
+    /**
+     * Sets every counter back to [c], exactly. [restore] only ever moves counters forward (it merges a cached state
+     * into a live one); this is for a process that runs one program after another and wants each to get the names a
+     * fresh process would give it (a warm compile server).
+     */
+    fun rewindTo(c: Counters) {
+        havocdShaId.set(c.havocdShaId)
+        freshNumber.set(c.freshNumber)
+        synchronized(freshIds) {
+            freshIds.clear()
+            freshIds += c.knownFreshIds()
+        }
+        origStorageCounter.set(c.origStorageCounter)
+        origTransientStorageCounter.set(c.origTransientStorageCounter)
+    }
+
     // Memento should only be used in the main thread...
     data class Memento(
         val havocdShaId: AtomicInteger,
@@ -224,7 +240,10 @@ object Allocator : WithMemento<Allocator.Memento> {
                         havocdShaId, freshNumber, synchronized(freshIds) { freshIds.toMap() }, origStorageCounter, origTransientStorageCounter
             )
 
-    /** The counters' values, for text TAC dumps; ids are by name, so a dump outlives a renamed or removed [Id]. */
+    /**
+     * The counters' values, copied: unlike a [Memento], whose atomics are the live ones, this does not move on. Also
+     * written into text TAC dumps; ids are by name, so a dump outlives a renamed or removed [Id].
+     */
     @KSerializable
     data class Counters(
         val havocdShaId: Int,
@@ -232,7 +251,7 @@ object Allocator : WithMemento<Allocator.Memento> {
         val freshIds: Map<String, Int>,
         val origStorageCounter: Int,
         val origTransientStorageCounter: Int,
-    ) {
+    ) : Serializable {
         /** [freshIds] of the ids this build knows. */
         @Suppress("ImportStdCollections")
         fun knownFreshIds(): Map<Id, Int> {

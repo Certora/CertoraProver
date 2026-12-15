@@ -160,6 +160,7 @@ value class MetaMap private constructor(
     operator fun <T : Serializable> plus(entry: MetaMapEntry<T>) = MetaMap(map + entry)
     operator fun plus(key: MetaKey<Nothing>): MetaMap = this + MetaMap(map + (key to nothing))
     operator fun <T : Serializable> minus(key: MetaKey<T>) = MetaMap(map - key)
+    operator fun minus(keys: Iterable<MetaKey<*>>) = MetaMap(map - keys)
 
     /** The number of entries in the map */
     val size : Int get() = map.size

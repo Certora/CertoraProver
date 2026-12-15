@@ -32,7 +32,8 @@ package vc.data
 import analysis.TACBlock
 import analysis.icfg.Inliner
 import com.certora.collect.*
-import config.DestructiveOptimizationsModeEnum
+import config.destructiveByDefault
+import config.keepsNamingAnnotations
 import config.Config
 import datastructures.stdcollections.*
 import tac.MetaKey
@@ -96,8 +97,17 @@ internal class LazyDefaultDelegate <T : Serializable>(
 val DYNSET_DESTRUCTIVEOPTIMIZATIONS = MetaKey<Boolean>("dynamicsettings.destructiveoptimizations")
 
 @OptIn(Config.DestructiveOptimizationsOption::class)
-val CoreTACProgram.destructiveOptimizations: Boolean by LazyDefaultDelegate(DYNSET_DESTRUCTIVEOPTIMIZATIONS) { Config.DestructiveOptimizationsMode.get() == DestructiveOptimizationsModeEnum.ENABLE }
+val CoreTACProgram.destructiveOptimizations: Boolean by LazyDefaultDelegate(DYNSET_DESTRUCTIVEOPTIMIZATIONS) { Config.DestructiveOptimizationsMode.get().destructiveByDefault() }
 fun CoreTACProgram.withDestructiveOptimizations(value: Boolean) = withMetaValue(DYNSET_DESTRUCTIVEOPTIMIZATIONS, value)
+
+/**
+ * Whether this program is optimized destructively in a run that keeps the annotations naming source variables (see
+ * [config.keepsNamingAnnotations]). Whether a program is destructive differs between the programs of a run (TwoStage
+ * turns it off for its second round), so that part is the program's; keeping names is the same for all of them.
+ */
+@OptIn(Config.DestructiveOptimizationsOption::class)
+val CoreTACProgram.keepsNamingAnnotations: Boolean
+    get() = destructiveOptimizations && Config.DestructiveOptimizationsMode.get().keepsNamingAnnotations()
 
 
 val CoreTACProgram.stateExtensions: Inliner.ExtendedStateVars by LazyDefaultDelegate(Inliner.ExtendedStateVars.META_KEY) {
