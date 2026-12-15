@@ -50,7 +50,8 @@ enum class TreeViewReportAttribute(private val repString: String) {
     LIVE_CHECK_INFO("LiveCheckInfo"),
     CHILDREN_TOTAL_NUM("childrenTotalNum"),
     CHILDREN_FINISHED_NUM("childrenFinishedNum"),
-    DAP_CALLTRACE_FILE_NAME("debugAdapterCallTraceFileName")
+    DAP_CALLTRACE_FILE_NAME("debugAdapterCallTraceFileName"),
+    IS_SATISFY_RULE("isSatisfyRule")
     ;
 
     operator fun invoke(): String = repString
