@@ -115,9 +115,30 @@ private fun stackAddressComputed(bin: SbfInstruction.Bin, stackOffsetOf: Map<Sbf
 fun SbfCFG.passesStackArguments(): Boolean = frameUse().passesStackArguments
 
 /**
- * The lowest stack access of this function below its compiled frame ([SBF_COMPILED_STACK_FRAME_SIZE]), if it
- * also passes arguments on the stack. Those arguments then overwrite some of its own locals. See [FrameUse].
+ * A static-frame function that uses stack below its compiled frame ([SBF_COMPILED_STACK_FRAME_SIZE]).
+ * [lowestAccess] is its lowest access there. See [FrameUse].
  */
-fun SbfCFG.lowestAccessOverlappingStackArguments(): FrameAccess? =
-    frameUse().takeIf { it.passesStackArguments }?.accesses
-        ?.filter { it.offset < -SBF_COMPILED_STACK_FRAME_SIZE }?.minByOrNull { it.offset }
+sealed class OversizedFrame {
+    abstract val function: String
+    abstract val lowestAccess: FrameAccess
+    val frameBytes: Long get() = -lowestAccess.offset
+
+    /** The function also passes arguments on the stack, which overwrite some of its own locals. */
+    data class PassesStackArguments(override val function: String, override val lowestAccess: FrameAccess) :
+        OversizedFrame()
+
+    /** The function passes no arguments on the stack. */
+    data class NoStackArguments(override val function: String, override val lowestAccess: FrameAccess) :
+        OversizedFrame()
+}
+
+fun SbfCFG.oversizedFrame(): OversizedFrame? {
+    val use = frameUse()
+    val lowest = use.accesses.filter { it.offset < -SBF_COMPILED_STACK_FRAME_SIZE }.minByOrNull { it.offset }
+        ?: return null
+    return if (use.passesStackArguments) {
+        OversizedFrame.PassesStackArguments(getName(), lowest)
+    } else {
+        OversizedFrame.NoStackArguments(getName(), lowest)
+    }
+}

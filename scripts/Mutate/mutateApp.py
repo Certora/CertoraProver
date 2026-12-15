@@ -31,6 +31,7 @@ from types import SimpleNamespace
 import tarfile
 import csv
 import time
+import uuid
 import requests
 import urllib3.util
 from strenum import StrEnum
@@ -40,7 +41,7 @@ from rich.console import Console
 scripts_dir_path = Path(__file__).parent.resolve()  # containing directory
 sys.path.insert(0, str(scripts_dir_path))
 
-from CertoraProver.certoraContextValidator import KEY_ENV_VAR
+from CertoraProver.certoraContextValidator import KEY_ENV_VAR, is_api_key
 from Mutate import mutateConstants as MConstants
 from Shared import certoraUtils as Util
 from Shared.certoraLogging import LoggingManager
@@ -397,7 +398,7 @@ def wait_for_job(report_url: str) -> bool:
 
     for _ in range(attempts):
         try:
-            resp = requests.get(job_status_url, headers=auth_headers)
+            resp = Util.http_session().get(job_status_url, headers=auth_headers(job_status_url), timeout=60)
         except requests.exceptions.MissingSchema:
             return False
         except requests.RequestException:
@@ -490,8 +491,6 @@ def store_in_a_file(results: List[Any], ui_out: Path) -> None:
 
 class WebUtils:
     def __init__(self, args: SimpleNamespace):
-        self.max_timeout_attempts_count = \
-            args.max_timeout_attempts_count or MConstants.DEFAULT_MAX_TIMEOUT_ATTEMPTS_COUNT
         self.request_timeout = args.request_timeout
         if args.server == MConstants.STAGING:
             domain = MConstants.STAGING_DOTCOM
@@ -516,20 +515,20 @@ class WebUtils:
 
         Returns
         -------
-            Optional[requests.Response]: if any of the attempt succeeded, returns the response
+            Optional[requests.Response]: the response, or None if the request failed after the retries of the session
         """
-        for i in range(self.max_timeout_attempts_count):
-            try:
-                return requests.put(url, data=data, timeout=self.request_timeout,
-                                    headers=headers)
-            except Exception:
-                mutation_logger.debug(f"attempt {i} failed to put url {url}.")
-        return None
+        try:
+            return Util.http_session().put(url, data=data, timeout=self.request_timeout, headers=headers)
+        except requests.exceptions.RequestException as e:
+            mutation_logger.debug(f"The PUT request to {url} failed: {e}")
+            return None
 
     def put_json_request_with_timeout(self, url: str, body: Dict[str, Any],
                                       headers: UserDict) -> Optional[requests.Response]:
         """
-        Executes a put request and returns the response, uses a timeout mechanism
+        Executes the PUT request that initiates a mutation test, and returns the response.
+        A repeat of this request creates a second mutation test, so the session does not repeat it after a
+        read timeout.
 
         Args
         ----
@@ -539,15 +538,14 @@ class WebUtils:
 
         Returns
         -------
-            Optional[requests.Response]: if any of the attempt succeeded, returns the response
+            Optional[requests.Response]: the response, or None if the request failed after the retries of the session
         """
-        for i in range(self.max_timeout_attempts_count):
-            try:
-                return requests.put(url, json=body, timeout=self.request_timeout,
-                                    headers=headers)
-            except Exception as e:
-                mutation_logger.debug(f"attempt {i} failed to put url {url}. {e}")
-        return None
+        try:
+            return Util.http_session(idempotent=False).put(url, json=body, timeout=self.request_timeout,
+                                                           headers=headers)
+        except requests.exceptions.RequestException as e:
+            mutation_logger.debug(f"The PUT request to {url} failed: {e}")
+            return None
 
     def get_response_with_timeout(self, url: str, stream: bool = False,
                                   headers: Optional[UserDict] = None) -> Optional[requests.Response]:
@@ -563,15 +561,13 @@ class WebUtils:
 
         Returns
         -------
-            Optional[requests.Response]: if any of the attempt succeeded, returns the response
+            Optional[requests.Response]: the response, or None if the request failed after the retries of the session
         """
-        for i in range(self.max_timeout_attempts_count):
-            try:
-                resp = requests.get(url, timeout=self.request_timeout, stream=stream, headers=headers)
-                return resp
-            except Exception:
-                mutation_logger.info(f"attempt {i} failed to get url {url}.")
-        return None
+        try:
+            return Util.http_session().get(url, timeout=self.request_timeout, stream=stream, headers=headers)
+        except requests.exceptions.RequestException as e:
+            mutation_logger.info(f"The GET request to {url} failed: {e}")
+            return None
 
 
 # SUBMIT PHASE FUNCTIONALITY
@@ -649,12 +645,14 @@ class WebFetcher:
     query-parameter credential.
     """
 
-    # Matches a job id embedded in one of the three URL shapes a caller can pass in:
+    # Matches a job id embedded in one of the four URL shapes a caller can pass in:
     # a legacy `/output/{user_id}/{job_id}` report link, a legacy `/jobStatus/{user_id}/{job_id}`
-    # status link, or a current `/v1/domain/jobs/{job_id}` read link. The legacy shapes must keep
-    # parsing, because `--orig_run` accepts a URL a user pasted from a run that predates this change.
+    # status link, a current `/v1/domain/jobs/{job_id}` read link, or an app
+    # `/orgs/{org}/jobs/{job_id}/report` link. The legacy shapes must keep parsing, because `--orig_run`
+    # accepts a URL a user pasted from a run that predates this change.
     JOB_ID_PATTERN = re.compile(
         r"^/(?:output|jobStatus)/\d+/([0-9a-fA-F]+)/?$|^/v1/domain/jobs/([0-9a-fA-F-]+)/?$"
+        r"|^/orgs/[a-zA-Z0-9_\-]+/jobs/([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?:/report)?/?$"
     )
 
     def __init__(self, _web_utils: WebUtils, debug: bool = False):
@@ -668,14 +666,14 @@ class WebFetcher:
 
     @classmethod
     def extract_job_id(cls, url: str) -> str:
-        """Extracts the job id from a report URL, in whichever of the three known shapes it has."""
+        """Extracts the job id from a report URL, in whichever of the four known shapes it has."""
         url_path = cls.get_url_path(url)
         if not url_path:
             raise Util.CertoraUserInputError(f"Invalid URL was provided: {url}")
         match = cls.JOB_ID_PATTERN.match(url_path)
         if not match:
             raise Util.CertoraUserInputError(f"Unknown URL was provided: {url}")
-        return match.group(1) or match.group(2)
+        return next(group for group in match.groups() if group)
 
     @classmethod
     def build_job_url(cls, url: str, suffix: str = "") -> str:
@@ -694,7 +692,7 @@ class WebFetcher:
         return self.parse_response(job_data_url, "job data")
 
     def parse_response(self, url: str, resource: str) -> Optional[Dict[str, Any]]:
-        response = self.web_utils.get_response_with_timeout(url, headers=auth_headers)
+        response = self.web_utils.get_response_with_timeout(url, headers=auth_headers(url))
         if response is None or response.status_code != 200:
             mutation_logger.debug(f"Got bad response code when fetching {resource} "
                                   f"{response.status_code if response else ''}")
@@ -743,6 +741,9 @@ class MutateApp:
             self.get_args(args_list)
         self.read_conf_file()
         self.server = self.config_server()
+        if self.orig_run:
+            # Fail early for a dev-zeus link and a server that it cannot use.
+            self.orig_run_fetch_url()
 
     def is_soroban_run(self) -> bool:
         """
@@ -757,6 +758,18 @@ class MutateApp:
             return True
         if files := conf.get('files'):
             return all(str(file).endswith(('.wasm', '.wat')) for file in files)
+        # A conf with only mutation settings names the source it mutates. Gambit mutates Solidity, the universal
+        # mutator mutates Rust, and manual mutants are either.
+        mutated_files: List[str] = []
+        for key, file_key in [(MConstants.GAMBIT, 'filename'),
+                              (MConstants.MANUAL_MUTANTS, MConstants.FILE_TO_MUTATE),
+                              (MConstants.UNIVERSAL_MUTATOR, MConstants.FILE_TO_MUTATE)]:
+            objs = (conf.get('mutations') or {}).get(key) or []
+            for obj in objs if isinstance(objs, list) else [objs]:
+                if isinstance(obj, dict):
+                    mutated_files.append(str(obj.get(file_key, '')))
+        if mutated_files:
+            return all(file.endswith('.rs') for file in mutated_files)
         return not any(key in conf for key in ('verify', 'bytecode_jsons', 'project_sanity', 'foundry'))
 
     def mutant_build_command(self) -> str:
@@ -791,10 +804,31 @@ class MutateApp:
                 return default
             elif MConstants.DEV_DOTCOM in self.orig_run:
                 return MConstants.DEV
+            elif MConstants.DEV_ZEUS_DOTCOM in self.orig_run:
+                # dev-zeus serves two servers. orig_run_fetch_url() asks for --server.
+                return default
             else:
                 raise Util.CertoraUserInputError(f"{self.orig_run} link has an unsupported domain.")
         else:
             return default
+
+    def orig_run_fetch_url(self) -> str:
+        """
+        WebFetcher.build_job_url() finds the API host of a job from the host of its link. The app host
+        dev-zeus.certora.com serves two servers, so this returns the --orig_run link with the site host of the
+        chosen server. self.orig_run keeps the link of the user, because the CLI shows it and stores it.
+        """
+        if not self.orig_run:
+            raise Util.ImplementationError("URL for original run is null")
+        if urllib3.util.parse_url(self.orig_run).host != MConstants.DEV_ZEUS_DOTCOM:
+            return self.orig_run
+        site_hosts = {MConstants.STAGING: MConstants.STAGING_DOTCOM, MConstants.DEV: MConstants.DEV_DOTCOM}
+        site_host = site_hosts.get(self.server or "")
+        if site_host is None:
+            raise Util.CertoraUserInputError(
+                f"{self.orig_run} is a {MConstants.DEV_ZEUS_DOTCOM} link. You cannot use it with the server "
+                f"{self.server}. Set --server to {MConstants.STAGING} or {MConstants.DEV}.")
+        return self.orig_run.replace(MConstants.DEV_ZEUS_DOTCOM, site_host, 1)
 
     def checks_before_settings_defaults(self) -> None:
         # if not self.orig_run:
@@ -819,8 +853,9 @@ class MutateApp:
             self.collect_file = MConstants.DEFAULT_COLLECT_FILE
         if not self.poll_timeout:
             self.poll_timeout = MConstants.DEFAULT_POLL_TIMEOUT_IN_SECS
-        if not self.max_timeout_attempts_count:
-            self.max_timeout_attempts_count = MConstants.DEFAULT_MAX_TIMEOUT_ATTEMPTS_COUNT
+        if self.max_timeout_attempts_count:
+            mutation_logger.warning(
+                f"max_timeout_attempts_count {MConstants.MAX_TIMEOUT_ATTEMPTS_COUNT_DEPRECATED_MSG}")
         if not self.request_timeout:
             self.request_timeout = MConstants.DEFAULT_REQUEST_TIMEOUT_IN_SECS
         if not self.ui_out:
@@ -838,8 +873,9 @@ class MutateApp:
         if not self.orig_run:
             raise Util.ImplementationError("URL for original run is null")
         web_utils = WebUtils(SimpleNamespace(**vars(self)))
-        zip_output_url = WebFetcher.build_job_url(self.orig_run, "/f/outputs")
-        response = web_utils.get_response_with_timeout(zip_output_url, stream=True, headers=auth_headers)
+        zip_output_url = WebFetcher.build_job_url(self.orig_run_fetch_url(), "/f/outputs")
+        response = web_utils.get_response_with_timeout(zip_output_url, stream=True,
+                                                       headers=auth_headers(zip_output_url))
         if not response:
             raise RuntimeError("Could not fetch zip output from previous run. "
                                "Try running certoraMutate with a conf file.")
@@ -1708,7 +1744,8 @@ class MutateApp:
 
         if not valid_rule_names:
             if original_result.mutant_job.link:
-                Console().print(f"\n\n{Util.print_rich_link(original_result.mutant_job.link)}\n")
+                link = link_for_key(original_result.mutant_job.link)
+                Console().print(f"\n\n{Util.print_rich_link(link)}\n")
             raise MutUtil.EmptyMutationReport("No valid rules in original report")
 
         filtered_mutation_results: List[dict] = []  # Doesn't include rules that failed on original
@@ -1740,7 +1777,7 @@ class MutateApp:
         if self.msg:
             body["msg"] = self.msg
         mutation_logger.debug("Sending a PUT request with the body:", body)
-        resp = web_utils.put_json_request_with_timeout(url, body, headers=auth_headers)
+        resp = web_utils.put_json_request_with_timeout(url, body, headers=auth_headers(url))
         if resp is None:
             raise Util.CertoraUserInputError("failed to send mutation test to server")
         if resp.status_code != 200:
@@ -1751,7 +1788,7 @@ class MutateApp:
             raise RuntimeError(f"invalid server response, mutation test failed: {resp_obj}")
 
         mutation_url = resp_obj.get("mutationUrl")
-        self.mutation_url = mutation_url if isinstance(mutation_url, str) else ''
+        self.mutation_url = Util.get_app_url(mutation_url) if isinstance(mutation_url, str) else ''
         return resp_obj[MConstants.ID], resp_obj[MConstants.COLLECT_SIGNED_URL]
 
     @staticmethod
@@ -1987,8 +2024,36 @@ def get_top_level_rules(tree_view_json: Dict[str, Any]) -> Optional[List[Dict[st
     return tree_view_json[MConstants.RULES]
 
 
-certora_key = os.getenv(KEY_ENV_VAR, '')
-auth_headers = UserDict({**Util.api_headers(certora_key), "Content-Type": "application/json"})
+def auth_headers(url: str) -> UserDict:
+    """
+    @param url: the URL of the request that carries the headers
+    @return: the headers for a Data API call, built on each call so that a GitHub OIDC token is current.
+    The OIDC token audience is the Data API host of url, so the token is valid only where it is sent.
+    """
+    parsed_url = urllib3.util.parse_url(url)
+    api_domain = Util.get_api_domain(f"{parsed_url.scheme}://{parsed_url.netloc}")
+    return UserDict({**Util.api_headers(os.getenv(KEY_ENV_VAR, ''), api_domain),
+                     "Content-Type": "application/json"})
+
+
+def link_for_key(link: str) -> str:
+    """
+    @param link: a report link of a job in one of the shapes of WebFetcher.JOB_ID_PATTERN
+    @return: for a Zeus API key, the app report link of the job. For a legacy key, a server with no app, or a link
+    with no job id, the link unchanged.
+    """
+    if not is_api_key(os.getenv(KEY_ENV_VAR, '')):
+        return link
+    try:
+        job_uuid = uuid.UUID(WebFetcher.extract_job_id(link))
+    except (Util.CertoraUserInputError, ValueError):
+        return link
+    parsed_url = urllib3.util.parse_url(link)
+    site_domain = f"{parsed_url.scheme}://{parsed_url.host}"
+    app_domain = Util.replace_host(site_domain, Util.APP_HOSTS)
+    if app_domain == site_domain and parsed_url.host not in Util.APP_HOSTS.values():
+        return link
+    return f"{app_domain}/orgs/default/jobs/{job_uuid}/report"
 
 
 def download_report_file(report_url: str, filename: str) -> bool:
@@ -2003,7 +2068,7 @@ def download_report_file(report_url: str, filename: str) -> bool:
         mutation_logger.debug(f"Could not derive a job id from {report_url}: {e}")
         return False
     try:
-        response = requests.get(url, headers=auth_headers)
+        response = Util.http_session().get(url, headers=auth_headers(url), timeout=60)
     except requests.exceptions.RequestException as e:
         logging.debug(f"request for {url} failed: {e}")
         return False

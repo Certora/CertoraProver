@@ -292,9 +292,12 @@ private fun processDiamondOfThree(
     // By processing assignments one at a time, the caller can invoke this function
     // repeatedly until all assignments in falseL are converted to select instructions.
 
-    val assignment = matchAssignAndGoto(cfg, falseL, exitL) ?: return false
-
     val falseBlock = checkNotNull(cfg.getMutableBlock(falseL))
+    if (falseBlock.getPreds().size != 1) {
+        return false
+    }
+
+    val assignment = matchAssignAndGoto(cfg, falseL, exitL) ?: return false
 
     // false block can be removed if there is no more instructions between `assignment` and the terminator
     val isFalseBlockRedundant = onlyDebugAfter(falseBlock, assignment.pos())
@@ -400,13 +403,17 @@ private fun processDiamondOfFour(
 
     val exitL = isDiamond(cfg, trueL, falseL) ?: return false
 
+    val trueBlock = checkNotNull(cfg.getBlock(trueL))
+    val falseBlock = checkNotNull(cfg.getMutableBlock(falseL))
+    if (trueBlock.getPreds().size != 1 || falseBlock.getPreds().size != 1) {
+        return false
+    }
+
     if (!matchGoto(cfg, trueL, exitL)) {
         return false
     }
 
     val assignment = matchAssignAndGoto(cfg, falseL, exitL) ?: return false
-
-    val falseBlock = checkNotNull(cfg.getMutableBlock(falseL))
 
     // Intermediate blocks can be removed if there is no more instructions between `assignment`
     // and the terminator

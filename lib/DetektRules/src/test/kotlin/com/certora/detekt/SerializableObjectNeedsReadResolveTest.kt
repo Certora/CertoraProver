@@ -60,23 +60,21 @@ class SerializableObjectNeedsReadResolveTest(val env: KotlinCoreEnvironment) {
     }
 
     @Test
-    fun serializableObjectWithBadReadResolveSignatureFails() {
+    fun serializableObjectInheritingReadResolveFails() {
         val code = """
-            object Foo : java.io.Serializable {
-                private fun readResolve() = Foo
+            open class Base : java.io.Serializable {
+                protected open fun readResolve(): Any = Base()
             }
+            object Foo : Base()
         """
         assertEquals(1, failureCount(code))
     }
 
     @Test
-    fun serializableObjectWithWrongReadResolveResultFails() {
+    fun serializableClassWithoutReadResolvePasses() {
         val code = """
-            object Foo : java.io.Serializable {
-                private fun readResolve(): Any = Bar
-            }
-            object Bar
+            class Foo : java.io.Serializable
         """
-        assertEquals(1, failureCount(code))
+        assertEquals(0, failureCount(code))
     }
 }

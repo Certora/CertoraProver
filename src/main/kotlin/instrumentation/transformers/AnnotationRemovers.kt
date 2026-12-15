@@ -120,9 +120,49 @@ object AnnotationRemovers {
     )
 
     /**
-     * The complexity here is because equiv checking uses [analysis.icfg.InlinedMethodCallStack] which has to
-     * keep some specific annotations.
+     * The annotation keys the keep-names modes keep (see [namesSource], which also takes some snippets by
+     * value): the internal-function annotations, which name the argument and return slots of a named function.
+     * The other naming channels (source ranges, CVL display names, storage paths) are variable metas, which nothing
+     * here erases.
      */
+    private val keepForNamingAnnotations = setOf(
+        INTERNAL_FUNC_START,
+        INTERNAL_FUNC_EXIT,
+        // Solana's counterpart of the two above: the inlined Rust function a range of TAC came from.
+        SBF_INLINED_FUNCTION_START,
+        SBF_INLINED_FUNCTION_END,
+    )
+
+    /**
+     * Whether [annot] names something of the source: one of those a program that
+     * [CoreTACProgram.keepsNamingAnnotations] keeps.
+     */
+    fun namesSource(annot: TACCmd.Simple.AnnotationCmd.Annotation<*>): Boolean {
+        if (annot.k in keepForNamingAnnotations) {
+            return true
+        }
+        // most snippets are call-trace scaffolding, so the naming ones are picked by value: on EVM, source finders
+        // and storage paths; on Solana, the DWARF-derived ones (Rust locals, frames, debug steps) and cvlr's
+        return annot.k == TACMeta.SNIPPET &&
+            (annot.v is SnippetCmd.EVMSnippetCmd.SourceFinderSnippet ||
+                annot.v is SnippetCmd.EVMSnippetCmd.StorageSnippet ||
+                annot.v is SnippetCmd.SolanaSnippetCmd ||
+                annot.v is SnippetCmd.ExplicitDebugStep ||
+                annot.v is SnippetCmd.CvlrSnippetCmd)
+    }
+
+    /**
+     * [ctp] without the annotations that [namesSource], which the keep-names modes keep for the dump. They are false
+     * uses for every def analysis after them, so a program that is to be solved rather than dumped should not carry
+     * them.
+     */
+    fun withoutNamingAnnotations(ctp: CoreTACProgram): CoreTACProgram =
+        ctp.patching { patcher ->
+            ctp.ltacStream()
+                .filter { (_, cmd) -> cmd is TACCmd.Simple.AnnotationCmd && namesSource(cmd.annot) }
+                .forEach { patcher.delete(it.ptr) }
+        }
+
     private fun eraseInDestructiveModeAnnotations(annot: TACCmd.Simple.AnnotationCmd.Annotation<*>): Boolean {
         val (k, v) = annot
         return if (Config.EquivalenceCheck.get()) {
@@ -158,6 +198,9 @@ object AnnotationRemovers {
                         key in alwaysEraseAnnotations -> true
                         !ctp.destructiveOptimizations -> false
                         key in neverEraseAnnotations -> false
+                        // before the unknown-meta check below, which these would trip: they mention variables (that
+                        // is how they name them)
+                        ctp.keepsNamingAnnotations && namesSource(cmd.annot) -> false
                         eraseInDestructiveModeAnnotations(cmd.annot) -> true
                         else -> {
                             if (cmd.mentionedVariables.isNotEmpty()) {

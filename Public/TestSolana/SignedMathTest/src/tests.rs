@@ -112,3 +112,11 @@ pub fn test15(){
     let x: i128 = nondet();
     cvlr_assert!(x.abs() >= 0);
 }*/
+
+// Expected to pass: the overflow flag that __muloti4 writes through its spilled pointer argument is seen
+#[rule]
+pub fn test16(){
+    let x: i128 = nondet_with(|x| *x == i128::MAX);
+    let y: i128 = nondet_with(|y| *y == 2);
+    cvlr_assert!(x.checked_mul(y).is_none());
+}

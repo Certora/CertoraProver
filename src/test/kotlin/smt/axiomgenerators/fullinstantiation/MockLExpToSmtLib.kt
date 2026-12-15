@@ -112,7 +112,11 @@ object MockLExpToSmtLib {
 
         axiomGenerators.forEach { it.beforeScriptFreeze() }
 
-        val defineFuns: List<DefType> = axiomGenerators.flatMap { it.yieldDefineFuns() }
+        // Same list as in production (`LExpressionToSmtLib`): the generators' define-funs plus the axiom definitions
+        // registered on [lxf], normalized like the assertions.
+        val defineFuns: List<DefType> =
+            (axiomGenerators.flatMap { it.yieldDefineFuns() } + lxf.getDefFuncs().map { it.def })
+                .map { expNormalizer.normalizeDefineFun(it) { e -> e } }
 
         val toSmtLibData = object : ToSmtLibData {
             override val lExprFact: LExpressionFactory

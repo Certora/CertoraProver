@@ -316,9 +316,14 @@ class ModRefAnalysis<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>>(
             var success: Boolean = true
 
             override fun noSummaryFound(
-                @Suppress("UNUSED_PARAMETER") locInst: LocatedSbfInstruction
+                @Suppress("UNUSED_PARAMETER") locInst: LocatedSbfInstruction,
+                memory: UnresolvedCallMemory
             ) {
-                // do nothing
+                when (memory) {
+                    // The written memory is not known here
+                    is UnresolvedCallMemory.Writes -> success = false
+                    UnresolvedCallMemory.Unchanged, is UnresolvedCallMemory.AssumedUnchanged -> {}
+                }
             }
 
             override fun processReturnArgument(

@@ -386,6 +386,13 @@ class TreeViewReporter(
         val debugAdapterCallTraceFileName: String? = null,
         val childrenNumbers: ChildrenNumbers? = null,
         /**
+         * Whether the rule passes on SAT, as the rule that started solving says. The Solana front-end decides this
+         * only while encoding a rule, from the satisfy calls in its compiled code, and a follow-up rule such as a
+         * vacuity check is registered before it is encoded. So this overrides [rule]'s flag once the rule has
+         * started.
+         */
+        val startedAsSatisfyRule: Boolean? = null,
+        /**
          *  The uuid is a unique Id for the node as Integer type. It's used in the rule report for tracking points
          *  and expanding the tree when switching between tabs or during polling.
          */
@@ -437,6 +444,12 @@ class TreeViewReporter(
         val splitProgress: Int?,
         val status: String,
         val debugAdapterCallTraceFileName: String?,
+        /**
+         * Null for a node that is not a rule, such as an assert under one, and for a rule that ended in an error. An
+         * error has no verdict to read the flag against, and a Solana rule that failed to encode never had its flag
+         * decided.
+         */
+        val isSatisfyRule: Boolean?,
         val duration: Long,
         val isRunning: Boolean,
         val childrenTotalNum: BigInteger?,
@@ -471,6 +484,9 @@ class TreeViewReporter(
             put(TreeViewReportAttribute.CHILDREN_FINISHED_NUM(), childrenFinishedNum)
             if(debugAdapterCallTraceFileName != null) {
                 put(TreeViewReportAttribute.DAP_CALLTRACE_FILE_NAME(), debugAdapterCallTraceFileName)
+            }
+            if (isSatisfyRule != null) {
+                put(TreeViewReportAttribute.IS_SATISFY_RULE(), isSatisfyRule)
             }
         }
     }
@@ -566,8 +582,10 @@ class TreeViewReporter(
             }
         }
 
-        fun signalStart(ruleId: RuleIdentifier) {
-            updateStatus(ruleId) { it.copy(status = TreeViewStatusEnum.SOLVING) }
+        fun signalStart(ruleId: RuleIdentifier, isSatisfyRule: Boolean) {
+            updateStatus(ruleId) {
+                it.copy(status = TreeViewStatusEnum.SOLVING, startedAsSatisfyRule = isSatisfyRule)
+            }
         }
 
         fun signalSkip(ruleId: RuleIdentifier) {
@@ -731,7 +749,12 @@ class TreeViewReporter(
                 isRunning = isRunning,
                 childrenTotalNum = currTreeViewResult.childrenNumbers?.normalize()?.total,
                 childrenFinishedNum = currTreeViewResult.childrenNumbers?.normalize()?.finished,
-                debugAdapterCallTraceFileName = currTreeViewResult.debugAdapterCallTraceFileName
+                debugAdapterCallTraceFileName = currTreeViewResult.debugAdapterCallTraceFileName,
+                isSatisfyRule = if (currTreeViewResult.status == TreeViewStatusEnum.ERROR) {
+                    null
+                } else {
+                    currTreeViewResult.startedAsSatisfyRule ?: currTreeViewResult.rule?.isSatisfyRule
+                },
             )
         }
 
@@ -939,7 +962,7 @@ ${getTopLevelNodes().joinToString("\n") { nodeToString(it, 0) }}
                 rule.ruleIdentifier,
                 LiveStatsProgressInfo.StaticAnalysis(RuleAndSplitIdentifier.root(rule.ruleIdentifier))
             )
-            tree.signalStart(rule.ruleIdentifier)
+            tree.signalStart(rule.ruleIdentifier, rule.isSatisfyRule)
         }
     }
 

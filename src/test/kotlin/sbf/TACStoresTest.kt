@@ -478,4 +478,114 @@ class TACStoresTest {
             Assertions.assertEquals(true, verify(tacProg))
         }
     }
+
+    /**
+     * A 4-byte store through `r2` with a nonzero immediate offset (`*(u32 *)(r2 + 4) = 99`), where `r2` can point to
+     * `r10 - 200` or `r10 - 100`. On the `r9 == 0` path it writes `r10 - 196`, partially overwriting the 8-byte cell
+     * at `r10 - 200`. Copying `r10 - 200` out to the heap must not retain the stale 64-bit value `42`.
+     */
+    @Test
+    fun `multi-offset stack store with nonzero immediate offset havocs killed overlap on matching path`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(1) {
+                r10[-200] = 42
+                r10[-100] = 42
+                br(CondOp.EQ(r9, 0), 2, 3)
+            }
+            bb(2) {
+                r2 = r10
+                BinOp.SUB(r2, 200)
+                goto(4)
+            }
+            bb(3) {
+                r2 = r10
+                BinOp.SUB(r2, 100)
+                goto(4)
+            }
+            bb(4) {
+                r2[4, 4] = 99
+                r1 = 8
+                "__rust_alloc"()
+                r7 = r0
+                r1 = r0
+                r2 = r10
+                BinOp.SUB(r2, 200)
+                r3 = 8
+                "sol_memcpy_"()
+                br(CondOp.EQ(r9, 0), 5, 6)
+            }
+            bb(5) {
+                r4 = r7[0]
+                assert(CondOp.EQ(r4, 42))
+                exit()
+            }
+            bb(6) {
+                exit()
+            }
+        }
+        cfg.lowerBranchesIntoAssume()
+        cfg.normalize()
+        cfg.verify(true)
+
+        ConfigScope(SolanaConfig.MemorySplitter, MemorySplitter.PTA).use {
+            val tacProg = toTAC(cfg)
+            println(dumpTAC(tacProg))
+            Assertions.assertEquals(false, verify(tacProg))
+        }
+    }
+
+    /**
+     * A 4-byte store through `r2` with immediate offset 8 (`*(u32 *)(r2 + 8) = 99`), where `r2` can point to
+     * `r10 - 204` or `r10 - 212` (differing by the immediate offset 8). On the `r9 != 0` path it writes `r10 - 204`,
+     * leaving the 8-byte cell at `r10 - 200` untouched; its value `42` must not be spuriously havoced.
+     */
+    @Test
+    fun `multi-offset stack store with nonzero immediate offset preserves untouched slot on other path`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(1) {
+                r10[-200] = 42
+                r10[-208] = 10
+                br(CondOp.EQ(r9, 0), 2, 3)
+            }
+            bb(2) {
+                r2 = r10
+                BinOp.SUB(r2, 204)
+                goto(4)
+            }
+            bb(3) {
+                r2 = r10
+                BinOp.SUB(r2, 212)
+                goto(4)
+            }
+            bb(4) {
+                r2[8, 4] = 99
+                r1 = 8
+                "__rust_alloc"()
+                r7 = r0
+                r1 = r0
+                r2 = r10
+                BinOp.SUB(r2, 200)
+                r3 = 8
+                "sol_memcpy_"()
+                br(CondOp.EQ(r9, 0), 5, 6)
+            }
+            bb(5) {
+                exit()
+            }
+            bb(6) {
+                r4 = r7[0]
+                assert(CondOp.EQ(r4, 42))
+                exit()
+            }
+        }
+        cfg.lowerBranchesIntoAssume()
+        cfg.normalize()
+        cfg.verify(true)
+
+        ConfigScope(SolanaConfig.MemorySplitter, MemorySplitter.PTA).use {
+            val tacProg = toTAC(cfg)
+            println(dumpTAC(tacProg))
+            Assertions.assertEquals(true, verify(tacProg))
+        }
+    }
 }

@@ -42,6 +42,14 @@ validation_logger = logging.getLogger("validation")
 KEY_ENV_VAR = "CERTORAKEY"
 API_KEY_RE = re.compile(r'^[A-Za-z0-9_-]{69}$')
 
+
+def is_api_key(key: str) -> bool:
+    """
+    @return: True if key is a Zeus API key, False for a legacy key or any other value. The function prints nothing.
+    """
+    return API_KEY_RE.match(key) is not None
+
+
 # Set once the legacy-key advisory in validate_certora_key() has fired. A mutate run calls
 # validate_certora_key() once per mutant, and the advisory must reach the user once per process,
 # not once per mutant.
@@ -270,7 +278,6 @@ class CertoraContextValidator:
             check_map_attributes(context)
         check_parametric_contracts(context)
         check_optional_jar_flags_consistency(context)
-        check_autofinder_settings(context)
 
         check_rule(context)
 
@@ -308,6 +315,7 @@ class CertoraContextValidator:
                 "'disable_source_finders' is set to true while 'dynamic_bound' is set to 1 or higher"
             )
             context.disable_source_finders = True
+        check_autofinder_settings(context)
         package_name = Util.get_package_and_version()[1]
         # if --fe_version was not set then if the package is alpha/beta we set it to latest else we set it to production
         if not context.fe_version:
@@ -817,6 +825,9 @@ def check_autofinder_settings(context: CertoraContext) -> None:
     if context.disable_internal_function_instrumentation and context.assert_autofinder_success:
         raise Util.CertoraUserInputError("'disable_internal_function_instrumentation' and 'assert_autofinder_success'"
                                          " cannot be both set")
+    if context.disable_source_finders and context.assert_source_finders_success:
+        raise Util.CertoraUserInputError("'disable_source_finders' and 'assert_source_finders_success'"
+                                         " cannot be both set")
 
 
 def check_rule(context: CertoraContext) -> None:
@@ -924,14 +935,18 @@ def validate_certora_key() -> str:
     Checks that the environment variable {KEY_ENV_VAR} is legal and returns a valid Certora key.
     A valid key is either a Certora API key or a legacy Certora key. If the environment variable
     {KEY_ENV_VAR} has a legal value, returns it.
+    If the GitHub OIDC opt-in is set (see Util.github_oidc_enabled()), returns an empty string without a check,
+    because the CLI then authenticates with a GitHub OIDC token.
     @raise CertoraUserInputError if {KEY_ENV_VAR} is undefined, empty, or has an illegal value.
     """
+    if Util.github_oidc_enabled():
+        return ""
     key = os.environ.get(KEY_ENV_VAR, "")
     if not key:
         raise Util.CertoraUserInputError(f"The environment variable {KEY_ENV_VAR} does not contain a Certora key.\n"
                                          f"To get a free Certora key please visit {Util.KEY_SIGNUP_URL}")
 
-    if API_KEY_RE.match(key):
+    if is_api_key(key):
         return key
     if re.match(r'^[0-9A-Fa-f]+$', key) and len(key) in Util.LEGAL_CERTORA_KEY_LENGTHS:
         global _legacy_key_advisory_shown

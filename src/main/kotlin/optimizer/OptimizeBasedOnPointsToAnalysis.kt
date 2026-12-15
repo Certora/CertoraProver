@@ -1342,6 +1342,35 @@ object OptimizeBasedOnPointsToAnalysis {
             }
         }
 
+        /*
+         * Soundness of the synthetic revert partition.
+         *
+         * The points-to analysis skips revert blocks, so every memory access inside a revert block, and the read
+         * performed by the REVERT itself, is assigned to the synthetic [revertSet] partition. Memory written *before*
+         * control reaches the revert blocks (e.g. a revert buffer filled before a branch, or return data copied before
+         * `if (returndata.length > 0) revert(...)`) lives in a different partition, so without further action the REVERT
+         * would read the initial (all-zero) contents of the revert partition. That is an under-approximation: real
+         * executions in which the revert data is non-zero disappear, and rules depending on revert data can be
+         * falsely verified.
+         *
+         * Over-approximate instead: havoc the revert partition on every edge entering the revert region. Writes made
+         * inside the region stay precise; reads of data written outside it become unconstrained.
+         */
+        val revertPartitionUsed = accesses.values.any { annots ->
+            annots.any { annot -> annot.setGroup.any { it === revertSet } }
+        }
+        if (revertPartitionUsed) {
+            val revertPartition = partitions.getPartition(revertSet.nodes)
+            val revertBlocks = prog.analysisCache.revertBlocks
+            for (dst in revertBlocks) {
+                for (src in graph.pred(dst)) {
+                    if (src !in revertBlocks) {
+                        partitionFences.add(PartitionFence(src = src, dst = dst, part = revertPartition))
+                    }
+                }
+            }
+        }
+
 
         /**
          * At this point, all processing has been done as part of the population of the annotationSummaryUpdate.

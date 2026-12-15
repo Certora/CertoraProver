@@ -140,15 +140,15 @@ where TNum : INumValue<TNum>,
      * (the call is unreachable). An empty list is a summary that records no memory fields.
      * It mirrors [PTAMemSplitter] but using only information from the scalar domain.
      */
+    override fun getTACMemoryFromUnresolvedCall(locInst: LocatedSbfInstruction) =
+        TACMemSplitter.UnresolvedCallInfo.NotModeled
+
     override fun getTACMemoryFromSummary(locInst: LocatedSbfInstruction): List<TACMemSplitter.SummaryArgInfo>? {
         val inst = locInst.inst
         check(inst is SbfInstruction.Call) {"precondition of getTACMemoryFromSummary fails"}
         val summary = memSummaries.getSummary(inst.name) ?: return null
 
-        // The r0 return-type descriptor (width 0, offset 0) names r0's type, not a memory write.
-        val memoryArgs = summary.args.filterNot { arg ->
-            arg.r == SbfRegister.R0 && arg.width.toInt() == 0 && arg.offset == 0L
-        }
+        val memoryArgs = summary.args.filterNot { it.isReturnValue }
         val regTypes = memoryArgs.map { arg ->
             // Modified fields have the form `*(r+offset)`. If `r` is r0 it can be overwritten,
             // so its type is read after the instruction.
@@ -319,18 +319,22 @@ where TNum : INumValue<TNum>,
                 val stackOffsets = (stackType as SbfType.PointerType.Stack<TNum, TOffset>).offset.toLongList()
                 val nonStackTarget = nonStackTarget(nonStackType, nonStackReg, 0L)
                     ?: return TACMemSplitter.UnsupportedMemTransferInfo
-                val havoc: TACMemSplitter.HavocMemLocations = if (isDstStack) {
-                    TACMemSplitter.HavocScalars(mapOf())
+                val stack = buildStackSliceMap(stackOffsets, r10Offset, len)
+                if (isDstStack) {
+                    TACMemSplitter.NonStackToStackTransferInfo(
+                        nonStackTarget,
+                        stack,
+                        len,
+                        TACMemSplitter.HavocScalars(mapOf())
+                    )
                 } else {
-                    TACMemSplitter.HavocMapBytes(listOf())
+                    TACMemSplitter.StackToNonStackTransferInfo(
+                        nonStackTarget,
+                        stack,
+                        len,
+                        TACMemSplitter.HavocMapBytes(listOf())
+                    )
                 }
-                TACMemSplitter.MixedRegionsMemTransferInfo(
-                    nonStackTarget,
-                    buildStackSliceMap(stackOffsets, r10Offset, len),
-                    isDstStack,
-                    len,
-                    havoc
-                )
             }
         }
     }
@@ -475,7 +479,7 @@ where TNum : INumValue<TNum>,
      * Minimal scalar-only stack encoding: enumerate each byte in the access window,
      * mapping each byte's offset (relative to r10) to its [TACByteStackVariable]
      * (built from the absolute offset). Mirrors the convention in [PTAMemSplitter].
-     * No reconstruction or havoc bookkeeping — that's PTA's job. Returns null if
+     * No reconstruction or havoc bookkeeping except the interior bytes of a store. Returns null if
      * either the base offset or r10's offset is statically unknown.
      */
     private fun buildStackInfo(
@@ -512,7 +516,8 @@ where TNum : INumValue<TNum>,
         return TACMemSplitter.StackLoadOrStoreInfo(
             variables = variables,
             reconstructedValues = mapOf(),
-            locationsToHavoc = TACMemSplitter.HavocScalars(mapOf())
+            locationsToHavoc = TACMemSplitter.HavocScalars(mapOf()),
+            storeInteriors = vFac.storeInteriors(inst, offsets, PTAOffset(r10Offset))
         )
     }
 
@@ -521,7 +526,8 @@ where TNum : INumValue<TNum>,
      * pair. The slice spans `[offset, offset + length - 1]`.
      *
      * Used to construct the `source` / `destination` / `stack` fields of [TACMemSplitter.StackMemTransferInfo]
-     * and [TACMemSplitter.MixedRegionsMemTransferInfo], where keys are r10-relative.
+     * and [TACMemSplitter.NonStackToStackTransferInfo] / [TACMemSplitter.StackToNonStackTransferInfo], where keys are
+     * r10-relative.
      */
     private fun buildStackSliceMap(
         stackOffsets: List<Long>,

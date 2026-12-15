@@ -448,10 +448,6 @@ object ContractUtils {
                             (cmd.storageLoc as? TACSymbol.Var)?.meta?.get(ACCESS_PATHS)?.let {
                                 addAll(it.getUsedVariables())
                             }
-                            // keep these because summaries are not inlined yet?
-                            cmd.maybeAnnotation(INTERNAL_FUNC_EXIT)?.let { annot ->
-                                addAll(annot.rets.map { it.s })
-                            }
                             // keep reads from storage because hooks are not inlined yet
                             (cmd as? TACCmd.Simple.AssigningCmd)?.let { c ->
                                 if (STORAGE_PATHS in cmd.meta) {
@@ -459,6 +455,8 @@ object ContractUtils {
                                 }
                             }
                         }
+                        // keep these because summaries are not inlined yet
+                        addAll(FilteringFunctions.internalFunctionReturnVars(c))
                     }.toTreapSet()
 
                     optimizeAssignments(

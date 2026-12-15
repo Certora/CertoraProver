@@ -574,4 +574,130 @@ class TACAllocatorsTest {
         println(dumpTAC(tacProg))
         Assertions.assertEquals(true, verify(tacProg))
     }
+
+    private fun returnedPointerCFG(region: LongRange) = SbfTestDSL.makeCFG("test") {
+        bb(0) {
+            "foo"()
+            r2 = r0
+            assert(CondOp.GE(r2, region.first))
+            assert(CondOp.LE(r2, region.last))
+            exit()
+        }
+    }
+
+    @Test
+    fun `a summary's r0 heap pointer is in the heap`() {
+        val cfg = returnedPointerCFG(SBF_HEAP_START until SBF_HEAP_END)
+        println("$cfg")
+        val tacProg = toTAC(cfg, listOf("#[type(r0:ptr_heap)]", "^foo$"))
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    @Test
+    fun `a summary's r0 external pointer is in the external region`() {
+        val cfg = returnedPointerCFG(SBF_EXTERNAL_START until SBF_INPUT_END)
+        println("$cfg")
+        val tacProg = toTAC(cfg, listOf("#[type(r0:ptr_external)]", "^foo$"))
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    @Test
+    fun `a summary's r0 input pointer is in the external region`() {
+        val cfg = returnedPointerCFG(SBF_EXTERNAL_START until SBF_INPUT_END)
+        println("$cfg")
+        val tacProg = toTAC(cfg, listOf("#[type(r0:ptr_input)]", "^foo$"))
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    @Test
+    fun `a summary's r0 heap pointer is in the heap without the pointer analysis`() {
+        val cfg = returnedPointerCFG(SBF_HEAP_START until SBF_HEAP_END)
+        println("$cfg")
+        ConfigScope(SolanaConfig.MemorySplitter, MemorySplitter.Scalar).use {
+            val tacProg = toTAC(cfg, listOf("#[type(r0:ptr_heap)]", "^foo$"))
+            println(dumpTAC(tacProg))
+            Assertions.assertEquals(true, verify(tacProg))
+        }
+    }
+
+    @Test
+    fun `a summary's r0 pointer can carry tag bits`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                "foo"()
+                r2 = r0
+                BinOp.AND(r2, 3UL)
+                assert(CondOp.EQ(r2, 0))
+                exit()
+            }
+        }
+        println("$cfg")
+        val tacProg = toTAC(cfg, listOf("#[type(r0:ptr_heap)]", "^foo$"))
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(false, verify(tacProg))
+    }
+
+    private val returnsMinusOneCFG = SbfTestDSL.makeCFG("test") {
+        bb(0) {
+            "foo"()
+            assert(CondOp.NE(r0, -1))
+            exit()
+        }
+    }
+
+    @Test
+    fun `an unsummarized call can return -1`() {
+        val tacProg = toTAC(returnsMinusOneCFG)
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(false, verify(tacProg))
+    }
+
+    @Test
+    fun `a call whose summary types r0 as a number can return -1`() {
+        val tacProg = toTAC(returnsMinusOneCFG, listOf("#[type(r0:num)]", "^foo$"))
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(false, verify(tacProg))
+    }
+
+    @Test
+    fun `fields of a summary's r0 pointer are read through the returned pointer`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                "foo"()
+                r2 = r0[8]
+                assert(CondOp.EQ(r2, SBF_EXTERNAL_START))
+                exit()
+            }
+        }
+        println("$cfg")
+        val tacProg = toTAC(cfg, listOf(
+            "#[type(r0:ptr_external)]",
+            "#[type((*i64)(r0+8):ptr_external(64))]",
+            "^foo$"
+        ))
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    @Test
+    fun `without an r0 type, fields of r0 are read through the pointer r0 held before the call`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(0) {
+                r1 = 32UL
+                "__rust_alloc"()
+                r6 = r0
+                "foo"()
+                r2 = r6[8]
+                assert(CondOp.EQ(r2, SBF_EXTERNAL_START))
+                exit()
+            }
+        }
+        println("$cfg")
+        val tacProg = toTAC(cfg, listOf("#[type((*i64)(r0+8):ptr_external(64))]", "^foo$"))
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
 }

@@ -205,9 +205,11 @@ private fun doUnhoist(cfg: MutableSbfCFG, worklist: MutableList<Pair<MutableSbfB
         // we left untouched the first predecessor
         for (pred in preds.drop(1)) {
             val copyOfBlock = copyInstsAndSuccs(cfg, block)
+            val jumpTargets = pred.getSuccs().associate { it.getLabel() to it.getLabel() } +
+                (block.getLabel() to copyOfBlock.getLabel())
             pred.removeSucc(block)
             pred.addSucc(copyOfBlock)
-            pred.replaceJumpTargets(mapOf(Pair(block.getLabel(), copyOfBlock.getLabel())))
+            pred.replaceJumpTargets(jumpTargets)
         }
     }
 }

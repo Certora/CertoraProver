@@ -23,8 +23,12 @@ import analysis.dataflow.BranchAwareGlobalValueNumbering
 import analysis.dataflow.ValueNumber
 import analysis.opt.ConstantPropagatorAndSimplifier.Companion.simplifyTop
 import datastructures.stdcollections.*
+import kotlinx.serialization.Serializable
+import tac.MetaKey
+import tac.MetaMap
 import tac.NBId
 import tac.Tag
+import utils.AmbiSerializable
 import vc.data.*
 import vc.data.tacexprutil.rebuild
 import verifier.PatchingProgramWrapper
@@ -41,12 +45,35 @@ import verifier.PatchingProgramWrapper
  * The first two need no availability check - a constant is available everywhere, and a branch is decided where it
  * stands. The third is the only one that has to prove domination.
  *
+ * An equality the numbering proves but cannot write back - the equal definition does not dominate, or is of
+ * another tag - is not thrown away: the lhs is marked with [KNOWN_EQUAL], naming an earlier variable of the same
+ * value.
+ *
  * Runs where the numbering does, on a program in DSA form, and leaves everything else alone.
  */
-class BranchAwareSimplifier private constructor(code: CoreTACProgram) {
+class BranchAwareSimplifier private constructor(code: CoreTACProgram, private val knownEqualMetas: Boolean) {
+
+    /**
+     * On the lhs of a definition: [v] was assigned the same value earlier in the walk's order, at a definition that
+     * could not stand in for this one. [v] is defined exactly once, so its name denotes that value wherever it is
+     * read. Nothing keeps that definition alive, though: [v] need not be read anywhere, and a later pass may delete
+     * it, so a reader checks it is still defined before relying on it. Renamings are followed.
+     */
+    @Serializable
+    data class KnownEqual(val v: TACSymbol.Var) : AmbiSerializable, TransformableVarEntity<KnownEqual> {
+        override fun transformSymbols(f: (TACSymbol.Var) -> TACSymbol.Var) = KnownEqual(f(v))
+    }
 
     companion object {
-        fun rewrite(code: CoreTACProgram) = BranchAwareSimplifier(code).rewrite()
+        val KNOWN_EQUAL = MetaKey<KnownEqual>("tac.gvn.known.equal")
+
+        /**
+         * [knownEqualMetas] says whether this run writes [KNOWN_EQUAL]. Either way it CLEARS every one already
+         * there: a meta from an earlier run names an equality that later passes may have changed or deleted, so only
+         * the last run's metas are kept.
+         */
+        fun rewrite(code: CoreTACProgram, knownEqualMetas: Boolean = false) =
+            BranchAwareSimplifier(code, knownEqualMetas).rewrite()
     }
 
     private val gvn = BranchAwareGlobalValueNumbering(code)
@@ -93,6 +120,19 @@ class BranchAwareSimplifier private constructor(code: CoreTACProgram) {
             .firstOrNull { (_, defPtr) -> dom.strictlyDominates(defPtr, ptr) }
             ?.first
 
+    /**
+     * The representative [KNOWN_EQUAL] records for the definition at [ptr]: the first variable, in the walk's order
+     * and before [ptr], whose definition the numbering gave the same value number [vn]. Only a variable defined once
+     * will do, since the name of one defined per arm does not denote a single value.
+     */
+    private fun earlierEqual(ptr: CmdPointer, vn: ValueNumber, lhs: TACSymbol.Var): TACSymbol.Var? =
+        gvn.vnOfDef.keysOf(vn)
+            .asSequence()
+            .takeWhile { it != ptr }
+            .mapNotNull(g::getLhs)
+            .firstOrNull { it != lhs && it in g.soleDefs }
+            ?.withMeta { MetaMap() }
+
     /** Puts a known constant wherever a variable holding it is read, in commands of every other kind. */
     private fun mapperAt(block: NBId) = object : DefaultTACCmdMapper() {
         override fun mapSymbol(t: TACSymbol) = constOf(t, block) ?: t
@@ -117,11 +157,26 @@ class BranchAwareSimplifier private constructor(code: CoreTACProgram) {
                         val annotation = cmd.rhs as? TACExpr.AnnotationExp<*>
                         val core = annotation?.o ?: cmd.rhs
                         val folded = folded(core, block)
-                        val newCore = folded as? TACExpr.Sym.Const
-                            ?: gvn.vnOfDef[ptr]?.let { availableEqual(ptr, it, cmd.lhs.tag) }?.asSym()
-                            ?: folded
+                        val vn = gvn.vnOfDef[ptr]
+                        val replacement = folded as? TACExpr.Sym.Const
+                            ?: vn?.let { availableEqual(ptr, it, cmd.lhs.tag) }?.asSym()
+                        val newCore = replacement ?: folded
                         val rhs = annotation?.copy(o = newCore) ?: newCore
-                        replaceIfChanged(ptr, cmd, cmd.copy(rhs = rhs))
+                        // the numbering knows this value but nothing here could stand in for it: say so on
+                        // the lhs, which a meta alone does not make unequal, hence the separate check
+                        // ...unless the rhs already is that variable, a copy the meta would only restate
+                        val known = vn?.takeIf { knownEqualMetas && replacement == null }
+                            ?.let { earlierEqual(ptr, it, cmd.lhs) }
+                            ?.takeIf { it.asSym() != folded }
+                        // a stale meta from an earlier run goes whether or not a fresh one replaces it
+                        val bare = cmd.lhs.withoutMeta(KNOWN_EQUAL)
+                        val lhs = known?.let { bare.withMeta(KNOWN_EQUAL, KnownEqual(it)) } ?: bare
+                        // `lhs != cmd.lhs` is not enough: metas do not take part in a variable's equality
+                        if (known != null || KNOWN_EQUAL in cmd.lhs.meta) {
+                            patcher.replace(ptr, cmd.copy(lhs = lhs, rhs = rhs))
+                        } else {
+                            replaceIfChanged(ptr, cmd, cmd.copy(rhs = rhs))
+                        }
                     }
 
                     is TACCmd.Simple.AssumeExpCmd ->

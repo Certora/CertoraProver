@@ -32,7 +32,8 @@ package vc.data
 import analysis.TACBlock
 import analysis.icfg.Inliner
 import com.certora.collect.*
-import config.DestructiveOptimizationsModeEnum
+import config.destructiveByDefault
+import config.keepsNamingAnnotations
 import config.Config
 import datastructures.stdcollections.*
 import tac.MetaKey
@@ -96,8 +97,17 @@ internal class LazyDefaultDelegate <T : Serializable>(
 val DYNSET_DESTRUCTIVEOPTIMIZATIONS = MetaKey<Boolean>("dynamicsettings.destructiveoptimizations")
 
 @OptIn(Config.DestructiveOptimizationsOption::class)
-val CoreTACProgram.destructiveOptimizations: Boolean by LazyDefaultDelegate(DYNSET_DESTRUCTIVEOPTIMIZATIONS) { Config.DestructiveOptimizationsMode.get() == DestructiveOptimizationsModeEnum.ENABLE }
+val CoreTACProgram.destructiveOptimizations: Boolean by LazyDefaultDelegate(DYNSET_DESTRUCTIVEOPTIMIZATIONS) { Config.DestructiveOptimizationsMode.get().destructiveByDefault() }
 fun CoreTACProgram.withDestructiveOptimizations(value: Boolean) = withMetaValue(DYNSET_DESTRUCTIVEOPTIMIZATIONS, value)
+
+/**
+ * Whether this program is optimized destructively in a run that keeps the annotations naming source variables (see
+ * [config.keepsNamingAnnotations]). Whether a program is destructive differs between the programs of a run (TwoStage
+ * turns it off for its second round), so that part is the program's; keeping names is the same for all of them.
+ */
+@OptIn(Config.DestructiveOptimizationsOption::class)
+val CoreTACProgram.keepsNamingAnnotations: Boolean
+    get() = destructiveOptimizations && Config.DestructiveOptimizationsMode.get().keepsNamingAnnotations()
 
 
 val CoreTACProgram.stateExtensions: Inliner.ExtendedStateVars by LazyDefaultDelegate(Inliner.ExtendedStateVars.META_KEY) {
@@ -113,3 +123,13 @@ fun CoreTACProgram.withStateExtensions(value: Inliner.ExtendedStateVars) = withM
 val DYNSET_COI_OPTIMIZATIONS = MetaKey<Boolean>("dynamicsettings.coi.optimizations")
 val CoreTACProgram.coiOptimizations: Boolean by LazyDefaultDelegate(DYNSET_COI_OPTIMIZATIONS) { true }
 fun CoreTACProgram.withCoiOptimizations(value: Boolean) = withMetaValue(DYNSET_COI_OPTIMIZATIONS, value)
+
+/**
+ * Whether internal summaries were already applied to a [CoreTACProgram]. An internal summary writes to the return
+ * variables of the internal function it replaces, so until then
+ * [instrumentation.transformers.FilteringFunctions.default] keeps these variables from being inlined. Afterwards,
+ * nothing writes to them, and inlining a copy into one only renames it.
+ */
+val DYNSET_INTERNAL_SUMMARIES_APPLIED = MetaKey<Boolean>("dynamicsettings.internal.summaries.applied")
+val CoreTACProgram.internalSummariesApplied: Boolean by LazyDefaultDelegate(DYNSET_INTERNAL_SUMMARIES_APPLIED) { false }
+fun CoreTACProgram.withInternalSummariesApplied(value: Boolean) = withMetaValue(DYNSET_INTERNAL_SUMMARIES_APPLIED, value)

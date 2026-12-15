@@ -1125,14 +1125,14 @@ def validate_orig_run(url: str) -> str:
     if not Util.is_valid_url(parsed_url):
         raise Util.CertoraUserInputError(f"{url} not a valid URL")
     domain = parsed_url.hostname
-    if (
-        domain != Constants.STAGING_DOTCOM and
-        domain != Constants.PROVER_DOTCOM and
-        domain != Constants.DEV_DOTCOM
-    ):
+    if domain not in (Constants.STAGING_DOTCOM, Constants.PROVER_DOTCOM, Constants.DEV_DOTCOM,
+                      Constants.APP_DOTCOM, Constants.DEV_ZEUS_DOTCOM):
         raise Util.CertoraUserInputError(f"url {url} has an unsupported domain")
     url_path = parsed_url.path
-    pattern = re.compile(r"^\/output\/\d+\/[0-9a-fA-F]*(\/)?$")
+    # The path must be a legacy report link (/output/<user_id>/<job_id>) or an app job link
+    # (/orgs/<org>/jobs/<job_uuid>, with an optional /report).
+    pattern = re.compile(r"^\/output\/\d+\/[0-9a-fA-F]*(\/)?$"
+                         r"|^/orgs/[a-zA-Z0-9_\-]+/jobs/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(/report)?/?$")
     if not url_path or (url_path and re.match(pattern, url_path) is None):
         raise Util.CertoraUserInputError(f"url {url} has an unsupported path")
     return url

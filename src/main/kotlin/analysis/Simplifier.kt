@@ -1028,17 +1028,30 @@ object EthereumVariables {
             value = value,
             meta = meta
         )
-        // rc is the new address.
-        // TODO: Note that to correctly model failure, we should havoc it again and require it to be either 0 or the new address (otherwise we transfer some amount to 0)
-        val returnAssign = TACCmd.Simple.AssigningCmd.AssignExpCmd(
-            TACKeyword.CONSTRUCTOR_RETURN.toVar(),
-            rhs = newContractAddress.asSym()
+        // rc is the new address on success and 0 on failure. A create that is not inlined can fail, so the choice
+        // is nondeterministic here. Constructor inlining overwrites it on every return and revert of the constructor.
+        val createSucceeds = TACKeyword.TMP(Tag.Bool, "createSucceeds")
+        val returnAssign = CommandWithRequiredDecls<TACCmd.Simple>(
+            listOf(
+                TACCmd.Simple.AssigningCmd.AssignHavocCmd(createSucceeds),
+                TACCmd.Simple.AssigningCmd.AssignExpCmd(
+                    TACKeyword.CONSTRUCTOR_RETURN.toVar(),
+                    rhs = TACExpr.TernaryExp.Ite(
+                        createSucceeds.asSym(),
+                        newContractAddress.asSym(),
+                        TACExpr.zeroExpr
+                    )
+                )
+            ),
+            setOf(createSucceeds, newContractAddress, TACKeyword.CONSTRUCTOR_RETURN.toVar())
         )
         val rcLoad = TACCmd.Simple.AssigningCmd.AssignExpCmd(lhs, TACKeyword.CONSTRUCTOR_RETURN.toVar())
         val havocReturnData =
             CommandWithRequiredDecls<TACCmd.Simple>(TACCmd.Simple.AssigningCmd.AssignHavocCmd(returndata), returndata)
-        val nullReturnSize = CommandWithRequiredDecls<TACCmd.Simple>(
-            TACCmd.Simple.AssigningCmd.AssignExpCmd(returnsize, TACSymbol.lift(0)),
+        // An inlined constructor sets returnsize: the revert data size on a revert, 0 on success.
+        // A create that is not inlined may have reverted with data of any size.
+        val havocReturnSize = CommandWithRequiredDecls<TACCmd.Simple>(
+            TACCmd.Simple.AssigningCmd.AssignHavocCmd(returnsize),
             returnsize
         )
         val setCreatedAccountData = run {
@@ -1097,13 +1110,8 @@ object EthereumVariables {
         return transfer
             .merge(getGas)
             .merge(havocReturnData)
-            .merge(nullReturnSize)
-            .merge(
-                CommandWithRequiredDecls(
-                    listOf(returnAssign),
-                    setOf(gas, TACKeyword.CONSTRUCTOR_RETURN.toVar())
-                )
-            )
+            .merge(havocReturnSize)
+            .merge(returnAssign)
             .merge(
                 CommandWithRequiredDecls(callcore).withOpcodeSummary(orig.updateLhs(newContractAddress))
             )

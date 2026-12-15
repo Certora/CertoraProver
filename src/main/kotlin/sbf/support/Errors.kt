@@ -306,38 +306,14 @@ private fun smashedStackUserInfo(extraSpace: Int) = UserErrorInfo(
     msg = "Current stack size is ${SolanaConfig.StackFrameSize.get()} " +
         "and stack offset exceeded max offset by $extraSpace",
     note = "",
-    help = "Please increase the stack size with option \"-${SolanaConfig.StackFrameSize.name} ${
-        nearestPowerOfTwo(SolanaConfig.StackFrameSize.get() + extraSpace)
-    }\".",
+    help = "On-chain, static stack frames are $SBF_COMPILED_STACK_FRAME_SIZE bytes. " +
+        "Reduce the stack usage of the function to at most $SBF_COMPILED_STACK_FRAME_SIZE bytes " +
+        "(for example by moving large locals to the heap with Box or by splitting the function), " +
+        "or increase the Prover's stack frame size with \"-${SolanaConfig.StackFrameSize.name} ${
+            nearestPowerOfTwo(SolanaConfig.StackFrameSize.get() + extraSpace)
+        }\" (results that depend on stack beyond $SBF_COMPILED_STACK_FRAME_SIZE bytes may not hold on-chain).",
     code = 6000,
 )
-
-class FrameOverlapsStackArguments private constructor(
-    val userInfo: UserErrorInfo,
-    val locInst: LocatedSbfInstruction,
-    val devMsg: String,
-) : SolanaError(FormattedErrorMessage(locInst, devMsg, userInfo).toString()) {
-    constructor(function: String, lowestAccess: FrameAccess) : this(
-        userInfo = frameOverlapsStackArgumentsUserInfo(function, -lowestAccess.offset),
-        locInst = lowestAccess.locInst,
-        devMsg = "${lowestAccess.locInst.inst}",
-    )
-}
-
-private fun frameOverlapsStackArgumentsUserInfo(function: String, frameBytes: Long): UserErrorInfo {
-    val stackSizeOption = "-${SolanaConfig.StackFrameSize.name}"
-    return UserErrorInfo(
-        msg = "Function \"$function\" uses at least $frameBytes bytes of stack, more than the " +
-            "$SBF_COMPILED_STACK_FRAME_SIZE-byte frame it was compiled for, and it passes arguments on the stack",
-        note = "A call with more than five arguments stores the extra ones at the bottom of the compiled frame, " +
-            "from r10 - $SBF_COMPILED_STACK_FRAME_SIZE up. The locals of this function extend below that, so the " +
-            "compiled program overwrites some of its own locals with those arguments. This is undefined behavior " +
-            "on-chain, and \"$stackSizeOption\" cannot model it.",
-        help = "Reduce the stack usage of this function to at most $SBF_COMPILED_STACK_FRAME_SIZE bytes, " +
-            "for example by moving large locals to the heap with Box or by splitting the function.",
-        code = 6002,
-    )
-}
 
 class HeapExhausted private constructor(
     val userInfo: UserErrorInfo,
@@ -373,6 +349,10 @@ private fun heapExhaustedUserInfo(capacity: ULong, reached: BigInteger) = UserEr
     help = heapExhaustedHelp(reached),
     code = 6001,
 )
+
+/** Warning codes of the alerts in OversizedFrameAlert.kt, next to the stack and heap error codes. */
+internal const val FRAME_OVERLAPS_STACK_ARGUMENTS_CODE = 6002
+internal const val FRAME_EXCEEDS_COMPILED_SIZE_CODE = 6003
 
 class UnsupportedCall private constructor(
     val locInst: LocatedSbfInstruction,

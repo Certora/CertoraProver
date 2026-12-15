@@ -1,0 +1,19 @@
+{
+	"rules": {
+		"envfreeFuncsStaticCheck": {
+			"SUCCESS": [
+				"flipLowByte(uint256)",
+				"flipLowByteTwice(uint256)",
+				"oneXor(uint256)",
+				"xorBit8(uint256)",
+				"xorOne(uint256)"
+			]
+		},
+		"flipLowByteKeepsTheHighBytes": "SUCCESS",
+		"flipLowByteTwiceIsIdentity": "SUCCESS",
+		"oneXorFlipsTheLowBit": "SUCCESS",
+		"xorOneFlipsTheLowBit": "SUCCESS",
+		"xorOneIsNotAlwaysPlusOne": "FAIL",
+		"xorWithBit8FlipsBit8": "SUCCESS"
+	}
+}

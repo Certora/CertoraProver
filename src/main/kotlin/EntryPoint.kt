@@ -35,6 +35,9 @@ import dwarf.DebugInfoReader
 import event.CacheEvent
 import event.CvtEvent
 import event.RunMetadata
+import evm.ECRECOVER_PRECOMPILED_ADDRESS
+import evm.IDENTITY_PRECOMPILED_ADDRESS
+import evm.SHA256_PRECOMPILED_ADDRESS
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.json.Json
@@ -154,6 +157,10 @@ fun main(args: Array<String>) {
             dumpVersionFile()
             // initialize dependency injection
             setupDependencyInjection()
+            // a compile of a dump must number its names as the warm compile server does
+            if (Config.TacEntryPoint.getOrNull() == ReportTypes.POSTDSA_RULE) {
+                drawOneTimeNamesEarly()
+            }
             // Write system info to the log
             dumpSystemConfig()
             // start tracking CVT's run time for the stats (statsdata.json).
@@ -291,6 +298,19 @@ fun main(args: Array<String>) {
                 }
             }
 
+            // a dump run that gets here did not exit on a first dump, so it must have dumped something
+            if (Config.dumpsPostDSA && TACVerifier.postDsaDumps.get() == 0) {
+                Logger.alwaysError(
+                    if (Config.DumpFirstPostDSA.get()) {
+                        "dump: no rule reached its dump — nothing was dumped"
+                    } else {
+                        "dump: no rule matched -${Config.DumpPostDSARulesMatching.name} " +
+                            "\"${Config.DumpPostDSARulesMatching.get()}\" — nothing was dumped"
+                    }
+                )
+                finalResult = FinalResult.ERROR
+            }
+
             if (finalResult != FinalResult.ERROR && finalResult != FinalResult.DIAGNOSTIC_ERROR) {
                 finalResult = FinalResult.SUCCESS
             }
@@ -354,7 +374,10 @@ fun main(args: Array<String>) {
 
         val treeView = TreeViewReporter.instance
         if (treeView != null) {
-            if (!treeView.onCloseSanityCheck()) {
+            // a dump run reports every rule vacuously instead of solving it, so its sanity verdicts are placeholders:
+            // they must not turn a run that wrote its dumps into a failure
+            val dumpedOnly = Config.dumpsPostDSA && TACVerifier.postDsaDumps.get() > 0
+            if (!treeView.onCloseSanityCheck() && !dumpedOnly) {
                 finalResult = FinalResult.FAIL
             }
             treeView.close()
@@ -521,6 +544,7 @@ suspend fun handleTACFlow(fileName: String) {
 
     when (val reportType = Config.TacEntryPoint.get()) {
         ReportTypes.PRESOLVER_RULE -> TACVerifier.verifyPresolver(SceneFactory.EMPTY_SCENE, fileName, rule)
+        ReportTypes.POSTDSA_RULE -> TACVerifier.verifyPostDSA(SceneFactory.EMPTY_SCENE, fileName, rule)
         ReportTypes.GENERIC_FLOW -> {
             backupFiles()
             val parsedTACCode = runInterruptible {
@@ -638,10 +662,23 @@ private fun autoconfCiMode() {
 }
 
 /**
+ * Class-initializes the objects that draw fresh names from [Allocator] the first time they are used: the precompiled
+ * contracts' models (`sha256` builds its hashing code, `ecrecover` its temporaries; 47 names). Used first partway
+ * through a program, they would shift every later name of that program, but only in the process's first program --
+ * so a warm compile server, which compiles many, numbered them differently from a cold compile. Drawn before any
+ * program, by the server and by a process that compiles a [ReportTypes.POSTDSA_RULE] dump, a dump is numbered the same
+ * in both. No other run draws them early.
+ */
+internal fun drawOneTimeNamesEarly() {
+    listOf(ECRECOVER_PRECOMPILED_ADDRESS, SHA256_PRECOMPILED_ADDRESS, IDENTITY_PRECOMPILED_ADDRESS)
+        .forEach { PrecompiledContractCode.getPrecompiledImplemented(it) }
+}
+
+/**
  * Set config when the default is not appropriate.
  */
 @PollutesGlobalState
-private fun autoConfig() {
+internal fun autoConfig() {
     setActiveFlow()
     if (Config.IsCIMode.get()) {
         autoconfCiMode()

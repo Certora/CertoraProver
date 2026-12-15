@@ -30,6 +30,7 @@ import vc.data.tacexprutil.*
 import vc.data.TACExprFactUntyped as txf
 import verifier.BlockMerger
 import java.io.Serializable
+import java.math.BigInteger
 import java.util.concurrent.ConcurrentHashMap
 
 private val logger = Logger(LoggerTypes.DIAMOND_SIMPLIFIER)
@@ -141,7 +142,9 @@ object DiamondSimplifier {
             // We don't want to reduce every possible diamond, because doing so might result in a single very complex
             // block which we will have a hard time solving.  Best to leave such as separate blocks so we can split the
             // solving.
-            val destructive = code.destructiveOptimizations
+            // a destructive merge drops the diamond's annotations, and this pass runs before AnnotationRemovers:
+            // the keep-names modes give up these merges to keep their naming annotations
+            val destructive = code.destructiveOptimizations && !code.keepsNamingAnnotations
             val relevantCommandCount =
                 listOf(block, dst, elseDst, join)
                 .sumOf {
@@ -252,11 +255,14 @@ object DiamondSimplifier {
                         }
                     }
 
-                    // For each command in this branch, rewrite the "effect" variables as above, and rewrite assumes to
-                    // include the branch condition
+                    // For each command in this branch, rewrite the "effect" variables as above, and rewrite assumes
+                    // and assuming narrowings to include the branch condition
                     val mapper = object : DefaultTACCmdMapper() {
                         override fun mapVar(t: TACSymbol.Var) =
                             branchReplacementVars[t to i] ?: t
+
+                        override fun mapExpr(expr: TACExpr) =
+                            guardAssumingNarrows(super.mapExpr(expr), jump.cmd.cond, onTruePath = i == 0)
 
                         override fun mapAssumeCmd(t: TACCmd.Simple.AssumeCmd) =
                             super.mapAssumeCmd(t).let {
@@ -324,6 +330,34 @@ object DiamondSimplifier {
     }
 
     /**
+        Rewrites each `narrow_assuming(E, bound)` in [expr], which runs only on one branch of a diamond, so that its
+        range assumption constrains `E` only on runs that take that branch. On the other branch the operand is `0`,
+        whose result is never selected at the join.
+
+        The filler constant must be in `[0, bound]`: with an out-of-range constant, the narrowing's range assumption
+        would be unsatisfiable on the other branch, causing both `BiPropagation.ite` and the lowered assume to force
+        this branch's condition to hold and apply the narrowing's range to `E` on every run.
+     */
+    private fun guardAssumingNarrows(expr: TACExpr, cond: TACSymbol, onTruePath: Boolean): TACExpr =
+        object : DefaultTACExprTransformer() {
+            override fun transformApply(f: TACExpr.TACFunctionSym, ops: List<TACExpr>, tag: Tag?): TACExpr {
+                val bif = (f as? TACExpr.TACFunctionSym.BuiltIn)?.bif
+                if (bif !is TACBuiltInFunction.SafeMathNarrow.Assuming) {
+                    return super.transformApply(f, ops, tag)
+                }
+                val operand = transform(ops.single())
+                val operandTag = operand.tagAssumeChecked
+                val inRange = BigInteger.ZERO.asTACExpr(operandTag)
+                val guarded = if (onTruePath) {
+                    TACExprFactSimple.Ite(cond.asSym(), operand, inRange, operandTag)
+                } else {
+                    TACExprFactSimple.Ite(cond.asSym(), inRange, operand, operandTag)
+                }
+                return TACExprFactSimple.Apply(f, listOf(guarded), tag)
+            }
+        }.transform(expr)
+
+    /**
         Indicates how a command should be treated when attempting to simplify a diamond.
      */
     private enum class CommandDisposition(val precedence: Int) {
@@ -378,12 +412,14 @@ object DiamondSimplifier {
     private fun TACExpr.disposition(): CommandDisposition {
         val shallowDisposition = when (this) {
             is TACExpr.Apply -> when (val f = f) {
-                is TACExpr.TACFunctionSym.BuiltIn -> when (f.bif) {
+                is TACExpr.TACFunctionSym.BuiltIn -> when (val bif = f.bif) {
                     is TACBuiltInFunction.TwosComplement.Wrap -> NON_MERGEABLE
                     is TACBuiltInFunction.TwosComplement.Unwrap -> MERGEABLE
                     is TACBuiltInFunction.SafeMathPromotion -> MERGEABLE
                     is TACBuiltInFunction.SafeMathNarrow.Implicit -> NON_MERGEABLE
-                    is TACBuiltInFunction.SafeMathNarrow.Assuming -> MERGEABLE_ASSUME
+                    // guardAssumingNarrows needs 0 to be in range
+                    is TACBuiltInFunction.SafeMathNarrow.Assuming ->
+                        if (bif.upperBound.signum() < 0) { NON_MERGEABLE } else { MERGEABLE_ASSUME }
                     is TACBuiltInFunction.SignedPromotion -> MERGEABLE
                     is TACBuiltInFunction.UnsignedPromotion -> MERGEABLE
                     is TACBuiltInFunction.SafeSignedNarrow -> NON_MERGEABLE

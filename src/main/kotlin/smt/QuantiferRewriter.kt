@@ -21,7 +21,6 @@ import analysis.storage.StorageAnalysisResult
 import com.certora.collect.*
 import config.Config
 import datastructures.MultiMap
-import datastructures.mapAllValues
 import datastructures.stdcollections.*
 import log.*
 import smt.axiomgenerators.fullinstantiation.ArrayGenerator
@@ -33,7 +32,6 @@ import vc.data.LExpression
 import vc.data.Quantifier
 import verifier.PolarityCalculator
 import verifier.PolarityCalculator.Polarity
-import verifier.SKOLEM_VAR_NAME
 
 private val logger = Logger(LoggerTypes.QUANTIFIERS)
 
@@ -108,23 +106,9 @@ class QuantifierRewriter(private val lxf: LExpressionFactory) {
                             lxf { !forall(e.quantifiedVar, !newBody) }
                         }
                     } else {
-                        val sub = e.quantifiedVar.associateWith {
-                            val name = it.meta[SKOLEM_VAR_NAME] ?: error("Why didn't $it get a skolem var??")
-                            lxf.const(name, it.tag, null)
-                        }
-                        fun sub(exp : LExpression) = sub[exp] ?: exp
-                        newBody.transformPost(lxf) { exp ->
-                            sub(exp).let { subedExp ->
-                                // change the quantified variable to the skolem version in the storage access
-                                // meta as well.
-                                subedExp.meta[LEXPRESSION_STORAGE_ACCESSES]?.map?.let { originalMap ->
-                                    val new = LExpressionStorageAccesses(
-                                        originalMap.mapAllValues { _, indices -> indices.map(::sub) }
-                                    )
-                                    lxf { subedExp.addMeta(LEXPRESSION_STORAGE_ACCESSES, new) }
-                                } ?: subedExp
-                            }
-                        }
+                        // the skolem constants are the quantified variables themselves, which are declared as
+                        // constants already, and are unique (see [verifier.QuantifierAnnotator])
+                        newBody
                     }
                 }
 

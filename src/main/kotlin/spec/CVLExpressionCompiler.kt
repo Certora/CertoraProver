@@ -2455,7 +2455,7 @@ class CVLExpressionCompiler(
                     v2,
                     storageBasis = comparisonType.basis,
                     isEquality = isEquality,
-                    useSkolemizaton = isEquality && comparisonType.trySkolem
+                    useSkolemizaton = comparisonType.trySkolem
                 )
             ), outVar, v1, v2).toProgWithCurrEnv("storage compare")
         )

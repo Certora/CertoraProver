@@ -163,4 +163,25 @@ class MemorySummariesTest {
         }
         Assertions.assertEquals(true, failed)
     }
+
+    @Test
+    fun `onlyReadsArgs rejects non-NUM memory arguments but allows non-NUM r0 return value`() {
+        val valid = MemorySummary(
+            listOf(
+                MemSummaryArgument(r = SbfRegister.R0, type = MemSummaryArgumentType.ANY),
+                MemSummaryArgument(r = SbfRegister.R1, offset = 0, width = 8, type = MemSummaryArgumentType.NUM),
+            ),
+            onlyReadsArgs = true,
+        )
+        Assertions.assertTrue(valid.onlyReadsArgs)
+
+        Assertions.assertThrows(IllegalArgumentException::class.java) {
+            MemorySummary(
+                listOf(
+                    MemSummaryArgument(r = SbfRegister.R1, offset = 0, width = 8, type = MemSummaryArgumentType.PTR_HEAP),
+                ),
+                onlyReadsArgs = true,
+            )
+        }
+    }
 }

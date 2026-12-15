@@ -173,6 +173,10 @@ object WasmNumericExpr {
     private fun TACExpr.signExt32() = TACExpr.BinOp.SignExtend(3.asTACExpr, this, Tag.Bit256)
     private fun TACExpr.signExt64() = TACExpr.BinOp.SignExtend(7.asTACExpr, this, Tag.Bit256)
 
+    /** Wasm takes shift amounts modulo the operand width. */
+    private fun TACExpr.shiftAmount(width: Int): TACExpr =
+        (this as? TACExpr.Sym.Const)?.s?.value?.mod(width.toBigInteger())?.asTACExpr ?: this.mod(width.asTACExpr)
+
     fun wasmNumericUnaryOpToTacUnary(op: UnaryNumericOp, lhs: TACSymbol.Var, arg1: TACExpr): WasmToTacInfo {
         return when (op) {
             UnaryNumericOp.I32WRAP64 -> assign(lhs) { arg1.mod(I32_MOD) }
@@ -243,12 +247,12 @@ object WasmNumericExpr {
             BinaryNumericOp.I64OR -> TACExpr.BinOp.BWOr(arg1, arg2, Tag.Bit256)
             BinaryNumericOp.I32XOR -> TACExpr.BinOp.BWXOr(arg1, arg2, Tag.Bit256)
             BinaryNumericOp.I64XOR -> TACExpr.BinOp.BWXOr(arg1, arg2, Tag.Bit256)
-            BinaryNumericOp.I32SHL -> TACExpr.BinOp.ShiftLeft(arg1, arg2.mod(32.asTACExpr), Tag.Bit256).mod(I32_MOD)
-            BinaryNumericOp.I64SHL -> TACExpr.BinOp.ShiftLeft(arg1, arg2.mod(64.asTACExpr), Tag.Bit256).mod(I64_MOD)
-            BinaryNumericOp.I32SHRU -> TACExpr.BinOp.ShiftRightLogical(arg1, arg2.mod(32.asTACExpr), Tag.Bit256)
-            BinaryNumericOp.I64SHRU -> TACExpr.BinOp.ShiftRightLogical(arg1, arg2.mod(64.asTACExpr), Tag.Bit256)
-            BinaryNumericOp.I32SHRS -> TACExpr.BinOp.ShiftRightArithmetical(arg1.signExt32(), arg2.mod(32.asTACExpr), Tag.Bit256).mod(I32_MOD)
-            BinaryNumericOp.I64SHRS -> TACExpr.BinOp.ShiftRightArithmetical(arg1.signExt64(), arg2.mod(64.asTACExpr), Tag.Bit256).mod(I64_MOD)
+            BinaryNumericOp.I32SHL -> TACExpr.BinOp.ShiftLeft(arg1, arg2.shiftAmount(32), Tag.Bit256).mod(I32_MOD)
+            BinaryNumericOp.I64SHL -> TACExpr.BinOp.ShiftLeft(arg1, arg2.shiftAmount(64), Tag.Bit256).mod(I64_MOD)
+            BinaryNumericOp.I32SHRU -> TACExpr.BinOp.ShiftRightLogical(arg1, arg2.shiftAmount(32), Tag.Bit256)
+            BinaryNumericOp.I64SHRU -> TACExpr.BinOp.ShiftRightLogical(arg1, arg2.shiftAmount(64), Tag.Bit256)
+            BinaryNumericOp.I32SHRS -> TACExpr.BinOp.ShiftRightArithmetical(arg1.signExt32(), arg2.shiftAmount(32), Tag.Bit256).mod(I32_MOD)
+            BinaryNumericOp.I64SHRS -> TACExpr.BinOp.ShiftRightArithmetical(arg1.signExt64(), arg2.shiftAmount(64), Tag.Bit256).mod(I64_MOD)
         }
     }
 

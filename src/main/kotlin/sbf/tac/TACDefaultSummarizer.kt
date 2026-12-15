@@ -18,8 +18,14 @@
 
 package sbf.tac
 
+import config.ConfigType
+import datastructures.stdcollections.*
 import sbf.SolanaConfig
 import sbf.cfg.LocatedSbfInstruction
+import sbf.cfg.SBF_EXTERNAL_START
+import sbf.cfg.SBF_HEAP_END
+import sbf.cfg.SBF_HEAP_START
+import sbf.cfg.SBF_INPUT_END
 import sbf.cfg.SbfInstruction
 import sbf.disassembler.SbfRegister
 import sbf.domains.*
@@ -34,8 +40,17 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
     val inst = locInst.inst
     check(inst is SbfInstruction.Call) { "summarizeCall expects only call instructions" }
 
-    val summaryArgs = mem.getTACMemoryFromSummary(locInst).orEmpty()
+    val summary = memSummaries.getSummary(inst.name)
+    val returnValue = summary?.returnValue
+    val summaryArgs = if (summary?.onlyReadsArgs == true) {
+        listOf()
+    } else {
+        mem.getTACMemoryFromSummary(locInst).orEmpty()
+    }
     val cmds = mutableListOf(Debug.externalCall(inst))
+    // When the summary types r0, memory arguments such as `*(u64*)(r0+8)` describe the returned pointer. Otherwise
+    // they describe the pointer r0 held before the call.
+    returnValue?.let { cmds += summarizeReturnValue(it) }
     if (summaryArgs.isNotEmpty()) {
         for ((i, arg) in summaryArgs.withIndex()) {
             val (tacV, useAssume) = when (val v = arg.variable) {
@@ -54,12 +69,8 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
 
             when (arg.type) {
                 MemSummaryArgumentType.PTR_HEAP -> {
-                    val allocatedSize = if (arg.allocatedSpace > 0UL) {
-                        arg.allocatedSpace
-                    } else {
-                        val defaultSize = SolanaConfig.TACHeapAllocSize.get().toULong()
-                        sbfLogger.warn { "TAC allocation of unknown size: fixing $defaultSize bytes for $i-th parameter at $locInst" }
-                        defaultSize
+                    val allocatedSize = allocationSize(arg.allocatedSpace, SolanaConfig.TACHeapAllocSize) {
+                        "$i-th parameter at $locInst"
                     }
                     // let's assume this summary for foo
                     //  ```
@@ -89,12 +100,8 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
                     cmds += heapMemAlloc.alloc(tacV, allocatedSize, useAssume)
                 }
                 MemSummaryArgumentType.PTR_EXTERNAL -> {
-                    val allocatedSize = if (arg.allocatedSpace > 0UL) {
-                        arg.allocatedSpace
-                    } else {
-                        val defaultSize = SolanaConfig.TACExternalAllocSize.get().toULong()
-                        sbfLogger.warn { "TAC allocation of unknown size: fixing $defaultSize bytes for $i-th parameter at $locInst" }
-                        defaultSize
+                    val allocatedSize = allocationSize(arg.allocatedSpace, SolanaConfig.TACExternalAllocSize) {
+                        "$i-th parameter at $locInst"
                     }
                     cmds += extMemAlloc.alloc(tacV, allocatedSize, useAssume)
                 }
@@ -103,9 +110,44 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
 
         }
     }
-    cmds += havoc(sbfTacB.mkVar(SbfRegister.R0))
-    if (memoryAnalysis?.memSummaries?.getSummary(inst.name) == null) {
+    if (returnValue == null) {
+        cmds += havoc(sbfTacB.mkVar(SbfRegister.R0))
+    }
+    if (summary == null) {
         unsupportedCalls.add(inst.name)
+        cmds += translateUnresolvedCall(locInst)
     }
     return cmds
 }
+
+/**
+ * Havocs r0 within the memory region of [returnValue]'s pointer type, the region the pointer domain gives it in
+ * `processReturnArgument`.
+ *
+ * r0 is not pinned to a fresh block: the same call can be reached in several loop iterations, each returning a
+ * different pointer, and a returned pointer can carry tag bits in its low bits (as `std::io::Error` does). Distinct
+ * pointer-analysis nodes are distinct TAC maps, so a range that overlaps other objects adds no aliasing.
+ *
+ * A typed r0 is never null or a small dangling value, so a summary must not give a pointer type to a function that can
+ * return one (e.g. `Option<Box<T>>`).
+ */
+context(SbfCFGToTAC<TNum, TOffset, TFlags>)
+private fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> summarizeReturnValue(
+    returnValue: MemSummaryArgument
+): List<TACCmd.Simple> {
+    val r0 = sbfTacB.mkVar(SbfRegister.R0)
+    val region = when (returnValue.type) {
+        MemSummaryArgumentType.PTR_HEAP -> SBF_HEAP_START.toBigInteger() ..< SBF_HEAP_END.toBigInteger()
+        MemSummaryArgumentType.PTR_EXTERNAL, MemSummaryArgumentType.PTR_INPUT ->
+            SBF_EXTERNAL_START.toBigInteger() ..< SBF_INPUT_END.toBigInteger()
+        else -> null
+    }
+    return listOf(havoc(r0)) + region?.let { inRange(r0, it) }.orEmpty()
+}
+
+private fun allocationSize(allocatedSpace: ULong, default: ConfigType.IntCmdLine, what: () -> String): ULong =
+    if (allocatedSpace > 0UL) {
+        allocatedSpace
+    } else {
+        default.get().toULong().also { sbfLogger.warn { "TAC allocation of unknown size: fixing $it bytes for ${what()}" } }
+    }

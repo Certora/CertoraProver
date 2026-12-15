@@ -1,0 +1,14 @@
+{
+	"assertMessages": {
+
+	},
+	"rules": {
+		"should_fail_conjunction_of_contract_storages": "FAIL",
+		"should_fail_implied_equality": "FAIL",
+		"should_fail_inequality_on_the_left": "FAIL",
+		"should_pass_conjunction_of_contract_storages": "SUCCESS",
+		"should_pass_implied_equality": "SUCCESS",
+		"should_pass_inequality_on_the_left": "SUCCESS",
+		"should_pass_negated_conjunction": "SUCCESS"
+	}
+}

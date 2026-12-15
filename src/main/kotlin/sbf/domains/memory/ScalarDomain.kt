@@ -1113,7 +1113,16 @@ class ScalarDomain<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>> private con
                 }
             }
 
-            override fun noSummaryFound(locInst: LocatedSbfInstruction) {
+            override fun noSummaryFound(locInst: LocatedSbfInstruction, memory: UnresolvedCallMemory) {
+                if (memory is UnresolvedCallMemory.Writes) {
+                    base.havocStack(
+                        unresolvedCallStackWrites(
+                            memory,
+                            this@ScalarDomain,
+                            globalState.globals.elf.useDynamicFrames()
+                        )
+                    )
+                }
                 forget(Value.Reg(SbfRegister.R0))
             }
 

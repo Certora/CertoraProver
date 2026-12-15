@@ -21,6 +21,8 @@ import analysis.CmdPointer
 import analysis.icfg.InlinedMethodCallStack
 import analysis.icfg.SummaryApplicationReason
 import analysis.icfg.SummaryStack
+import config.Config
+import config.keepsNamingAnnotations
 import log.*
 import report.callresolution.CallResolutionTableWithExampleMeta.ExampleMeta
 import scene.ISceneIdentifiers
@@ -156,13 +158,24 @@ sealed interface CallResolutionTable<T : CallResolutionTableRow> {
                 "[Call Resolution Table][Caller: $caller${(srcLine?.let { " (line:$it)" }.orEmpty())}]: $msg"
 
             val graph = compiledRuleProg.analysisCache.graph
-            val callers = InlinedMethodCallStack(graph)
+            // report-only: in keep-names mode the destructive optimizations drop some method start/end annotations,
+            // and a program where they no longer pair up must not fail the rule -- name no caller instead
+            @OptIn(Config.DestructiveOptimizationsOption::class)
+            val callers = if (Config.DestructiveOptimizationsMode.get().keepsNamingAnnotations()) {
+                runCatching { InlinedMethodCallStack(graph) }.onFailure {
+                    logger.warn {
+                        "Call resolution table: method-call stack unavailable (${it.message}); callers unknown"
+                    }
+                }.getOrNull()
+            } else {
+                InlinedMethodCallStack(graph)
+            }
             // get views of all the annotations which wrap summaries from the compiled rule
             val topoSortedSummaryStartAnnotCmds = compiledRuleProg.topoSortedSummaryStart()
 
             var rowIdAllocator = 0
             topoSortedSummaryStartAnnotCmds.forEach { summStartAnnotCmd ->
-                val caller = callers.currentCaller(summStartAnnotCmd.ptr)?.ref
+                val caller = callers?.currentCaller(summStartAnnotCmd.ptr)?.ref
                     ?.let { it as? MethodRef }?.getContractAndMethod(scene)
                     ?.let { (c, m) -> "${c.name}.${(m.evmExternalMethodInfo?.getPrettyName() ?: m.name)}" }
                     ?: "unknown caller"

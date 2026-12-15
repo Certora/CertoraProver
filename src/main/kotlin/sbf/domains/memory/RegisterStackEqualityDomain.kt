@@ -260,8 +260,14 @@ class RegisterStackEqualityDomain(
         class ScalarSummaryVisitor(var state: RegisterStackEqualityDomain): SummaryVisitor {
             val r0 = Value.Reg(SbfRegister.R0)
             override fun noSummaryFound(
-                @Suppress("UNUSED_PARAMETER") locInst: LocatedSbfInstruction
+                @Suppress("UNUSED_PARAMETER") locInst: LocatedSbfInstruction,
+                memory: UnresolvedCallMemory
             ) {
+                if (memory is UnresolvedCallMemory.Writes) {
+                    state = state.havoc(
+                        unresolvedCallStackWrites(memory, scalars, globalState.globals.elf.useDynamicFrames())
+                    )
+                }
                 state = state.forget(listOf(r0))
             }
 
@@ -364,6 +370,17 @@ class RegisterStackEqualityDomain(
             val y = FiniteInterval.mkInterval(offset, size)
             x.overlap(y)
         }
+    }
+
+    /** Havoc every stack byte that [writes] may change, pointer slots included **/
+    private fun havoc(writes: UnresolvedCallStackWrites): RegisterStackEqualityDomain {
+        fun isWritten(loc: StackLocation) =
+            writes.ranges.any { range -> mayOverlap(loc, listOf(range.start), range.size) }
+        return RegisterStackEqualityDomain(
+            registers.removeAll { isWritten(it.value.loc) },
+            scratchRegisters.mapToPersistent { stackLoad -> stackLoad?.takeIf { !isWritten(it.loc) } },
+            globalState
+        )
     }
 
     /** Havoc all stack bytes in range `[base+offset ...., base+offset+size)` **/

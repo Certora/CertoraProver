@@ -311,6 +311,7 @@ class IntervalsCalculator(
     fun getS(ptr: CmdPointer, e: TACExpr) = h.get(Spot.Expr(ptr, e))
     fun getS(ptr: CmdPointer, s: TACSymbol) = h.get(Spot.Expr(ptr, s))
     fun getLhs(ptr: CmdPointer) = h.get(Spot.Lhs(ptr))
+    fun getLhsOrNull(ptr: CmdPointer) = h.getOrNull(Spot.Lhs(ptr))
 
     /**
      * Used for getting the approximation for [v] at the rhs of [ptr] even if [v] does not appear on the rhs of the

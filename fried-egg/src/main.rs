@@ -8,6 +8,11 @@ pub(crate) mod logical_equality;
 use lin_inv::start_optimize;
 use logical_equality::start_logical;
 
+// The musl allocator is slow. The static musl build uses mimalloc instead.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() {
     let stdin = io::stdin();
     for line in stdin.lock().lines() {

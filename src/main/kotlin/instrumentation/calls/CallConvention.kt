@@ -31,6 +31,7 @@ import config.Config
 import datastructures.stdcollections.setOfNotNull
 import kotlinx.serialization.UseSerializers
 import scene.ITACMethod
+import tac.CallId
 import tac.MetaMap
 import tac.Tag
 import utils.*
@@ -192,46 +193,12 @@ data class CallOutput(val base: TACSymbol.Var, val offset: TACSymbol, val size: 
         CommandWithRequiredDecls(it.cmds, TACUtils.tagsFromList(it.cmds))
     }
 
-    fun feedFrom(tacSymbol: TACSymbol): CommandWithRequiredDecls<TACCmd.Simple> {
-        return if(size is TACSymbol.Const && size.value >= 32.toBigInteger()) {
-            CommandWithRequiredDecls(listOf(
-                    TACCmd.Simple.AssigningCmd.ByteStore(
-                            base = base,
-                            loc = offset,
-                            value = tacSymbol
-                    )
-            ), setOfNotNull(base, offset as? TACSymbol.Var, tacSymbol as? TACSymbol.Var))
-        } else {
-            val ind = TACKeyword.TMP(Tag.Bit256, "ind")
-            val havoc = TACKeyword.TMP(Tag.Bit256, "chaos")
-            val value = TACKeyword.TMP(Tag.Bit256, "value")
-            CommandWithRequiredDecls(listOf(
-                    TACCmd.Simple.AssigningCmd.AssignHavocCmd(
-                            lhs = havoc
-                    ),
-                    TACCmd.Simple.AssigningCmd.AssignExpCmd(
-                            lhs = ind,
-                            rhs = offset
-                    ),
-                    TACCmd.Simple.AssigningCmd.AssignExpCmd(
-                            lhs = value,
-                            rhs = TACExpr.TernaryExp.Ite(
-                                    i = TACExpr.BinRel.Gt(
-                                            size.asSym(),
-                                            31.toBigInteger().asTACSymbol().asSym()
-                                    ),
-                                    t = tacSymbol.asSym(),
-                                    e = havoc.asSym()
-                            )
-                    ),
-                    TACCmd.Simple.AssigningCmd.ByteStore(
-                            base = base,
-                            loc = ind,
-                            value = value
-                    )
-            ), setOfNotNull(ind, havoc, value, base, (offset as? TACSymbol.Var), size as? TACSymbol.Var, tacSymbol as? TACSymbol.Var))
-        }
-    }
+    /**
+     * Copies the first min(32, [size]) bytes of the returndata of the call with index [callerId] into this buffer.
+     * Use it after a word becomes that returndata. The bytes of the buffer past [size] stay untouched, as on the EVM.
+     */
+    fun feedFromWordReturndata(callerId: CallId) =
+        feedFrom(returndata.atSync(callIndex = callerId), Zero, 32.toBigInteger().asTACSymbol())
 
     override fun transformSymbols(f: (TACSymbol.Var) -> TACSymbol.Var): CallOutput {
         fun TACSymbol.f() = when(this) {
@@ -243,6 +210,102 @@ data class CallOutput(val base: TACSymbol.Var, val offset: TACSymbol, val size: 
             offset = offset.f(),
             size = size.f()
         )
+    }
+}
+
+/**
+ * Copies [size] bytes at [offset] of [srcBase] into the returndata of the call with index [callerId], and sets its
+ * returnsize to [size].
+ */
+fun updateReturndata(
+    callerId: CallId,
+    srcBase: TACSymbol.Var,
+    offset: TACSymbol,
+    size: TACSymbol
+): CommandWithRequiredDecls<TACCmd.Simple> {
+    val returndata = returndata.atSync(callIndex = callerId)
+    val returnsize = returnsize.at(callIndex = callerId)
+    val decls = mutableSetOf(srcBase, returndata, returnsize)
+    if (size is TACSymbol.Var) {
+        decls.add(size)
+    }
+    if (offset is TACSymbol.Var) {
+        decls.add(offset)
+    }
+    return CommandWithRequiredDecls(
+        listOf(
+                TACCmd.Simple.AssigningCmd.AssignExpCmd(returnsize, size)
+        ),
+        decls
+    ).merge(
+        longStore(
+            srcBase,
+            offset,
+            returndata,
+            Zero,
+            size.asSym()
+        )
+    )
+}
+
+/**
+ * Makes the 32-byte word [tacSymbol] the returndata of the call with index [callerId], and sets its returnsize to 32.
+ */
+fun updateReturndata(callerId: CallId, tacSymbol: TACSymbol) : CommandWithRequiredDecls<TACCmd.Simple> =
+    returndata.atSync(callIndex = callerId).let { returnBase ->
+        returnsize.at(callIndex = callerId).let { returnSizeSym ->
+            CommandWithRequiredDecls(listOf(
+                    TACCmd.Simple.AssigningCmd.AssignExpCmd(
+                            lhs = returnSizeSym,
+                            rhs = 32.toBigInteger().asTACSymbol().asSym()
+                    ),
+                    TACCmd.Simple.AssigningCmd.ByteStore(
+                            base = returnBase,
+                            value = tacSymbol,
+                            loc = BigInteger.ZERO.asTACSymbol()
+                    )
+            ), setOfNotNull(returnBase, returnSizeSym, tacSymbol as? TACSymbol.Var))
+        }
+    }
+
+/**
+ * Where the data of a [TACCmd.Simple.RevertCmd] lives. Calls ([CallConvention.handleOut]) and creations
+ * (the inlined constructor) both use it to pass revert data back to the caller.
+ */
+sealed interface RevertData {
+    /**
+     * 32 bytes at memory offset 0. Memory slot 0 can be scalarized into [TACKeyword.MEM0], so the data is read from
+     * that variable rather than from the memory map.
+     */
+    data class Mem0(val word: TACSymbol.Var) : RevertData
+
+    /** [size] bytes at [offset] of the memory map [base]. */
+    data class Range(val base: TACSymbol.Var, val offset: TACSymbol, val size: TACSymbol) : RevertData
+
+    /** Copies the revert data into the returndata of the call with index [callerId] and sets its returnsize. */
+    fun toReturndata(callerId: CallId): CommandWithRequiredDecls<TACCmd.Simple> = when (this) {
+        is Mem0 -> updateReturndata(callerId, word)
+        is Range -> updateReturndata(callerId, base, offset, size)
+    }
+
+    companion object {
+        /**
+         * Resolves the offset and size of [revert] to constants where [simplifier] can, so a revert of the word at
+         * offset 0 is recognized even when its operands are variables.
+         */
+        fun of(revert: LTACCmdView<TACCmd.Simple.RevertCmd>, simplifier: ExpressionSimplifier): RevertData {
+            val cmd = revert.cmd
+            val offset = simplifier.simplify(cmd.o1.asSym(), ptr = revert.ptr, inPrestate = true)
+                .getAs<TACExpr.Sym>()?.s ?: cmd.o1
+            val size = simplifier.simplify(cmd.o2.asSym(), ptr = revert.ptr, inPrestate = true)
+                .getAs<TACExpr.Sym>()?.s ?: cmd.o2
+            return if (size is TACSymbol.Const && size.value == BigInteger.valueOf(32) &&
+                offset is TACSymbol.Const && offset.value == BigInteger.ZERO) {
+                Mem0(TACKeyword.MEM0.toVar(callIndex = cmd.base.callIndex))
+            } else {
+                Range(cmd.base, offset, size)
+            }
+        }
     }
 }
 
@@ -280,48 +343,10 @@ data class CallConvention(val input: CallInput, val rawOut: CallOutput) : Serial
 
     val callerId = ((input.baseVar as TACExpr.Sym).s as TACSymbol.Var).callIndex
 
-    private fun updateReturndata(srcBase: TACSymbol.Var, offset: TACSymbol, size: TACSymbol): CommandWithRequiredDecls<TACCmd.Simple> {
-        val returndata = returndata.atSync(callIndex = callerId)
-        val returnsize = returnsize.at(callIndex = callerId)
-        val decls = mutableSetOf(srcBase, returndata, returnsize)
-        if (size is TACSymbol.Var) {
-            decls.add(size)
-        }
-        if (offset is TACSymbol.Var) {
-            decls.add(offset)
-        }
-        return CommandWithRequiredDecls(
-            listOf(
-                    TACCmd.Simple.AssigningCmd.AssignExpCmd(returnsize, size)
-            ),
-            decls
-        ).merge(
-            longStore(
-                srcBase,
-                offset,
-                returndata,
-                Zero,
-                size.asSym()
-            )
-        )
-    }
+    private fun updateReturndata(srcBase: TACSymbol.Var, offset: TACSymbol, size: TACSymbol) =
+        updateReturndata(callerId, srcBase, offset, size)
 
-    private fun updateReturndata(tacSymbol: TACSymbol) : CommandWithRequiredDecls<TACCmd.Simple> =
-        returndata.atSync(callIndex = callerId).let { returnBase ->
-            returnsize.at(callIndex = callerId).let { returnSizeSym ->
-                CommandWithRequiredDecls(listOf(
-                        TACCmd.Simple.AssigningCmd.AssignExpCmd(
-                                lhs = returnSizeSym,
-                                rhs = 32.toBigInteger().asTACSymbol().asSym()
-                        ),
-                        TACCmd.Simple.AssigningCmd.ByteStore(
-                                base = returnBase,
-                                value = tacSymbol,
-                                loc = BigInteger.ZERO.asTACSymbol()
-                        )
-                ), setOfNotNull(returnBase, returnSizeSym, tacSymbol as? TACSymbol.Var))
-            }
-        }
+    private fun updateReturndata(tacSymbol: TACSymbol) = updateReturndata(callerId, tacSymbol)
 
     fun setup(method: ITACMethod): ITACMethod {
         val calleeId = (method.code as CoreTACProgram).entryBlockId.getCallId()
@@ -393,24 +418,24 @@ data class CallConvention(val input: CallInput, val rawOut: CallOutput) : Serial
                     }
                     is TACCmd.Simple.RevertCmd -> {
                         // we must set returndata too. doing a best effort thing
-                        val offset = simplifier.simplify(retCmd.o1.asSym(), ptr = retLtac.ptr, inPrestate = true).getAs<TACExpr.Sym>()?.s ?: retCmd.o1
-                        val size = simplifier.simplify(retCmd.o2.asSym(), ptr = retLtac.ptr, inPrestate = true).getAs<TACExpr.Sym>()?.s ?: retCmd.o2
-
-                        // tacM0x0 case....
-                        if (size is TACSymbol.Const && size.value == BigInteger.valueOf(32) &&
-                            offset is TACSymbol.Const && offset.value == BigInteger.ZERO) {
-
-                            updateReturndata(TACKeyword.MEM0.toVar(callIndex=retCmd.base.callIndex))
-                        } else {
+                        when (val data = RevertData.of(retLtac.narrow(), simplifier)) {
+                            // tacM0x0 case....
+                            is RevertData.Mem0 -> {
+                                data.toReturndata(callerId).merge(rawOut.feedFromWordReturndata(callerId))
+                            }
                             // general case, but I suspect this method does not account for tacM0x0 and tacM0x20
-                            updateReturndata(retCmd.base, offset, size)
+                            is RevertData.Range -> {
+                                rawOut.feedFrom(data.base, data.offset, data.size).merge(
+                                    data.toReturndata(callerId)
+                                )
+                            }
                         }.merge(
                             rcTo0
                         )
                     }
                     is TACCmd.Simple.ReturnSymCmd -> {
                         updateReturndata(retCmd.o).merge(
-                            rawOut.feedFrom(retCmd.o)
+                            rawOut.feedFromWordReturndata(callerId)
                         ).merge(
                             rcTo1
                         )

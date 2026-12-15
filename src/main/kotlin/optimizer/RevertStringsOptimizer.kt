@@ -25,10 +25,19 @@ import vc.data.CoreTACProgram
 import vc.data.TACCmd
 import vc.data.TACKeyword
 import vc.data.TACRevertType
+import vc.data.TACExpr
+import vc.data.asTACExpr
+import analysis.CommandWithRequiredDecls
+import analysis.merge
+import datastructures.stdcollections.*
+import tac.Tag
+import java.math.BigInteger
 import java.util.stream.Collectors
 
 /**
- * Replaces subgraphs used to copy strings (or otherwise something interesting) as revert messages with a single sink node that has a revert with no data.
+ * Replaces subgraphs used to copy strings (or otherwise something interesting) as revert messages with a single sink
+ * node. That node reverts with unconstrained memory and an unconstrained size, because the replaced subgraph computed the
+ * revert data and a caller can read it (low-level calls, try/catch).
  */
 object RevertStringsOptimizer {
     fun optimizeRevertStrings(code: CoreTACProgram): CoreTACProgram {
@@ -62,7 +71,7 @@ object RevertStringsOptimizer {
 
 
         // for a revert block with predecessor that is not a revert block, and with successors, and that is not the root,
-        // replace it with a simple revert command of size 0 as in the reaching leaf.
+        // replace it with a single revert command whose data is unconstrained.
         val revertBlocksToConsolidate = revertBlocks
             .parallelStream()
             .filter { revertBlock ->
@@ -77,8 +86,31 @@ object RevertStringsOptimizer {
             return code // nothing to do
         }
 
-        val revert = simplifyRevert(
-            TACCmd.EVM.EVMRevertCmd(TACSymbol.lift(0), TACSymbol.lift(0), TACRevertType.BENIGN, TACKeyword.MEMORY.toVar())
+        /*
+         * The consolidated subgraphs compute the revert data (e.g. an encoded `Error(string)` or a bubbled revert
+         * reason). Fixed data, such as an empty reason, would hide executions in which a caller reads the real data, so
+         * the replacement reverts with unconstrained contents and a size below 2^32.
+         *
+         * The havoc of memory only matters when memory partitioning fails. After a split, the REVERT reads the
+         * partition of the revert blocks, which the points-to fence in `OptimizeBasedOnPointsToAnalysis` havocs.
+         *
+         * Gas bounds the size of real revert data. Without the bound, a caller that copies the revert data and moves
+         * its free memory pointer past it can overflow that pointer, which gives false violations.
+         */
+        val consolidatedRevertSize = TACKeyword.TMP(Tag.Bit256, "consolidatedRevertSize")
+        val revert = CommandWithRequiredDecls<TACCmd.Simple>(
+            listOf<TACCmd.Simple>(
+                TACCmd.Simple.AssigningCmd.AssignHavocCmd(TACKeyword.MEMORY.toVar()),
+                TACCmd.Simple.AssigningCmd.AssignHavocCmd(consolidatedRevertSize),
+                TACCmd.Simple.AssumeExpCmd(
+                    TACExpr.BinRel.Lt(consolidatedRevertSize.asSym(), BigInteger.TWO.pow(32).asTACExpr())
+                )
+            ),
+            setOf(TACKeyword.MEMORY.toVar(), consolidatedRevertSize)
+        ).merge(
+            simplifyRevert(
+                TACCmd.EVM.EVMRevertCmd(TACSymbol.lift(0), consolidatedRevertSize, TACRevertType.BENIGN, TACKeyword.MEMORY.toVar())
+            )
         )
         val newBlockId =
             patch.addBlock(

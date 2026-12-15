@@ -49,6 +49,59 @@ interface TACMemSplitter {
     fun getTACMemoryFromSummary(locInst: LocatedSbfInstruction): List<SummaryArgInfo>?
 
 
+    /**
+     * @param locInst a call without a summary that may write memory (see [sbf.domains.UnresolvedCallMemory.Writes]).
+     * @return the memory the call may write. If inst is not reachable then it returns null.
+     */
+    fun getTACMemoryFromUnresolvedCall(locInst: LocatedSbfInstruction): UnresolvedCallInfo?
+
+    /** The memory that a call without a summary may write **/
+    sealed class UnresolvedCallInfo {
+        /** This splitter does not know the memory reachable from the arguments: the call writes nothing **/
+        object NotModeled : UnresolvedCallInfo()
+
+        /**
+         * @param stackVars the stack variables the call may write
+         * @param maps the byte maps the call may write
+         * @param restoredPointers the pointers in [maps] that the call leaves unchanged, each after the pointer
+         *   it is read through
+         * @param assumptions what the encoding assumes about the callee
+         */
+        data class Writes(
+            val stackVars: List<TACByteStackVariable>,
+            val maps: List<TACByteMapVariable>,
+            val restoredPointers: List<RestoredPointer>,
+            val assumptions: UnresolvedCallAssumptions,
+        ) : UnresolvedCallInfo()
+    }
+
+    /** Where the address of a [RestoredPointer] comes from **/
+    sealed class PointerSource {
+        data class Reg(val reg: SbfRegister) : PointerSource()
+        data class Stack(val v: TACByteStackVariable) : PointerSource()
+        data class Restored(val pointer: RestoredPointer) : PointerSource()
+    }
+
+    /** The 8-byte pointer in [map] at [delta] bytes from the value of [source] **/
+    data class RestoredPointer(val map: TACByteMapVariable, val source: PointerSource, val delta: Long)
+
+    /**
+     * What the encoding of a call without a summary assumes, each as the number of locations it affects.
+     *
+     * @param unchangedPointers pointers in the written memory: the call does not change them
+     * @param unknownTargets pointers whose target is not statically known (a stack offset, or a stack field that the
+     *   pointer analysis does not track): the call writes nothing through them
+     * @param stackPointersInMemory stack pointers held outside the written stack: the call writes nothing through them
+     * @param untrackedPointerArgs non-stack pointer arguments that the pointer analysis does not track: the call
+     *   writes nothing through them
+     */
+    data class UnresolvedCallAssumptions(
+        val unchangedPointers: Int,
+        val unknownTargets: Int,
+        val stackPointersInMemory: Int,
+        val untrackedPointerArgs: Int,
+    )
+
     /** Represent a memory load or store instructions in TAC **/
     sealed class LoadOrStoreInfo
 
@@ -60,11 +113,15 @@ interface TACMemSplitter {
      *  Maps each stack offset to the loaded value, if the scalar domain knows it, and to the bytes of the stack
      *  variables the loaded value is made of.
      *  @param locationsToHavoc is the scalars or byte map indexes that must be havoced by the memory operation.
+     *  @param storeInteriors for a store of several bytes, maps the same offsets as [variables] to the variables of the
+     *  bytes after the first one. The store assigns its whole value to the variable of the first byte, so the others
+     *  must be havoced: a copy out of the stack reads them byte by byte.
      **/
     data class StackLoadOrStoreInfo(
         val variables: Map<PTAOffset, TACByteStackVariable>,
         val reconstructedValues: Map<PTAOffset, PTAMemSplitter.ReconstructedIntegerValue<TACByteStackVariable>>,
-        val locationsToHavoc: HavocMemLocations): LoadOrStoreInfo()
+        val locationsToHavoc: HavocMemLocations,
+        val storeInteriors: Map<PTAOffset, List<TACByteStackVariable>>): LoadOrStoreInfo()
     /**
      *  A non-stack ByteMap operand: either a single concrete ByteMap variable,
      *  or a dispatch over several maps guarded by address-range predicates.
@@ -177,28 +234,24 @@ interface TACMemSplitter {
         val locationsToHavoc: HavocMapBytes): MemTransferInfo()
 
     /**
-     * Transfer memory from non-stack to stack, or vice-versa.
-     */
-    class MixedRegionsMemTransferInfo (
+     * Transfer memory from non-stack to stack
+     **/
+    class NonStackToStackTransferInfo(
         val byteMap: ByteMapTarget,
         val stack: Map<PTAOffset, StackSlice>,
-        /// To know the direction of the transfer. If true then from non-stack to stack
-        val isDestStack: Boolean,
         val length: Long,
-        val locationsToHavoc: HavocMemLocations
-    ): MemTransferInfo() {
-        init {
-            if (isDestStack) {
-                check(locationsToHavoc is HavocScalars) {
-                    "precondition of MixedRegionsMemTransferInfo failed (1)"
-                }
-            } else {
-                check(locationsToHavoc is HavocMapBytes) {
-                    "precondition of MixedRegionsMemTransferInfo failed (2)"
-                }
-            }
-        }
-    }
+        val locationsToHavoc: HavocScalars
+    ): MemTransferInfo()
+
+    /**
+     * Transfer memory from stack to non-stack
+     **/
+    class StackToNonStackTransferInfo(
+        val byteMap: ByteMapTarget,
+        val stack: Map<PTAOffset, StackSlice>,
+        val length: Long,
+        val locationsToHavoc: HavocMapBytes
+    ): MemTransferInfo()
 
     /** Class to represent `sol_memcpy` instructions that cannot be translated to TAC **/
     object UnsupportedMemTransferInfo: MemTransferInfo()

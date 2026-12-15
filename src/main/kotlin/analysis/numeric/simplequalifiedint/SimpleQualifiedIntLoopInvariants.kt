@@ -56,8 +56,9 @@ interface SimpleQualifiedIntLoopInvariants<T, U, V, G, S> : LoopInvariantHeurist
     /**
      * Guess loop invariants of the form x : ModularUpperBound(y, modulus, strong)
      *
-     * Generally if we have symbols: x, y, n that appear in [loop],
-     *  and if in [state] we have that x <= y, we will guess x: ModularUpperBound(y, 1, x < y)
+     * Generally if we have symbols: x, y, n that appear in [loop], where x is a variable live at its head and y is
+     *  a constant or such a variable, and if in [state] we have that x <= y, we will guess
+     *  x: ModularUpperBound(y, 1, x < y)
      *  additionally, if we know that y - x == n, we will guess x: ModularUpperBound(y, n, false)
      *  (the reason for 'false', even though y > x, is that typically this is too strong as a loop
      *  _invariant_ (but we'll recover the strong bound with the loop condition as is standard)
@@ -78,10 +79,14 @@ interface SimpleQualifiedIntLoopInvariants<T, U, V, G, S> : LoopInvariantHeurist
 
         val liveSyms = (syms intersect liveBeforeHead).uncheckedAs<TreapSet<TACSymbol.Var>>()
 
+        // A variable of the body that is dead at the head is assigned before it is read, which drops any bound by it;
+        // a large body has thousands of them.
+        val bounds = liveSyms + consts
+
         liveSyms.forEachElement { s1 ->
             val q = mutableSetOf<SimpleIntQualifier.ModularUpperBound>()
             val v1 = interpret(state,s1)
-            syms.forEachElement { s2 ->
+            bounds.forEachElement { s2 ->
                 if (s1 != s2) {
                     val v2 = interpret(state,s2)
                     if (v1.x.ub <= v2.x.lb) {

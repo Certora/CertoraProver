@@ -122,7 +122,12 @@ class NPAnalysis(
         sbfTypeFac,
         NPDomScalarDomFac()
     )
-    val registerTypes = AnalysisRegisterTypes(fwdAnalysis, AnalysisCacheOptions.typesAndAssumes())
+    val registerTypes = AnalysisRegisterTypes(
+        fwdAnalysis,
+        AnalysisCacheOptions.typesAndStatesAt {
+            it.inst is SbfInstruction.Assume || memSummaries.writesThroughArgs(it.inst)
+        }
+    )
     /** Exit blocks of the cfg **/
     val exits: MutableSet<Label> = mutableSetOf()
 

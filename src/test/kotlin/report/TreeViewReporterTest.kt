@@ -268,6 +268,86 @@ class TreeViewReporterTest {
     }
 
 
+    private fun isSatisfyRuleFlags(tvr: TreeViewReporter): Map<String, JsonElement?> {
+        tvr.hotUpdate()
+        val flags = mutableMapOf<String, JsonElement?>()
+        fun visit(node: JsonElement) {
+            val obj = node.jsonObject
+            flags[obj["name"]!!.jsonPrimitive.content] = obj["isSatisfyRule"]
+            obj["children"]?.jsonArray?.forEach(::visit)
+        }
+        Json.parseToJsonElement(tvr.treePublic().toJsonString()).jsonObject["rules"]!!.jsonArray.forEach(::visit)
+        return flags
+    }
+
+    /**
+     * The Solana front-end decides whether a rule is a satisfy rule only while encoding it, and a follow-up rule
+     * such as a vacuity check is registered before it is encoded. The node reports the flag of the rule that started
+     * solving, and keeps it once the rule ends.
+     */
+    @Test
+    fun testIsSatisfyRuleFromTheStartedRule() {
+        val tvr = mkTreeViewReporter()
+        val satisfy = mkSingleRule("satisfy_rule")
+        val assert = mkSingleRule("assert_rule")
+        tvr.addTopLevelRule(satisfy)
+        tvr.addTopLevelRule(assert)
+
+        assertEquals(JsonPrimitive(false), isSatisfyRuleFlags(tvr)["satisfy_rule"])
+
+        val encodedSatisfy = satisfy.copy(isSatisfyRule = true)
+        tvr.signalStart(encodedSatisfy)
+        tvr.signalStart(assert)
+        assertEquals(JsonPrimitive(true), isSatisfyRuleFlags(tvr)["satisfy_rule"])
+        assertEquals(JsonPrimitive(false), isSatisfyRuleFlags(tvr)["assert_rule"])
+
+        tvr.signalEnd(encodedSatisfy, mkSingleRuleCheckResult(encodedSatisfy, SolverResult.SAT))
+        tvr.signalEnd(assert, mkSingleRuleCheckResult(assert, SolverResult.UNSAT))
+        assertEquals(JsonPrimitive(true), isSatisfyRuleFlags(tvr)["satisfy_rule"])
+        assertEquals(JsonPrimitive(false), isSatisfyRuleFlags(tvr)["assert_rule"])
+    }
+
+    /**
+     * A rule split into subrules is never started itself, only its subrules are. Its node keeps the flag it was
+     * registered with, and each subrule reports its own.
+     */
+    @Test
+    fun testIsSatisfyRuleOfAnUnstartedParent() {
+        val tvr = mkTreeViewReporter()
+        val parent = mkSingleRule("parent")
+        val child = mkSingleRule(
+            "child",
+            ruleType = SpecType.Single.GeneratedFromBasicRule.SanityRule.VacuityCheck(mockk())
+        )
+        tvr.addTopLevelRule(parent)
+        tvr.registerSubruleOf(child, parent)
+
+        val encodedChild = child.copy(isSatisfyRule = true)
+        tvr.signalStart(encodedChild)
+        tvr.signalEnd(encodedChild, mkSingleRuleCheckResult(encodedChild, SolverResult.SAT))
+
+        val flags = isSatisfyRuleFlags(tvr)
+        assertEquals(JsonPrimitive(false), flags["parent"])
+        assertEquals(JsonPrimitive(true), flags["child"])
+    }
+
+    /**
+     * A Solana rule that fails to encode is reported with the rule as it was before encoding, whose flag was never
+     * decided. The node of a rule that ended in an error has no flag.
+     */
+    @Test
+    fun testNoIsSatisfyRuleOnAnError() {
+        val tvr = mkTreeViewReporter()
+        val unencoded = mkSingleRule("failed_to_encode", isSatisfyRule = true)
+        tvr.addTopLevelRule(unencoded)
+        tvr.signalEnd(unencoded, RuleCheckResult.Error(unencoded, IllegalStateException("encoding failed")))
+
+        val flags = isSatisfyRuleFlags(tvr)
+        assertEquals(true, "failed_to_encode" in flags)
+        assertEquals(null, flags["failed_to_encode"])
+    }
+
+
     private fun jsonPp(el: JsonElement, indent: Int = 0): String {
         fun fallback(e: JsonElement): String = json.encodeToString(JsonElement.serializer(), e)
         fun findentStr(i: Int) = "  ".repeat(i)

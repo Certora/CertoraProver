@@ -524,8 +524,7 @@ class KnownBitsDomain(
     /** Return true iff [locInst] is a call to a CVT function **/
     private fun<TNum, TOffset, ScalarDomain> analyzeCVTCall(
         locInst: LocatedSbfInstruction,
-        scalars: ScalarDomain,
-        memSummaries: MemorySummaries
+        scalars: ScalarDomain
     ): Boolean
     where TNum: INumValue<TNum>,
           TOffset: IOffset<TOffset>,
@@ -557,15 +556,14 @@ class KnownBitsDomain(
             }
             else -> {}
         }
-        base.analyzeExternalCall(locInst, scalars, memSummaries)
+        base.analyzeExternalCall(locInst, scalars, globalState)
         return true
     }
 
     /** return true iff the [locInst] is a Solana syscall **/
     private fun<TNum, TOffset, ScalarDomain> analyzeSolanaCall(
         locInst: LocatedSbfInstruction,
-        scalars: ScalarDomain,
-        memSummaries: MemorySummaries
+        scalars: ScalarDomain
     ): Boolean
         where TNum: INumValue<TNum>,
               TOffset: IOffset<TOffset>,
@@ -585,7 +583,7 @@ class KnownBitsDomain(
                 // We will probably need to implement more precise transfer functions for them.
                 base.analyzeMemIntrinsics(locInst, scalars)
             }
-            else -> base.analyzeExternalCall(locInst, scalars, memSummaries)
+            else -> base.analyzeExternalCall(locInst, scalars, globalState)
         }
         return true
     }
@@ -599,15 +597,13 @@ class KnownBitsDomain(
             TOffset: IOffset<TOffset>,
             ScalarDomain: ScalarValueProvider<TNum, TOffset> {
 
-        val memSummaries = globalState.memSummaries
-
-        if (analyzeCVTCall(locInst, scalars, memSummaries)) {
+        if (analyzeCVTCall(locInst, scalars)) {
             return
         }
-        if (analyzeSolanaCall(locInst, scalars, memSummaries)) {
+        if (analyzeSolanaCall(locInst, scalars)) {
             return
         }
-        base.analyzeExternalCall(locInst, scalars, memSummaries)
+        base.analyzeExternalCall(locInst, scalars, globalState)
     }
 
     private fun<TNum, TOffset, ScalarDomain> analyzeStore(

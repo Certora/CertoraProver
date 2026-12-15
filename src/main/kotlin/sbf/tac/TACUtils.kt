@@ -58,26 +58,32 @@ internal fun <TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANo
     listOf(Debug.unreachable(inst)) + assume(sbfTacB.FALSE, "unreachable")
 
 /**
- * Return TAC instructions that havoc TAC stack variables if [base] + [offset] points to a particular stack offset.
- * See comments in [TACMemSplitter.HavocScalars]
+ * Return TAC instructions that havoc each variable of [stackMap], on the paths where [base] + [offset] points to the
+ * stack offset it is listed under. Each variable gets its own value.
+ *
+ * [stackMap] must contain an entry for every stack offset that [base] + [offset] can point to (including offsets with
+ * an empty variable list), since a single-entry map is havoced unconditionally.
+ *
+ * See also [TACMemSplitter.HavocScalars] and [TACMemSplitter.StackLoadOrStoreInfo.storeInteriors].
  **/
 context(SbfCFGToTAC<TNum, TOffset, TFlags>)
 internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>>
-    weakHavocScalars(base: TACExpr.Sym.Var,
-                     offset: TACExpr.Sym.Const,
-                     stackMap: Map<PTAOffset, List<TACByteStackVariable>>): List<TACCmd.Simple> {
-    val cmds = mutableListOf<TACCmd.Simple>()
-    for ((stackOffset, stackVars) in stackMap) {
-        if (stackVars.isNotEmpty()) {
-            val tmpV = vFac.mkFreshIntVar()
-            cmds += havoc(tmpV)
-            for (stackVar in stackVars) {
-                cmds += weakAssign(stackVar.tacVar, pointsToStack(base, offset, stackOffset), tmpV.asSym())
+    havocStackVariables(base: TACExpr.Sym.Var,
+                        offset: TACExpr.Sym.Const,
+                        stackMap: Map<PTAOffset, List<TACByteStackVariable>>): List<TACCmd.Simple> =
+    when (stackMap.size) {
+        0 -> listOf()
+        1 -> havocScalars(stackMap.values.single())
+        else -> stackMap.flatMap { (stackOffset, stackVars) ->
+            stackVars.flatMap { stackVar ->
+                val value = vFac.mkFreshIntVar()
+                listOf(
+                    havoc(value),
+                    weakAssign(stackVar.tacVar, pointsToStack(base, offset, stackOffset), value.asSym())
+                )
             }
         }
     }
-    return cmds
-}
 
 /**
  * Return a TAC expression that evaluates to 0 if [l1] is equal to [l2],

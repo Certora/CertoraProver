@@ -72,6 +72,8 @@ PROVER_DOTCOM = "prover.certora.com"
 APP_DOTCOM = "app.certora.com"
 STAGING_DOTCOM = "vaas-stg.certora.com"
 DEV_DOTCOM = "vaas-dev.certora.com"
+# The app for the staging and the dev servers.
+DEV_ZEUS_DOTCOM = "dev-zeus.certora.com"
 # The mutation dashboard is on the legacy dashboard for now, also on production: the app has no page for it.
 MUTATION_DASHBOARD_PRODUCTION = "https://prover.certora.com/mutations"
 MUTATION_DASHBOARD_STAGING = "https://vaas-stg.certora.com/mutations"
@@ -81,7 +83,8 @@ DEFAULT_DUMP_FAILED_COLLECTS = Path("collection_failures.txt")
 DEFAULT_COLLECT_FILE = Path("collect.json")
 DEFAULT_POLL_TIMEOUT_IN_SECS = 30
 DEFAULT_REQUEST_TIMEOUT_IN_SECS = 10
-DEFAULT_MAX_TIMEOUT_ATTEMPTS_COUNT = 3
+MAX_TIMEOUT_ATTEMPTS_COUNT_DEPRECATED_MSG = \
+    "is deprecated and has no effect. The CLI now retries a failed web request automatically."
 # Sets a file that will store the object sent to mutation testing UI (useful for testing)
 DEFAULT_UI_OUT = Util.get_from_certora_internal("results.json")
 SPLIT_STATS_DATA = "splitStatsdata.json"

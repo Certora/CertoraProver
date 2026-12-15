@@ -583,6 +583,33 @@ class StorageAnalysisTest : SingleMethodTest {
                 """.trimIndent(), solc, optimize, false) { _,_ -> }
             }
 
+    /**
+     * `Test.s` shadows the private `Base.s`, so both have the label `s`. The layout used to keep only `Test.s`,
+     * leaving slot 0 untyped, and then hashing the constant 0 made the analysis think slot 0 is a mapping, and fail
+     * on reading the length of `Base.s`.
+     */
+    @ParameterizedTest
+    @SolidityConfigMatrix(solidityVersion = [
+        SolidityVersion.V8_16, SolidityVersion.V8_26
+    ], withOptimizeFlag = true)
+    fun testShadowedLabelSlotIsHashed(solc: String, optimize: Boolean) {
+        val contract = """
+            contract Base {
+                string private s;
+                function baseLength() internal view returns (uint256) {
+                    return bytes(s).length;
+                }
+            }
+            contract $contractName is Base {
+                string private s;
+                function $functionName(bytes32 id) public view returns (bytes32, uint256) {
+                    return (keccak256(abi.encode(id, uint256(0))), baseLength());
+                }
+            }
+        """.trimIndent()
+        runStorageAnalysis(contract, solc, optimize = optimize, useCompilerHints = true) { _, _ -> }
+    }
+
     @ParameterizedTest
     @SolidityConfigMatrix(solidityVersion = [
         SolidityVersion.V8_2

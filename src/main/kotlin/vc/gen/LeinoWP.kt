@@ -46,7 +46,7 @@ import vc.data.lexpression.META_MODEL_TOI
 import vc.data.lexpression.META_TOPLVL_CMD
 import vc.data.state.ConcreteTacValue
 import vc.data.state.TACValue
-import verifier.SKOLEM_VAR_NAME
+import verifier.QuantifierAnnotator.Companion.isSkolemized
 import java.math.BigInteger
 import java.util.stream.Collectors
 
@@ -126,17 +126,15 @@ class LeinoWP(
     private fun addToTermsOI(tacExp: ToLExpression, lExp: LExpression) {
         when (tacExp) {
             is TACExpr.QuantifiedFormula -> {
-                tacExp.quantifiedVars.map { qVar ->
-                    val skolemVarName = qVar.meta[SKOLEM_VAR_NAME]
-                    if (skolemVarName != null) {
-                        termsOfInterest +=
-                            lxf.const(
-                                skolemVarName,
-                                qVar.tag,
-                                MetaMap(META_MODEL_TOI to TACSymbol.Var(skolemVarName, qVar.tag).asSym())
-                            )
+                // a skolemized variable is a constant of the VC, and its value is the witness the call trace shows
+                val skolemized = tacExp.isSkolemized()
+                tacExp.quantifiedVars.forEach { qVar ->
+                    val term = lxf.const(qVar.smtRep, qVar.tag, MetaMap(META_MODEL_TOI to qVar.asSym()))
+                    if (skolemized) {
+                        termsOfInterest += term
+                    } else {
+                        termsOfInterest -= term
                     }
-                    termsOfInterest.remove(lxf.const(qVar.smtRep, qVar.tag, MetaMap(META_MODEL_TOI to qVar.asSym())))
                 }
             }
 

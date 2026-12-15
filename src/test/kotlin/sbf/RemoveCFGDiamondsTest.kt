@@ -524,4 +524,66 @@ class RemoveCFGDiamondsTest {
         // There is still one diamond that cannot be removed
         Assertions.assertEquals(true, numBlocksAfterFirstCall == numBlocksAfterSecondCall)
     }
+
+    @Test
+    fun `shared false arm is not turned into a select`() {
+        val cfg = SbfTestDSL.makeCFG("entrypoint", normalize = false) {
+            bb(0) {
+                r4 = 0
+                br(CondOp.EQ(r1, 0), 1, 2)
+            }
+            bb(1) {
+                br(CondOp.EQ(r2, 0), 4, 3)
+            }
+            bb(2) {
+                br(CondOp.EQ(r3, 0), 4, 3)
+            }
+            bb(3) {
+                r4 = 1
+                goto(4)
+            }
+            bb(4) {
+                exit()
+            }
+        }
+        removeCFGDiamondsAndCleanup(cfg, "After removing diamonds: ")
+        Assertions.assertEquals(0, numOfSelect(cfg))
+        val b3 = checkNotNull(cfg.getBlock(Label.Address(3)))
+        Assertions.assertEquals(2, b3.numOfInstructions())
+    }
+
+    @Test
+    fun `diamond of four with a shared arm is not turned into a select`() {
+        val cfg = SbfTestDSL.makeCFG("entrypoint", normalize = false) {
+            bb(0) {
+                r4 = 0
+                br(CondOp.EQ(r1, 0), 1, 2)
+            }
+            bb(1) {
+                br(CondOp.EQ(r2, 0), 3, 4)
+            }
+            bb(2) {
+                br(CondOp.EQ(r3, 0), 3, 5)
+            }
+            bb(3) {
+                goto(6)
+            }
+            bb(4) {
+                r4 = 1
+                goto(6)
+            }
+            bb(5) {
+                r4 = 2
+                goto(6)
+            }
+            bb(6) {
+                exit()
+            }
+        }
+        removeCFGDiamondsAndCleanup(cfg, "After removing diamonds: ")
+        Assertions.assertEquals(0, numOfSelect(cfg))
+        Assertions.assertNotNull(cfg.getBlock(Label.Address(3)))
+        Assertions.assertEquals(2, checkNotNull(cfg.getBlock(Label.Address(4))).numOfInstructions())
+        Assertions.assertEquals(2, checkNotNull(cfg.getBlock(Label.Address(5))).numOfInstructions())
+    }
 }

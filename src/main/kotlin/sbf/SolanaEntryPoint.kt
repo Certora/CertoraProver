@@ -195,6 +195,16 @@ internal class SolanaProgram private constructor(
                 cfgs.callGraphStructureToDot(ArtifactManagerFactory().outputDir)
             }
 
+            // Runs after `postProcessCFG`, which lowers `__muloti4` calls by inserting `CVT_save_scratch_registers`
+            // before loading spilled arguments through `r5`. The frame scan relies on that call to record
+            // `passesStackArguments` and clear `r5` from the tracked stack registers so those loads are not counted
+            // as frame accesses.
+            reportOversizedFrames(
+                rules.map { RuleEntry(it.ruleIdentifier.toString(), it.ruleIdentifier.toElfFunctionName()) },
+                cfgs,
+                inliningConfig,
+            )
+
             val calledFunctions = cfgs.getCFGs().flatMapToSet { cfg ->
                 cfg.getBlocks().values.flatMap { block ->
                     block.getInstructions().mapNotNull { (it as? SbfInstruction.Call)?.name }
@@ -202,6 +212,27 @@ internal class SolanaProgram private constructor(
             }
             return SolanaProgram(cfgs, inliningConfig, memSummaries.resolving(calledFunctions), missingFunctions)
         }
+    }
+}
+
+/** Warns once for each function with an oversized frame. See [oversizedFrameAlerts]. */
+private fun reportOversizedFrames(rules: List<RuleEntry>, cfgs: SbfCallGraph, inliningConfig: InlinerConfig) {
+    val alerts = try {
+        oversizedFrameAlerts(rules, cfgs, inliningConfig, SBF_STACK_FRAME_SIZE)
+    } catch (checkError: Exception) {
+        // The check runs once for all rules and only warns, so a failure must not stop encoding any rule.
+        sbfLogger.warn { "Could not check the stack frames: $checkError" }
+        return
+    }
+    for (alert in alerts) {
+        sbfLogger.warn { alert.hint }
+        CVTAlertReporter.reportAlert(
+            type = CVTAlertType.SOLANA_ENCODING,
+            severity = CVTAlertSeverity.WARNING,
+            jumpToDefinition = alert.jumpToDefinition,
+            message = alert.message,
+            hint = alert.hint,
+        )
     }
 }
 
@@ -230,9 +261,7 @@ private fun solanaRuleToTAC(
     val target = rule.ruleIdentifier.toString()
     // 1. Inline all internal calls starting from `target` as root
     val inlinedProg = timeIt(target, "inlining") {
-        val root = rule.ruleIdentifier.toElfFunctionName()
-        checkFramesOverlappingStackArguments(root, prog, inliningConfig)
-        inline(root, target, prog, memSummaries, inliningConfig)
+        inline(rule.ruleIdentifier.toElfFunctionName(), target, prog, memSummaries, inliningConfig)
     }
 
 
@@ -643,6 +672,7 @@ private fun addDefaultSummaries(memSummaries: MemorySummaries) {
     SolanaFunction.addSummaries(memSummaries)
     CompilerRtFunction.addSummaries(memSummaries)
     AbortFunctions.addSummaries(memSummaries)
+    AnchorFunctions.addSummaries(memSummaries)
 }
 
 /**

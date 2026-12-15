@@ -18,6 +18,8 @@
 package com.certora.detekt.utils
 
 import org.jetbrains.kotlin.descriptors.*
+import org.jetbrains.kotlin.name.FqName
+import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.*
 import org.jetbrains.kotlin.resolve.source.*
 
@@ -25,3 +27,15 @@ import org.jetbrains.kotlin.resolve.source.*
  * Try to find Kotlin source code for this declaration
  */
 val DeclarationDescriptorWithSource.kotlinSource get() = source.getPsi() as KtElement?
+
+private val jvmNameFqName = FqName("kotlin.jvm.JvmName")
+
+/**
+ * The JVM bytecode name of this function, accounting for `@JvmName`.
+ */
+val FunctionDescriptor.jvmMethodName: String
+    get() = annotations.findAnnotation(jvmNameFqName)
+        ?.allValueArguments
+        ?.get(Name.identifier("name"))
+        ?.value as? String
+        ?: name.asString()

@@ -22,6 +22,7 @@ import sbf.callgraph.SolanaFunction
 import sbf.cfg.*
 import sbf.disassembler.*
 import sbf.testing.SbfTestDSL
+import sbf.support.SolanaInternalError
 import org.junit.jupiter.api.*
 
 /**
@@ -335,5 +336,24 @@ class SbfCFGTest  {
                 oldInst6.inst,
             ),
         )
+    }
+
+    @Test
+    fun `foldIntoPredecessors rejects a predecessor ending in a conditional jump`() {
+        val cfg = SbfTestDSL.makeCFG("entrypoint") {
+            bb(0) {
+                br(CondOp.EQ(r1, 0), 1, 2)
+            }
+            bb(1) {
+                r2 = 1
+                goto(2)
+            }
+            bb(2) {
+                r3 = 2
+                exit()
+            }
+        }
+        val b2 = checkNotNull(cfg.getMutableBlock(Label.Address(2)))
+        assertThrows<SolanaInternalError> { b2.foldIntoPredecessors(1) }
     }
 }

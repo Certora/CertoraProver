@@ -21,6 +21,7 @@ import compiler.toHeuristicSourceSegment
 import com.certora.collect.*
 import sbf.SolanaConfig
 import sbf.disassembler.*
+import sbf.support.SolanaInternalError
 import datastructures.stdcollections.*
 import dwarf.DebugSymbols
 import sbf.dwarf.DWARFEdgeLabelAnnotator
@@ -225,6 +226,9 @@ class MutableSbfBasicBlock(private val label: Label): SbfBasicBlock {
 
     /** Fold the first [i] instructions of this block into its predecessors **/
     fun foldIntoPredecessors(i: Int) {
+        if (getMutablePreds().any { it.getTerminator() !is SbfInstruction.Jump.UnconditionalJump }) {
+            throw SolanaInternalError("Cannot fold $label into a predecessor that does not end in an unconditional jump")
+        }
         for (pred in getMutablePreds()) {
             val termInst = pred.getTerminator()
             val numInsts = pred.getInstructions().size
@@ -272,8 +276,6 @@ class MutableSbfBasicBlock(private val label: Label): SbfBasicBlock {
         return sb.toString()
     }
 }
-
-data class CFGEdge(val src: Label, val dst: Label, val cond: Condition)
 
 typealias DotColor = String
 
@@ -547,19 +549,7 @@ class MutableSbfCFG private constructor(
      *  Pre-condition:  verify() didn't throw an exception
      **/
     fun lowerBranchesIntoAssume() {
-        fun processBranch(src: SbfBasicBlock, dst: MutableSbfBasicBlock, cond: Condition): CFGEdge? {
-            // we know already there is a CFG edge from src to dst
-            return if (dst.getPreds().size == 1) {
-                // no need to add an extra basic block to model the control-flow edge
-                dst.add(0, SbfInstruction.Assume(cond, metaData = MetaData(SbfMeta.LOWERED_ASSUME())))
-                null
-            } else {
-                // we need to add an extra basic block to model the control-flow edge
-                CFGEdge(src.getLabel(), dst.getLabel(), cond)
-            }
-        }
-
-        val newBlocks: MutableSet<Pair<CFGEdge, MetaData>> = mutableSetOf()
+        val edgesToSplit = mutableListOf<Pair<MutableSbfBasicBlock, MutableSbfBasicBlock>>()
         for ((_,curBlock) in blocks) {
             val terminatorInst = curBlock.getInstruction(curBlock.numOfInstructions()-1)
             if (terminatorInst is SbfInstruction.Jump.ConditionalJump) {
@@ -567,54 +557,57 @@ class MutableSbfCFG private constructor(
                 val falseSucBlock = blocks[terminatorInst.falseTarget]
                 check(trueSucBlock == null || falseSucBlock == null || trueSucBlock.getLabel() != falseSucBlock.getLabel())
 
-                if (trueSucBlock != null) {
-                    val trueCond = terminatorInst.cond
-                    val edge = processBranch(curBlock, trueSucBlock, trueCond)
-                    if (edge != null) {
-                        newBlocks.add(edge to terminatorInst.metaData)
-                    }
-                }
-
-                if (falseSucBlock != null) {
-                    val cond = terminatorInst.cond
-                    val negCond = cond.copy(op = cond.op.negate())
-                    val edge = processBranch(curBlock, falseSucBlock, negCond)
-                    if (edge != null) {
-                        newBlocks.add(edge to terminatorInst.metaData)
+                for (dst in listOfNotNull(trueSucBlock, falseSucBlock)) {
+                    if (dst.getPreds().size == 1) {
+                        // no need to add an extra basic block to model the control-flow edge
+                        val cond = branchCondition(terminatorInst, dst.getLabel())
+                        dst.add(0, SbfInstruction.Assume(cond, metaData = MetaData(SbfMeta.LOWERED_ASSUME())))
+                    } else {
+                        edgesToSplit.add(curBlock to dst)
                     }
                 }
             }
         }
-        // Add extra blocks to model CFG edges
-        for (edgeAndMeta in newBlocks) {
-            val edge = edgeAndMeta.first
-            val src = edge.src
-            val dst = edge.dst
-            val cond = edge.cond
+        for ((src, dst) in edgesToSplit) {
+            splitConditionalEdge(src, dst)
+        }
+    }
 
-            val srcB = blocks[src]
-            val dstB = blocks[dst]
-            check(srcB != null)
-            check(dstB != null)
-
-            val newLabel = refreshLabel(src)
-            val newBlock = getOrInsertBlock(newLabel)
-            // add terminator in newBlock to jump to dst
-            newBlock.add(SbfInstruction.Assume(cond, metaData = MetaData(SbfMeta.LOWERED_ASSUME())))
-            newBlock.add(SbfInstruction.Jump.UnconditionalJump(dst))
-            // fix the terminator in src to jump to newBlock instead of dst
-            val terminatorSrc = srcB.removeAt(srcB.numOfInstructions()-1) as SbfInstruction.Jump.ConditionalJump
-            check(terminatorSrc.target == dst || terminatorSrc.falseTarget == dst)
-            if (terminatorSrc.target == dst) {
-                srcB.add(SbfInstruction.Jump.ConditionalJump(
-                        terminatorSrc.cond, newBlock.getLabel(), terminatorSrc.falseTarget, edgeAndMeta.second))
+    /**
+     * Puts a new block on the edge from the conditional jump that ends [src] to [dst]. The new block assumes the
+     * condition under which the jump goes to [dst], as [lowerBranchesIntoAssume] does for a target with several
+     * predecessors.
+     */
+    fun splitConditionalEdge(src: MutableSbfBasicBlock, dst: MutableSbfBasicBlock) {
+        val jump = src.getTerminator()
+        check(jump is SbfInstruction.Jump.ConditionalJump) { "${src.getLabel()} does not end in a conditional jump" }
+        val cond = branchCondition(jump, dst.getLabel())
+        val newBlock = getOrInsertBlock(refreshLabel(src.getLabel()))
+        newBlock.add(SbfInstruction.Assume(
+            cond,
+            metaData = MetaData(SbfMeta.LOWERED_ASSUME())
+        ))
+        newBlock.add(SbfInstruction.Jump.UnconditionalJump(dst.getLabel()))
+        src.replaceInstruction(
+            src.numOfInstructions() - 1,
+            if (jump.target == dst.getLabel()) {
+                jump.copy(target = newBlock.getLabel())
             } else {
-                srcB.add(SbfInstruction.Jump.ConditionalJump(
-                        terminatorSrc.cond, terminatorSrc.target, newBlock.getLabel(), edgeAndMeta.second))
+                jump.copy(falseTarget = newBlock.getLabel())
             }
-            srcB.removeSucc(dstB)
-            srcB.addSucc(newBlock)
-            newBlock.addSucc(dstB)
+        )
+        src.removeSucc(dst)
+        src.addSucc(newBlock)
+        newBlock.addSucc(dst)
+    }
+
+    /** The condition under which [jump] goes to [dst] */
+    private fun branchCondition(jump: SbfInstruction.Jump.ConditionalJump, dst: Label): Condition {
+        check(jump.target != jump.falseTarget) { "$jump has the same block as both targets" }
+        return when (dst) {
+            jump.target -> jump.cond
+            jump.falseTarget -> jump.cond.negate()
+            else -> error("$jump does not jump to $dst")
         }
     }
 

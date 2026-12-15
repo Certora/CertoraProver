@@ -30,6 +30,7 @@ import parallel.coroutines.parallelMapOrdered
 import rules.RuleCheckResult
 import rules.TwoStageRound
 import rules.sanity.TACSanityChecks
+import sbf.dwarf.DWARFNamingMetas
 import sbf.tac.TACMultiAssert
 import sbf.tac.solanaOptimize
 import spec.cvlast.RuleIdentifier
@@ -38,7 +39,9 @@ import spec.cvlast.SpecType.Single.GeneratedFromBasicRule.MultiAssertSubRule.Ass
 import spec.cvlast.SpecType.Single.GeneratedFromBasicRule.MultiAssertSubRule.AssertsOnly
 import spec.cvlast.SpecType.Single.GeneratedFromBasicRule.SanityRule.VacuityCheck
 import spec.rules.EcosystemAgnosticRule
+import utils.letIf
 import vc.data.CoreTACProgram
+import vc.data.keepsNamingAnnotations
 import verifier.EncodedRule
 import verifier.FollowUpRule
 import verifier.VerificationFlow
@@ -147,9 +150,11 @@ class SolanaVerificationFlow(
         code: CoreTACProgram,
         stage: TwoStageRound
     ): CoreTACProgram {
+        // a keep-names dump names Rust locals with metas; its DWARF snippets would only slow and bloat it
+        val named = code.letIf(code.keepsNamingAnnotations, DWARFNamingMetas::rewrite)
         val optimized = when(stage){
-            TwoStageRound.ROUNDLESS -> solanaOptimize(code, rule)
-            TwoStageRound.FIRST_ROUND -> solanaOptimize(code, rule)
+            TwoStageRound.ROUNDLESS -> solanaOptimize(named, rule)
+            TwoStageRound.FIRST_ROUND -> solanaOptimize(named, rule)
             TwoStageRound.SECOND_ROUND -> code
         }
         return TACMultiAssert.assumeProverAsserts(optimized, rule)

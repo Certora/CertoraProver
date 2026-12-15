@@ -95,20 +95,12 @@ fun lowerMuloti4Calls(cfg: MutableSbfCFG, globals: GlobalVariables) {
 
 private val MULOTI4 = CompilerRtFunction.IntegerU128(IntegerU128CompilerRtFunction.MULOTI4)
 
+// Arguments that do not fit in `r1`-`r5` are spilled to the bottom of the caller's compiled frame, which the
+// callee addresses through the frame pointer it receives in `r5`. The compiled code fixes these offsets, so they do
+// not follow `-solanaStackSize`.
+
 /** Offset, relative to `r5`, of the high half of `__muloti4`'s second operand **/
-private val B_HIGH_OFFSET = spilledArgOffset(0)
+private const val B_HIGH_OFFSET: Short = (-SBF_COMPILED_STACK_FRAME_SIZE).toShort()
 
 /** Offset, relative to `r5`, of `__muloti4`'s pointer to the overflow flag **/
-private val OVERFLOW_PTR_OFFSET = spilledArgOffset(8)
-
-/**
- * Arguments that do not fit in `r1`-`r5` are spilled to the bottom of the caller's frame, which the
- * callee addresses through the frame pointer it receives in `r5`.
- */
-private fun spilledArgOffset(index: Long): Short {
-    val offset = -SBF_STACK_FRAME_SIZE + index
-    check(offset in Short.MIN_VALUE.toLong()..Short.MAX_VALUE.toLong()) {
-        "A stack frame of $SBF_STACK_FRAME_SIZE bytes is too large to address a spilled argument"
-    }
-    return offset.toShort()
-}
+private const val OVERFLOW_PTR_OFFSET: Short = (-SBF_COMPILED_STACK_FRAME_SIZE + 8).toShort()

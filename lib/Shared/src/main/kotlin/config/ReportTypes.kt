@@ -48,8 +48,14 @@ enum class ReportTypes(val loggerCategory: LoggerTypes) : DumpType, CategoryName
     PREINSTRUMENTED_RULE(LoggerTypes.SPEC),
     PRECOMPILE_TO_SIMPLE(LoggerTypes.SPEC),
     POSTCOMPILE_TO_SIMPLE(LoggerTypes.SPEC),
+    DEFINITIONAL_EQUALITY_SUBSTITUTION(LoggerTypes.OPTIMIZE),
+    // TAC after simple-simpling and DSA, but before the common-expression folder and DSAToSSA.
+    // The reload point for externally transformed dumps: everything downstream of it still runs.
+    POSTDSA_RULE(LoggerTypes.SPEC),
     // TAC after simple-simpling but before last optimization pass
     PRELASTOPT_RULE(LoggerTypes.SPEC),
+    // TAC right before DSAToSSA (with -dumpPreSSA): everything but SSA has run, reloaded dumps included
+    PRESSA_RULE(LoggerTypes.SPEC),
     // The graphviz/dot dumps of all unsolved splits that we're using to do the coloring for the
     // Report-<rule name>_UnsolvedSplits.html files (whenever a rule timesout).
     UNSOLVED_SPLIT(LoggerTypes.SPLIT),

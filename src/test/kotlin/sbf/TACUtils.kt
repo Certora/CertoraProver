@@ -39,6 +39,7 @@ import sbf.testing.SbfTestDSL
 import kotlinx.coroutines.runBlocking
 import vc.data.TACCmd
 import report.DummyLiveStatsReporter
+import sbf.callgraph.AnchorFunctions
 import sbf.callgraph.CompilerRtFunction
 import sbf.callgraph.SolanaFunction
 import sbf.disassembler.*
@@ -95,13 +96,16 @@ object DefaultElfFileView: IElfFileView {
 
 fun toTAC (cfg: SbfCFG,
            summaryFileContents: List<String> = listOf(),
-           globals: GlobalVariables = GlobalVariables(DefaultElfFileView)
+           globals: GlobalVariables = GlobalVariables(DefaultElfFileView),
+           extraSummaries: Map<String, MemorySummary> = mapOf(),
 ): CoreTACProgram {
     val prog = MutableSbfCallGraph(mutableListOf(cfg), setOf(cfg.getName()), globals)
     val memSummaries = MemorySummaries.readSpecFile(summaryFileContents, "unknown")
     CVTFunction.addSummaries(memSummaries)
     SolanaFunction.addSummaries(memSummaries)
     CompilerRtFunction.addSummaries(memSummaries)
+    AnchorFunctions.addSummaries(memSummaries)
+    extraSummaries.forEach { (name, summary) -> memSummaries.addSummary(name, summary) }
     val sbfTypesFac = ConstantSetSbfTypeFactory(SolanaConfig.ScalarMaxVals.get().toULong())
     val flagsFac = { BasicPTANodeFlags() }
     val memResults = if (SolanaConfig.MemorySplitter.get() == MemorySplitter.PTA) {

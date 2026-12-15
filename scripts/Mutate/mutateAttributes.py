@@ -186,8 +186,10 @@ class MutateAttributes(AttrUtil.Attributes):
         }
     )
 
-    # The maximum number of retries a web request is attempted
+    # This option is deprecated. The CLI retries a failed web request automatically, so the option has no effect.
     MAX_TIMEOUT_ATTEMPTS_COUNT = MutateAttributeDefinition(
+        help_msg=f"This option {Constants.MAX_TIMEOUT_ATTEMPTS_COUNT_DEPRECATED_MSG}",
+        default_desc="",
         arg_type=AttrUtil.AttrArgType.INT,
         argparse_args={
             'action': AttrUtil.UniqueStore

@@ -21,6 +21,10 @@ import analysis.LTACCmd
 import analysis.LTACSymbol
 import analysis.dataflow.StrictDefAnalysis
 import analysis.opt.PatternRewriter
+import analysis.opt.modmath.PI
+import analysis.opt.modmath.PatternHandlerContext
+import analysis.opt.modmath.sextBits
+import analysis.opt.modmath.sextEVM
 import analysis.patterns.InfoKey
 import analysis.patterns.PatternHelpers
 import analysis.patterns.get

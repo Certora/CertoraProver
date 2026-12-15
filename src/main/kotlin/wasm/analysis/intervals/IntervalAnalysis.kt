@@ -22,6 +22,7 @@ import analysis.numeric.AbstractNaturalBlockScheduledAnalysis
 import analysis.numeric.simplequalifiedint.SimpleQualifiedInt
 import analysis.numeric.simplequalifiedint.SimpleQualifiedIntLoopInvariants
 import com.certora.collect.*
+import datastructures.stdcollections.*
 import log.*
 import tac.NBId
 import vc.data.*
@@ -30,13 +31,35 @@ import analysis.numeric.simplequalifiedint.UnreachableState
 
 private val logger = Logger(LoggerTypes.ABSTRACT_INTERPRETATION)
 
-/** A worklist-based interval analysis */
-class IntervalAnalysis private constructor(private val graph: TACCommandGraph)
-    : AbstractNaturalBlockScheduledAnalysis<SimpleQualifiedIntState, TACCmd.Simple, LTACCmd, TACBlock, TACCommandGraph>(
+/**
+ * A worklist-based interval analysis.
+ *
+ * At each block entry, a state retains only the variables live at that entry (plus any [extraLive] variables),
+ * the constant-address slots of the bytemaps live there, and the qualifiers relating only those variables.
+ * A state therefore answers precisely only for variables live at its command (or in [extraLive]); any other
+ * variable may read as nondet. It may also lose facts about a live variable that are only derivable through a
+ * dead intermediary across a block edge.
+ */
+class IntervalAnalysis private constructor(
+    private val graph: TACCommandGraph,
+    private val extraLive: Set<TACSymbol.Var> = setOf(),
+) : AbstractNaturalBlockScheduledAnalysis<SimpleQualifiedIntState, TACCmd.Simple, LTACCmd, TACBlock, TACCommandGraph>(
         graph,
-    ){
+    ) {
     companion object : AnalysisCache.Key<TACCommandGraph, IntervalAnalysis> {
         override fun createCached(graph: TACCommandGraph) = IntervalAnalysis(graph)
+
+        /**
+         * Run the analysis retaining [extraLive] variables across block edges in addition to live variables,
+         * for consumers that need path-narrowed values of variables (such as discriminant tags) after their last
+         * direct read in the program.
+         */
+        fun withExtraLive(graph: TACCommandGraph, extraLive: Set<TACSymbol.Var>): IntervalAnalysis =
+            if (extraLive.isEmpty()) {
+                graph.cache[IntervalAnalysis]
+            } else {
+                IntervalAnalysis(graph, extraLive)
+            }
     }
 
     override val dom = graph.cache.domination
@@ -45,10 +68,19 @@ class IntervalAnalysis private constructor(private val graph: TACCommandGraph)
     override val scheduler = graph.cache.naturalBlockScheduler
     private val interpreter = IntervalInterpreter(graph)
 
+    private fun liveBefore(b: NBId): Set<TACSymbol.Var> =
+        lva.liveVariablesBefore(b).let { live ->
+            if (extraLive.isEmpty()) {
+                live
+            } else {
+                live + extraLive
+            }
+        }
+
     override val invariantHeuristic =
         object : SimpleQualifiedIntLoopInvariants<TACCmd.Simple, LTACCmd, TACBlock, TACCommandGraph, SimpleQualifiedIntState> {
             override fun liveBefore(b: NBId): Set<TACSymbol.Var> =
-                lva.liveVariablesBefore(b)
+                this@IntervalAnalysis.liveBefore(b)
 
             override fun interpret(state: SimpleQualifiedIntState, s: TACSymbol): SimpleQualifiedInt =
                 state.interpret(s)
@@ -76,6 +108,8 @@ class IntervalAnalysis private constructor(private val graph: TACCommandGraph)
         s: SimpleQualifiedIntState,
         pc: PathCondition
     ): SimpleQualifiedIntState? = interpreter.propagate(cmd, s, pc)
+        // [cmd] is in the successor block
+        ?.let { propagated -> interpreter.retainLive(propagated, liveBefore(cmd.ptr.block)) }
         ?.s
         ?.parallelUpdateValues { _, av -> av.reduce() }
         ?.let(::SimpleQualifiedIntState)

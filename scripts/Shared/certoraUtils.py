@@ -13,6 +13,7 @@
 #     You should have received a copy of the GNU General Public License
 #     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import base64
 import csv
 import json
 import os
@@ -28,7 +29,10 @@ import shutil
 import re
 import queue
 import math
+import urllib.parse
 import urllib3.util
+import requests
+from requests.adapters import HTTPAdapter
 from collections import defaultdict
 from types import SimpleNamespace
 
@@ -43,6 +47,7 @@ from Shared.ExpectedComparator import ExpectedComparator
 import logging
 import time
 import tempfile
+import functools
 from datetime import datetime
 from rich.console import Console
 from rich.text import Text
@@ -158,15 +163,18 @@ API_HOSTS = {
     "prover.certora.com": "data-api.certora.com",
     "vaas-stg.certora.com": "data-api-stg.certora.com",
     "vaas-dev.certora.com": "data-api-dev.certora.com",
-    # Report links on production use the app host (see APP_HOSTS). Code that derives the API host from a
-    # printed link, for example the mutation tester, finds it here.
+    # A user with a Zeus API key gets app links on production (see APP_HOSTS). Code that derives the API host
+    # from such a link, for example the mutation tester, finds it here.
     "app.certora.com": "data-api.certora.com",
 }
 
-# The host for links that a user opens in a browser, for each site host whose browser pages moved to the app.
-# The app serves the report pages (`/output/...`). A site host that is not listed keeps its own links.
+# The app host for each site host. Staging and dev use the same app. A site host that is not listed has no app.
+# The split-rules group link and the mutation report links use it only for a user with a Zeus API key. The
+# "Manage your jobs" link of a legacy key uses only the production entry.
 APP_HOSTS = {
     "prover.certora.com": "app.certora.com",
+    "vaas-stg.certora.com": "dev-zeus.certora.com",
+    "vaas-dev.certora.com": "dev-zeus.certora.com",
 }
 
 
@@ -205,6 +213,34 @@ def get_app_url(url: str) -> str:
         return url
     rest = (parsed.path or "") + (f"?{parsed.query}" if parsed.query else "")
     return f"{parsed.scheme}://{new_host}{rest}"
+
+
+def get_server_domain(server: Optional[str]) -> str:
+    """
+    @param server: the server name given to the CLI, for example "production", "staging" or "vaas-dev". Names of
+    SupportedServers match regardless of case. Any other name is taken as a certora.com subdomain.
+    @return: the site base URL that a job on this server is sent to. The default (no server) is production.
+    """
+    if server:
+        key = server.upper()
+        if hasattr(SupportedServers, key):
+            return SupportedServers[key].value
+        return f"https://{server}.certora.com"
+    return SupportedServers.PRODUCTION.value
+
+
+def get_group_id_url(domain: str, group_id: str, api_key: bool) -> str:
+    """
+    @param domain: a site base URL, for example "https://prover.certora.com" (see get_server_domain)
+    @param group_id: the group id that the jobs split from one run share
+    @param api_key: True if the jobs run with a Zeus API key
+    @return: the link that shows all the jobs of the group. A Zeus API key gets the app job list filtered by the
+    group. A legacy key, or a server with no app, gets the legacy dashboard.
+    """
+    app_domain = replace_host(domain, APP_HOSTS)
+    if api_key and app_domain != domain:
+        return f"{app_domain}/orgs/default/jobs?group={group_id}&scope=everyone&range=all"
+    return f"{domain}/?groupIds={group_id}"
 
 
 def get_build_dir() -> Path:
@@ -518,13 +554,123 @@ def get_user_agent() -> str:
     return f"{PRODUCTION_PACKAGE_NAME}/local"
 
 
-def api_headers(key: str) -> Dict[str, str]:
+# When this environment variable is "1", the CLI authenticates with a GitHub Actions OIDC token instead of CERTORAKEY.
+GITHUB_OIDC_ENV_VAR = "CERTORA_GITHUB_OIDC"
+# The CLI gets a new OIDC token when less than this number of seconds remain before the token expires. The HTTP
+# session can send one request again several times with the same token, so the token must stay valid until the
+# last retry.
+GITHUB_OIDC_MIN_TTL_SECONDS = 200
+# The cached OIDC tokens. Maps an audience to the token and its `exp` claim.
+_github_oidc_tokens: Dict[str, Tuple[str, int]] = {}
+
+
+# These statuses mean a temporary server problem, for example an overload, a deploy or an upstream failure.
+# The session treats every other status as final.
+TEMPORARY_HTTP_STATUSES = (408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524)
+HTTP_RETRIES = 6
+
+
+def credential_host_allowed(host: Optional[str]) -> bool:
+    """
+    @return: True if a request with an Authorization header can go to the host. These hosts are certora.com and its
+    subdomains, and the host of the GitHub Actions token endpoint. A request to that host carries the request
+    token of GitHub, not a Certora credential.
+    """
+    github_host = urllib.parse.urlsplit(os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")).hostname
+    return bool(host) and (host == "certora.com" or str(host).endswith(".certora.com") or host == github_host)
+
+
+class CertoraSession(requests.Session):
+    """A session that never sends an Authorization header to a host that is not a Certora host."""
+
+    def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
+        # This method runs for each hop of a redirect, so a redirect to another host is also checked.
+        host = urllib.parse.urlsplit(request.url or "").hostname
+        if "Authorization" in request.headers and not credential_host_allowed(host):
+            raise CertoraUserInputError(f"The CLI does not send credentials to the host {host}.")
+        return super().send(request, **kwargs)
+
+
+@functools.lru_cache(maxsize=None)
+def http_session(idempotent: bool = True) -> requests.Session:
+    """
+    @param idempotent: False for a request that the server must not run twice, for example a request that creates
+    a new item. The session repeats such a request only when the server did not run it: a 429 or 503 status, or a
+    failure to connect. A read timeout raises at once, and any other status returns at once.
+    @return: the shared session for this value of idempotent. The CLI sends its web requests through it. It
+    repeats a request after a temporary failure, waits longer after each failure, and obeys the Retry-After header
+    of the server. After the last retry, it
+    returns the last response, so the caller handles the status. The session has no authentication, so a request
+    to a presigned URL carries no Authorization header. A Data API request passes `auth` or `headers`.
+    """
+    # With a backoff factor of 1, the waits between the retries are 0, 2, 4, 8, 16 and 32 seconds.
+    retry = urllib3.util.Retry(
+        total=HTTP_RETRIES, backoff_factor=1, allowed_methods=None,
+        respect_retry_after_header=True, raise_on_status=False,
+        status_forcelist=TEMPORARY_HTTP_STATUSES if idempotent else (429, 503),
+        read=None if idempotent else False)
+    session = CertoraSession()
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+
+def github_oidc_enabled() -> bool:
+    return os.environ.get(GITHUB_OIDC_ENV_VAR) == "1"
+
+
+def jwt_exp(token: str) -> int:
+    """
+    @return: the `exp` claim of a JWT. The signature is not checked, because the CLI only uses the claim to
+    decide when to get a new token.
+    """
+    payload = token.split(".")[1]
+    return int(json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["exp"])
+
+
+def get_github_oidc_token(audience: str) -> str:
+    """
+    @param audience: the `aud` claim that GitHub puts in the token
+    @return: a GitHub Actions OIDC token for the audience. A cached token is returned while at least
+    GITHUB_OIDC_MIN_TTL_SECONDS remain before its `exp` claim. The HTTP session retries a temporary failure.
+    @raise CertoraUserInputError if the GitHub Actions variables for an OIDC token request are not set, or if the
+    request fails with an error status code after the last retry
+    @raise requests.exceptions.Timeout or requests.exceptions.ConnectionError if the last retry fails with it
+    """
+    cached = _github_oidc_tokens.get(audience)
+    if cached is not None and cached[1] - time.time() >= GITHUB_OIDC_MIN_TTL_SECONDS:
+        return cached[0]
+    request_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
+    request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+    if not request_url or not request_token:
+        raise CertoraUserInputError(
+            f"{GITHUB_OIDC_ENV_VAR}=1 is set, but ACTIONS_ID_TOKEN_REQUEST_URL or ACTIONS_ID_TOKEN_REQUEST_TOKEN "
+            "is not set. Run in GitHub Actions, and give the workflow `permissions: id-token: write`.")
+    url = f"{request_url}&audience={urllib.parse.quote(audience, safe='')}"
+    response = http_session().get(url, headers={"Authorization": f"bearer {request_token}"}, timeout=30)
+    if not response.ok:
+        raise CertoraUserInputError(
+            f"The GitHub OIDC token request failed with status code {response.status_code} after the retries.")
+    token = response.json()["value"]
+    _github_oidc_tokens[audience] = (token, jwt_exp(token))
+    return token
+
+
+def api_headers(key: str, api_domain: str = "") -> Dict[str, str]:
     """
     @param key: the value of the CERTORAKEY environment variable
-    @return: the headers every Certora API call carries. The key is the credential. The User-Agent
-    tells the server which certora-cli package and version made the call.
+    @param api_domain: the Data API base URL of the selected server, for example "https://data-api.certora.com".
+    The request that carries these headers must go to this URL.
+    @return: the headers every Certora API call carries. The User-Agent tells the server which certora-cli
+    package and version made the call. The credential is the key. If GITHUB_OIDC_ENV_VAR is set and api_domain
+    is given, the credential is a GitHub OIDC token with the audience `<api_domain>/ci/github`.
+    A caller that gives no api_domain sends the key, also when GITHUB_OIDC_ENV_VAR is set.
     """
-    return {"Authorization": f"Bearer {key}", "User-Agent": get_user_agent()}
+    credential = key
+    if github_oidc_enabled() and api_domain:
+        credential = get_github_oidc_token(f"{api_domain}/ci/github")
+    return {"Authorization": f"Bearer {credential}", "User-Agent": get_user_agent()}
 
 
 def check_results_from_file(output_path: str, expected_filename: str) -> bool:

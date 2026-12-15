@@ -37,10 +37,12 @@ from CertoraProver.certoraContextClass import CertoraContext
 from Shared import certoraUtils as Util
 import CertoraProver.certoraContextAttributes as Attrs
 import CertoraProver.certoraContext as Ctx
+import CertoraProver.certoraContextValidator as Cv
 from Shared import certoraValidateFuncs as Vf
 from Mutate import mutateUtil as MutUtil
+from Mutate import mutateConstants as MutConstants
 
-from typing import Optional, Dict, Any, List, Union, cast
+from typing import Callable, Optional, Dict, Any, List, Union, cast
 from tqdm import tqdm
 
 import logging
@@ -54,8 +56,7 @@ MAX_POLLING_TIME_MINUTES = 150
 LOG_READ_FREQUENCY = 10
 MAX_ATTEMPTS_TO_FETCH_OUTPUT = 3
 DELAY_FETCH_OUTPUT_SECONDS = 10
-VERIFICATION_REQUEST_RETRIES = 5
-VERIFICATION_REQUEST_SLEEP = 60
+UPLOAD_TIMEOUT_SECONDS = 120
 
 # error messages
 CONNECTION_ERR_PREFIX = "Connection error:"
@@ -73,6 +74,11 @@ FEATURES_REPORT_FILE = Path("featuresReport.json")
 
 class TimeError(Exception):
     """A custom exception used to report on time elapsed errors"""
+
+
+class PollingError(Exception):
+    """The error that cli_report raises when the CLI stops waiting for the results. The job can continue to run on
+    the server."""
 
 
 def validate_version_and_branch(context: CertoraContext) -> None:
@@ -115,8 +121,9 @@ def validate_version_and_branch(context: CertoraContext) -> None:
     try:
         distribution_url = f"https://pypi.org/pypi/{package_name}/json"
         response = requests.get(distribution_url, timeout=10)
+        response.raise_for_status()  # raises requests.exceptions.HTTPError on a 4XX/5XX status
         out = response.json()  # raises ValueError: No JSON object could be decoded
-        latest = out['info']['version']
+        latest = out['info']['version']  # raises KeyError or TypeError if the field is missing or malformed
         if "." in latest and "." in version:
             # below lines raise ValueError: invalid literal for int() with base 10
             remote_main, remote_sub, remote_patch = [int(x) for x in latest.split(".")]
@@ -150,7 +157,7 @@ def validate_version_and_branch(context: CertoraContext) -> None:
                     raise Util.CertoraUserInputError(
                         f"You must use the package {package_name} with either 'prover_version' BRANCH "
                         "or provide a specific 'commit_sha1'.")
-    except (requests.exceptions.RequestException, ValueError) as e:
+    except (requests.exceptions.RequestException, ValueError, KeyError, TypeError) as e:
         if isinstance(e, Util.CertoraUserInputError):
             raise e
         cloud_logger.warning(f"Failed to find the latest package version of {package_name}. Local version is {version}")
@@ -341,7 +348,7 @@ def print_conn_error() -> None:
 
 def look_for_path(path: str, headers: Optional[Dict[str, str]] = None) -> Optional[Response]:
     try:
-        r = requests.get(path, timeout=10, headers=headers)
+        r = Util.http_session().get(path, timeout=10, headers=headers)
         if r.status_code == requests.codes.ok:
             return r
     except (requests.exceptions.Timeout, requests.exceptions.RequestException, ConnectionError):
@@ -376,6 +383,7 @@ def check_results_from_web(output_url: str,
                            headers: Optional[Dict[str, str]] = None) -> bool:
     """
     Returns true if the actual results match the expected results.
+    @raise PollingError: if the CLI cannot download output.json
     @param output_url - URL of output.json
     @param max_attempts - max number of attempts to get output.json
     @param delay_between_attempts_seconds - delay in seconds between attempts to get output.json
@@ -389,7 +397,7 @@ def check_results_from_web(output_url: str,
         # Could not find actual results file output.json... print report URL for more details
         cloud_logger.error(f"{GENERAL_ERR_PREFIX}"  f"Could not find job results, please refer to {report_url} for"
                            f" additional information")
-        return False
+        raise PollingError
     return Util.check_results(cast(dict, actual), expected_filename)
 
 
@@ -407,31 +415,33 @@ def save_features_json_from_web(output_url: str, max_attempts: int, delay_betwee
     Util.print_completion_message(f"{FEATURES_REPORT_FILE} was successfully created")
 
 
-def send_get_request(session: requests.Session, url: str, data: Dict[str, str], lim: int = 60) -> \
-        Optional[Dict[str, Any]]:
+def send_get_request(url: str, data: Dict[str, str],
+                     auth: Callable[[requests.PreparedRequest], requests.PreparedRequest],
+                     lim: int = 60) -> Optional[Dict[str, Any]]:
     """
     Sends a get request to the supplied url with the data as a query parameters and returns the response as a dictionary
     It's important to know that we expect to get a JSON format response (that's why we call the `parse_json` function)
-    @param session: requests session object
+    The shared HTTP session already retried a temporary failure. If the failure lasts, the poll loops try again later.
     @param url: a string
     @param data: a dictionary of parameters to be sent in the query string
+    @param auth: a requests auth callable that sets the current headers on each request
     @param lim: a number of seconds to wait for a server response
-    @return: a server response as a dictionary, or None on 502 status code
-    @raise requests.exceptions.RequestException: on 4XX/5XX status code
-    @raise requests.exceptions.Timeout:  if no bytes have been received for `lim` seconds
-
-    * we treat the 502 error differently as it is usually resolved relatively quickly
+    @return: a server response as a dictionary, or None on a temporary failure (a temporary status code, a timeout
+             or a connection error)
+    @raise requests.exceptions.RequestException: on any other 4XX/5XX status code
     """
-    response = session.get(url, params=data, timeout=lim)
-    if response.status_code != requests.codes.ok:
-        if response.status_code != 502:
-            output_error_response(response)
-            raise requests.exceptions.RequestException
-        else:
-            cloud_logger.debug("502 Bad Gateway")
-            return None
-    else:
+    try:
+        response = Util.http_session().get(url, params=data, auth=auth, timeout=lim)
+    except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+        cloud_logger.debug(f"A request to the server failed with a temporary error: {type(e).__name__}")
+        return None
+    if response.status_code == requests.codes.ok:
         return parse_json(response)
+    if response.status_code in Util.TEMPORARY_HTTP_STATUSES:
+        cloud_logger.debug(f"A request to the server failed with the temporary status {response.status_code}")
+        return None
+    output_error_response(response)
+    raise requests.exceptions.RequestException
 
 
 class CloudVerification:
@@ -444,8 +454,6 @@ class CloudVerification:
         self.log_query_frequency_seconds = LOG_READ_FREQUENCY
         self.max_attempts_to_fetch_output = MAX_ATTEMPTS_TO_FETCH_OUTPUT
         self.delay_fetch_output_seconds = DELAY_FETCH_OUTPUT_SECONDS
-        self.verification_request_retries = VERIFICATION_REQUEST_RETRIES
-        self.verification_request_sleep = VERIFICATION_REQUEST_SLEEP
         self.max_poll_error_msg = f"The contract is being processed for more than {self.max_poll_minutes} minutes"
         self.max_no_output_error_msg = f"There was no output for {self.queue_wait_minutes} minutes."
         self.timings = timings
@@ -523,8 +531,16 @@ class CloudVerification:
             setattr(self, url_attr, url)
 
     def auth_headers(self) -> Dict[str, str]:
-        """Returns the headers that /v1/domain/jobs/* reads carry. See Util.api_headers()."""
-        return Util.api_headers(self.context.key)
+        """Returns the headers that Data API calls of the selected server carry. See Util.api_headers()."""
+        return Util.api_headers(self.context.key, Util.get_api_domain(self.get_domain()))
+
+    def set_auth_headers(self, request: requests.PreparedRequest) -> requests.PreparedRequest:
+        """
+        A requests auth callable. It sets the current headers on each request of a session, so that a long poll
+        gets a new GitHub OIDC token before the old one expires.
+        """
+        request.headers.update(self.auth_headers())
+        return request
 
     def set_protocol_name_and_author(self, context: CertoraContext) -> None:
         """
@@ -716,16 +732,24 @@ class CloudVerification:
         return auth_data
 
     def get_group_id_url(self) -> str:
-        # The group view is on the legacy dashboard for now: the app has no page for it, so this link stays on
-        # the site host.
-        return f"{self.get_domain()}/?groupIds={self.context.group_id}"
+        """
+        @return: the link to the jobs of the split-rules group. A Zeus API key gets the app job list filtered by
+        the group. A legacy key, or a server with no app, gets the legacy dashboard.
+        """
+        # The split runs read the key from the environment. This process does not set context.key.
+        api_key = Cv.is_api_key(os.environ.get(Cv.KEY_ENV_VAR, ""))
+        return Util.get_group_id_url(self.get_domain(), self.context.group_id, api_key)
 
     def print_group_id_url(self) -> None:
         group_id_url = self.get_group_id_url()
         print(f"See all jobs generated from splitting the rules at {group_id_url}", flush=True)
 
     def print_output_links(self) -> None:
-        print(f"Manage your jobs at {self.app_jobs_url or Util.get_app_url(self.get_domain())}")
+        # The server sends jobsUrl only for an API key. A legacy key on production also gets the app, as a
+        # promotion. A legacy key on staging or dev keeps the site host.
+        prod_app_hosts = {MutConstants.PROVER_DOTCOM: Util.APP_HOSTS[MutConstants.PROVER_DOTCOM]}
+        jobs_url = self.app_jobs_url or Util.replace_host(self.get_domain(), prod_app_hosts)
+        print(f"Manage your jobs at {jobs_url}")
         print(f"Follow your job and see verification results at {self.printed_report_url()}", flush=True)
 
     def print_verification_summary(self) -> None:
@@ -775,10 +799,10 @@ class CloudVerification:
             cloud_logger.error(f"{GENERAL_ERR_PREFIX}"  f"Unexpected response {e}")
             return False
 
-    def __compress_and_upload_zip_files(self) -> bool:
+    def __compress_zip_files(self) -> bool:
         """
-        compresses all files to a zip file and uploads it to the server
-        :return: True if there were no errors in compressing or uploading
+        compresses all files to a zip file
+        :return: True if there were no errors in compressing
         """
         cloud_logger.debug("Compressing the files")
         # remove previous zip file
@@ -850,11 +874,13 @@ class CloudVerification:
             result = compress_files(self.ZipFilePath, *files_list, short_output=Ctx.is_minimal_cli_output(self.context))
 
         Util.flush_stdout()
-        if not result:
-            return False
-        if self.context.test == str(Util.TestValue.CHECK_ZIP):
-            raise Util.TestResultsReady(self.ZipFilePath)
+        return bool(result)
 
+    def __upload_zip_files(self) -> bool:
+        """
+        uploads the zip file to the presigned url that the verification request returned
+        :return: True if there were no errors in uploading
+        """
         cloud_logger.debug("Uploading files...")
         if self.upload(self.presigned_url, self.ZipFilePath):
             try:
@@ -884,13 +910,17 @@ class CloudVerification:
                  Otherwise, returns None.
         """
 
+        # CHECK_ZIP stops after the zip is built and before any request reaches the server.
+        if self.context.test == str(Util.TestValue.CHECK_ZIP):
+            if not self.__compress_zip_files():
+                return None
+            raise Util.TestResultsReady(self.ZipFilePath)
+
         post_result = self.__send_verification_request(cl_args)
         if not post_result:
             return None
 
-        file_upload_success = self.__compress_and_upload_zip_files()
-
-        if not file_upload_success:
+        if not self.__compress_zip_files() or not self.__upload_zip_files():
             return None
 
         # set results urls. They are all functions of the form: self.set_output_url(self.userId, self.anonymousKey)
@@ -921,6 +951,7 @@ class CloudVerification:
         :param job_list: A JobList which contains data relevant to the job which was sent for verification.
         @returns If compareToExpected is True, returns True when the expected output equals the actual results.
                  Otherwise, returns False if there was at least one violated rule.
+        @raise PollingError: if the CLI stopped waiting for the results before the job finished
         """
 
         if not wait_for_results or wait_for_results == str(Vf.WaitForResultOptions.NONE):
@@ -933,7 +964,7 @@ class CloudVerification:
             self.print_output_links()
 
             if self.logUrl == "":  # on error
-                return False
+                raise PollingError
 
             thread = threading.Thread(target=job_list.save_data)
             thread.start()
@@ -946,23 +977,18 @@ class CloudVerification:
                     self.poll_log()
                 self.stop_animation()
                 thread.join()
-            except (Exception, KeyboardInterrupt):
-                try:
-                    self.stop_animation()
-                    thread.join()
-                    raise
-                except KeyboardInterrupt:
+            except (Exception, KeyboardInterrupt) as e:
+                self.stop_animation()
+                thread.join()
+                if isinstance(e, KeyboardInterrupt):
                     print("You were disconnected from server, but your request is still being processed.")
-                    self.print_output_links()
-                except requests.exceptions.RequestException:
-                    # other requests exceptions
+                elif isinstance(e, requests.exceptions.RequestException):
                     print_conn_error()
-                except TimeError:
-                    self.print_output_links()
-                except Exception as e:
+                elif not isinstance(e, TimeError):  # a TimeError already printed its message
                     print("Encountered an error: ", e)
-                finally:
-                    return False
+                print("The job can continue to run on the server.")
+                self.print_output_links()
+                raise PollingError from e
 
             # Record the URL of the zip file for use by the mutation testing tool.
             with Util.get_zip_output_url_file().open('w') as url_file:
@@ -988,65 +1014,41 @@ class CloudVerification:
 
     def verification_request(self, auth_data: Dict[str, Any]) -> Optional[Response]:
         verify_url = Util.get_api_domain(self.get_domain()) + "/v3/cli/verify"
-        response = None
         print("\nConnecting to server...")
         cloud_logger.debug(f"requesting verification from {verify_url}")
+
+        # The HTTP session retries a temporary failure. The server returns the same job for a repeated request.
         headers: MutableMapping[str, str | bytes] = UserDict({
-            **Util.api_headers(self.context.key),
+            **self.auth_headers(),
             "Content-Type": "application/json"
         })
-
-        # retry on request timeout or 502 (must take no more than 3 minutes)
-        # print error message on the 3rd exception and return
-        for i in range(self.verification_request_retries):
-            try:
-                response = requests.post(verify_url, json=auth_data, headers=headers, timeout=60)
-                cloud_logger.debug(f"\n\n=================\n\nresponse - Status Code: {response.status_code}\n\n"
-                                   f"Headers:\n {response.headers}\n\nText:\n {response.text}\n\n=================\n\n")
-                if response is None:
-                    continue
-                status = response.status_code
-                if status == requests.codes.ok:  # 200
-                    break
-                if status == 403:
-                    detail = get_response_detail(response)
-                    print(detail or "You have no permission. Please, make sure you entered a valid key.")
-                    if self.context.server and (self.context.server.upper() != Util.SupportedServers.PRODUCTION.name):
-                        print("Please note - failure may be related to using the server"
-                              f" <{self.context.server.lower()}> which is not a standard server")
-                    return None
-                elif status == 401:
-                    detail = get_response_detail(response)
-                    print(detail or "Invalid key or key is missing. Please, make sure you entered a valid key.")
-                    return None
-                elif status == 426:
-                    output_error_response(response)
-                    return None
-                elif status >= 500:
-                    cloud_logger.debug(f'{status} received. Retry...')
-                    if i < self.verification_request_retries:
-                        print(f'Received an invalid response, error code: {status}. '
-                              f'Retrying in {self.verification_request_sleep} seconds...')
-                    else:
-                        print("Oops, an error occurred when sending your request. Please try again later")
-                        return None
-                else:  # status != 200, 403, 401, 426, 5XX
-                    output_error_response(response)
-                    return None
-            except requests.exceptions.Timeout:
-                if i < self.verification_request_retries:
-                    print(f'Request timeout. Retrying in {self.verification_request_sleep} seconds...')
-                else:
-                    cloud_logger.error(f"{TIMEOUT_MSG_PREFIX} {CONTACT_CERTORA_MSG}")
-                    return None
-            except (requests.exceptions.RequestException, ConnectionError):
-                if i < self.verification_request_retries:
-                    print(f'Request exception encountered. Retrying in {self.verification_request_sleep} seconds...')
-                else:
-                    print_conn_error()
-
-            time.sleep(self.verification_request_sleep)
-        return response
+        try:
+            response = Util.http_session().post(verify_url, json=auth_data, headers=headers, timeout=60)
+        except requests.exceptions.Timeout:
+            cloud_logger.error(f"{TIMEOUT_MSG_PREFIX} {CONTACT_CERTORA_MSG}")
+            return None
+        except (requests.exceptions.RequestException, ConnectionError):
+            print_conn_error()
+            return None
+        cloud_logger.debug(f"\n\n=================\n\nresponse - Status Code: {response.status_code}\n\n"
+                           f"Headers:\n {response.headers}\n\nText:\n {response.text}\n\n=================\n\n")
+        status = response.status_code
+        if status == requests.codes.ok:  # 200
+            return response
+        if status == 403:
+            detail = get_response_detail(response)
+            print(detail or "You have no permission. Please, make sure you entered a valid key.")
+            if self.context.server and (self.context.server.upper() != Util.SupportedServers.PRODUCTION.name):
+                print("Please note - failure may be related to using the server"
+                      f" <{self.context.server.lower()}> which is not a standard server")
+        elif status == 401:
+            detail = get_response_detail(response)
+            print(detail or "Invalid key or key is missing. Please, make sure you entered a valid key.")
+        elif status >= 500:
+            print(f"The server returned the error status {status} after several retries. Try again later.")
+        else:  # status != 200, 403, 401, 5XX (this includes 426)
+            output_error_response(response)
+        return None
 
     def poll_log(self) -> None:
         has_output = True
@@ -1055,60 +1057,53 @@ class CloudVerification:
         start_poll_t = time.perf_counter()
 
         self.start_animation()
-        s = requests.Session()
-        s.headers.update(self.auth_headers())
-
         while True:
-            try:
-                if next_token:  # used for retrieving the logs in chunks
-                    params = {"tail": "true", "nextToken": next_token}
+            if next_token:  # used for retrieving the logs in chunks
+                params = {"tail": "true", "nextToken": next_token}
 
-                json_response = send_get_request(s, self.logUrl, params)
-                if json_response is None:  # currently, it's set to None when response status code is 502
-                    all_output = None
-                    new_token = next_token  # keep the same token
-                    status = "PROCESSED"
-                elif not json_response:  # Error parsing json
-                    self.print_error_and_status_url("Failed to parse response. For more information visit")
+            json_response = send_get_request(self.logUrl, params, self.set_auth_headers)
+            if json_response is None:
+                all_output = None
+                new_token = next_token  # keep the same token
+                status = "PROCESSED"
+            elif not json_response:  # Error parsing json
+                self.print_error_and_status_url("Failed to parse response. For more information visit")
+                break
+            elif not is_success_response(json_response, self.printed_report_url()):  # look for execution exceptions
+                break
+            else:
+                status = json_response.get("status")  # type: ignore[assignment]
+                if status is None or "next_token" not in json_response:
+                    self.print_error_and_status_url(
+                        f"got an unexpected response: status-{status}; token-{new_token}")
                     break
-                elif not is_success_response(json_response, self.printed_report_url()):  # look for execution exceptions
+
+                new_token = json_response["next_token"]  # type: ignore[assignment]
+
+                if "log_events_list" not in json_response:  # response does not include `log_events_list`
+                    self.print_error_and_status_url("No output is available.")
                     break
-                else:
-                    status = json_response.get("status")  # type: ignore[assignment]
-                    if status is None or "next_token" not in json_response:
-                        self.print_error_and_status_url(
-                            f"got an unexpected response: status-{status}; token-{new_token}")
-                        break
+                all_output = json_response["log_events_list"]
 
-                    new_token = json_response["next_token"]  # type: ignore[assignment]
-
-                    if "log_events_list" not in json_response:  # response does not include `log_events_list`
-                        self.print_error_and_status_url("No output is available.")
-                        break
-                    all_output = json_response["log_events_list"]
-
-                if all_output:
-                    has_output = True
-                    self.stop_animation()
-                    for outputLog in all_output:
-                        msg = outputLog.get("message", "")
-                        print(msg, flush=True)
-                elif has_output:  # first missing output
-                    has_output = False
-                    first_miss_out = time.perf_counter()  # start a timer
-                else:  # missing output
-                    self.check_polling_timeout(first_miss_out, self.queue_wait_minutes, self.max_no_output_error_msg)
-                if new_token == next_token and next_token != "":
-                    if status == "SUCCEEDED" or status == "FAILED":
-                        # When finished it returns the same token you passed in
-                        break
-                    else:  # the job is still being processed
-                        time.sleep(self.log_query_frequency_seconds)
-                else:
-                    next_token = new_token
-                    time.sleep(self.sleep_seconds)
-            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
-                # catch timeout and connectionError and resend the request
+            if all_output:
+                has_output = True
+                self.stop_animation()
+                for outputLog in all_output:
+                    msg = outputLog.get("message", "")
+                    print(msg, flush=True)
+            elif has_output:  # first missing output
+                has_output = False
+                first_miss_out = time.perf_counter()  # start a timer
+            else:  # missing output
+                self.check_polling_timeout(first_miss_out, self.queue_wait_minutes, self.max_no_output_error_msg)
+            if new_token == next_token and next_token != "":
+                if status == "SUCCEEDED" or status == "FAILED":
+                    # When finished it returns the same token you passed in
+                    break
+                else:  # the job is still being processed
+                    time.sleep(self.log_query_frequency_seconds)
+            else:
+                next_token = new_token
                 time.sleep(self.sleep_seconds)
             self.check_polling_timeout(start_poll_t, self.max_poll_minutes, self.max_poll_error_msg)
 
@@ -1117,60 +1112,57 @@ class CloudVerification:
         job_status = "job_status"  # field name on the body GET /v1/domain/jobs/{id} returns
         status = None
         start_poll_t = time.perf_counter()
-        s = requests.Session()
-        s.headers.update(self.auth_headers())
 
         while True:
-            try:
-                json_response = send_get_request(s, self.jobDataUrl, {})
-                if json_response is None:  # e.g., when response.status_code is 502
-                    status = None  # make sure we remove the previous status
-                elif not json_response:  # Error parsing json - empty json object is returned
-                    self.print_error_and_status_url("Failed to parse response. For more information visit")
-                    break
-                else:  # json_response is not empty
-                    try:
-                        status = json_response.get(job_status, None)
-                    except AttributeError:  # in case we get an array
-                        cloud_logger.error(f"couldn't retrieve '{job_status}' from {json_response}")
-                if status == "SUCCEEDED" or status == "FAILED":
-                    break
-                else:  # the job is still being processed
-                    if status:
-                        has_output = True
-                    elif has_output:  # first miss
-                        has_output = False
-                        first_miss = time.perf_counter()  # start a timer
-                    else:  # sequential miss
-                        self.check_polling_timeout(first_miss, self.queue_wait_minutes, self.max_no_output_error_msg)
-                    time.sleep(self.log_query_frequency_seconds)
-            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
-                # catch timeout and connectionError and resend the request
-                time.sleep(self.sleep_seconds)
+            json_response = send_get_request(self.jobDataUrl, {}, self.set_auth_headers)
+            if json_response is None:
+                status = None  # make sure we remove the previous status
+            elif not json_response:  # Error parsing json - empty json object is returned
+                self.print_error_and_status_url("Failed to parse response. For more information visit")
+                break
+            else:  # json_response is not empty
+                try:
+                    status = json_response.get(job_status, None)
+                except AttributeError:  # in case we get an array
+                    cloud_logger.error(f"couldn't retrieve '{job_status}' from {json_response}")
+            if status == "SUCCEEDED" or status == "FAILED":
+                break
+            else:  # the job is still being processed
+                if status:
+                    has_output = True
+                elif has_output:  # first miss
+                    has_output = False
+                    first_miss = time.perf_counter()  # start a timer
+                else:  # sequential miss
+                    self.check_polling_timeout(first_miss, self.queue_wait_minutes, self.max_no_output_error_msg)
+                time.sleep(self.log_query_frequency_seconds)
             self.check_polling_timeout(start_poll_t, self.max_poll_minutes, self.max_poll_error_msg)
 
     @staticmethod
     def upload(presigned_url: str, path_to_upload: Path) -> Optional[Response]:
         """
-        Uploads user contract/s as a zip file to S3
+        Uploads the user contracts as a zip file to a presigned URL.
 
         Parameters
         ----------
         presigned_url : str
-            S3 presigned url
+            presigned url
         path_to_upload : Path
             zip file name
 
         Returns
         -------
         Response
-            S3 response if successfull - can be handled as a json object
+            the response of the server if the upload is successful. The caller can read it as a JSON object.
             None if excepted
         """
         upload_fail_msg = f"couldn't upload file - {path_to_upload}"
         try:
+            # The body is bytes, not a file object, so a retry of the session sends the whole body again.
             with open(path_to_upload, "rb") as my_file:
-                return requests.put(presigned_url, data=my_file, headers={"content-type": "application/zip"})
+                body = my_file.read()
+            return Util.http_session().put(presigned_url, data=body, headers={"content-type": "application/zip"},
+                                           timeout=UPLOAD_TIMEOUT_SECONDS)
         except ConnectionError as e:
             cloud_logger.error(f"{CONNECTION_ERR_PREFIX} {upload_fail_msg}", exc_info=e)
         except requests.exceptions.Timeout as e:
@@ -1189,7 +1181,7 @@ class CloudVerification:
         """
         url = f"{self.checkUrl}/{filename}"
         try:
-            r = requests.get(url, params={"exists": "true"}, headers=self.auth_headers(), timeout=10)
+            r = Util.http_session().get(url, params={"exists": "true"}, headers=self.auth_headers(), timeout=10)
             if r.status_code == requests.codes.ok:
                 return True
         except (requests.exceptions.Timeout, requests.exceptions.RequestException, ConnectionError) as e:
@@ -1218,7 +1210,9 @@ class CloudVerification:
                 self.anim_thread.join()  # wait for the animation thread
 
     def __del__(self) -> None:
-        Util.remove_file(self.ZipFilePath)
+        # In CHECK_ZIP mode, TestResultsReady gives the zip to the caller, so the caller owns the file.
+        if self.context.test != str(Util.TestValue.CHECK_ZIP):
+            Util.remove_file(self.ZipFilePath)
         Util.remove_file(self.logZipFilePath)
 
     def url_print_format(self) -> str:
@@ -1239,16 +1233,7 @@ class CloudVerification:
         """
         Calculates the domain this job will be sent to (potentially). The default is to production
         """
-        if self.context.server:
-            key = self.context.server.upper()
-            if hasattr(Util.SupportedServers, key):
-                domain = Util.SupportedServers[key].value
-            else:
-                domain = f"https://{self.context.server}.certora.com"
-        else:
-            domain = Util.SupportedServers.PRODUCTION.value
-
-        return domain
+        return Util.get_server_domain(self.context.server)
 
     @lru_cache(maxsize=1)
     def privatize_url(self) -> str:

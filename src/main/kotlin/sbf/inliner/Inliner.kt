@@ -28,7 +28,6 @@ import report.CVTAlertSeverity
 import report.CVTAlertType
 import sbf.SolanaConfig
 import sbf.domains.MemorySummaries
-import sbf.support.FrameOverlapsStackArguments
 import utils.*
 import java.io.File
 
@@ -58,28 +57,70 @@ fun inline(entry: String, prog: SbfCallGraph, memSummaries: MemorySummaries, inl
     inline(entry, entry, prog, memSummaries, inlineConfig)
 
 /**
- * Throws [FrameOverlapsStackArguments] if a static-frame function that [inline] would inline from [entry] uses
- * stack below its compiled frame and passes arguments on the stack. See [lowestAccessOverlappingStackArguments].
+ * The static-frame functions that [inline] would inline from [entry], in visit order, that use stack below their
+ * compiled frame. See [oversizedFrame].
+ *
+ * [entry] is always checked. A callee is followed only where [inline] would inline it, so never-inlined functions
+ * and allocator shims are not checked. An [entry] that [prog] does not define has none.
  *
  * Each function is checked once on its own code, so this must run on [prog] before it is inlined.
  */
-fun checkFramesOverlappingStackArguments(entry: String, prog: SbfCallGraph, inlineConfig: InlinerConfig) {
+fun oversizedFrames(
+    entry: String,
+    prog: SbfCallGraph,
+    inlineConfig: InlinerConfig,
+): List<OversizedFrame> =
+    oversizedFrames(listOf(entry), prog, inlineConfig)[entry].orEmpty()
+
+/**
+ * Like [oversizedFrames] for a single entry, for every entry in [entries].
+ * Each function's frame and inlining rule are checked at most once across all [entries].
+ */
+fun oversizedFrames(
+    entries: Iterable<String>,
+    prog: SbfCallGraph,
+    inlineConfig: InlinerConfig,
+): Map<String, List<OversizedFrame>> {
     if (prog.getGlobals().elf.useDynamicFrames()) {
-        return
+        return mapOf()
     }
     val callGraph = prog.getCallGraph()
-    val visited = mutableSetOf<String>()
-    val worklist = arrayListOf(entry)
-    while (worklist.isNotEmpty()) {
-        val name = worklist.removeLast()
-        if (!visited.add(name) || inlineConfig.getInlineSpec(name) is InlineSpec.NeverInline) {
+    val oversizedOf = mutableMapOf<String, OversizedFrame?>()
+    val isInlined = mutableMapOf<String, Boolean>()
+    fun oversized(name: String): OversizedFrame? =
+        if (name in oversizedOf) {
+            oversizedOf[name]
+        } else {
+            prog.getCFG(name)?.oversizedFrame().also { oversizedOf[name] = it }
+        }
+    fun inlined(callee: String): Boolean = isInlined.getOrPut(callee) {
+        SbfInstruction.Call(callee).isInlinedBy(inlineConfig)
+    }
+
+    val results = mutableMapOf<String, List<OversizedFrame>>()
+    for (entry in entries) {
+        if (entry in results) {
             continue
         }
-        val cfg = prog.getCFG(name) ?: continue
-        cfg.lowestAccessOverlappingStackArguments()?.let { throw FrameOverlapsStackArguments(name, it) }
-        worklist.addAll(callGraph[name].orEmpty())
+        val visited = mutableSetOf<String>()
+        val worklist = arrayListOf(entry)
+        val frames = mutableListOf<OversizedFrame>()
+        while (worklist.isNotEmpty()) {
+            val name = worklist.removeLast()
+            if (!visited.add(name)) {
+                continue
+            }
+            oversized(name)?.let { frames += it }
+            worklist += callGraph[name].orEmpty().filter { it !in visited && inlined(it) }
+        }
+        results[entry] = frames
     }
+    return results
 }
+
+/** Whether [inline] inlines the body of this call's callee, given that the program defines it. */
+private fun SbfInstruction.Call.isInlinedBy(inlineConfig: InlinerConfig): Boolean =
+    inlineConfig.getInlineSpec(name) !is InlineSpec.NeverInline && !isAllocFn() && !isDeallocFn() && !isReallocFn()
 
 /**
  * This class reduces the API of `SbfCallGraph` to avoid calling methods that might use obsolete information

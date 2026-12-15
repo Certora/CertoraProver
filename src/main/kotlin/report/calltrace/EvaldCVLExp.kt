@@ -32,7 +32,7 @@ import vc.data.TACExpr
 import vc.data.TACMeta
 import vc.data.TACSymbol
 import vc.data.state.TACValue
-import verifier.SKOLEM_VAR_NAME
+import verifier.QuantifierAnnotator.Companion.isSkolemized
 
 private val logger = Logger(LoggerTypes.COMMON)
 
@@ -188,25 +188,18 @@ class EValdCVLExpAstBuilder(val model: CounterexampleModel, val formatter: CallT
     }
 
     private fun quantifiedFormulaStep(exp: TACExpr.QuantifiedFormula, cvlExp: CVLExp.QuantifierExp): EvaldCVLExp {
-        if (exp.quantifiedVars.all { SKOLEM_VAR_NAME !in it.meta }) {
+        if (!exp.isSkolemized()) {
             return EvaldCVLExp(CVLReportLabel.Exp(cvlExp), null, exp, emptyList())
         }
 
+        // the skolem constant is the quantified variable itself, so the model has the witness under its name
         exp.quantifiedVars.forEach { qVar ->
-            val skolemName = qVar.meta[SKOLEM_VAR_NAME]
-            if (skolemName == null) {
-                logger.warn { "$qVar was not skolemized" }
-                throw IllegalStateException("$qVar was not skolemized")
-            }
-
             val cvlQVar =
                 CVLExp.VariableExp(
                     cvlExp.param.id,
                     CVLExpTag(cvlExp.getScope(), cvlExp.param.type, cvlExp.param.range)
                 )
-
-            val modelSym = TACSymbol.Var(skolemName, qVar.tag)
-            step(sym = qVar, modelSym = modelSym, exp = exp, label = CVLReportLabel.Exp(cvlQVar), subExpressions = emptyList())
+            step(sym = qVar, modelSym = qVar, exp = exp, label = CVLReportLabel.Exp(cvlQVar), subExpressions = emptyList())
         }
 
         val expBody = exp.body

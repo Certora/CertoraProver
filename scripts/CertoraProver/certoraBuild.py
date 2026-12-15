@@ -3005,30 +3005,40 @@ class CertoraBuildGenerator:
             # Instrument autofinders
             if compiler_lang == CompilerLangSol() and not context.disable_internal_function_instrumentation:
                 # We start by trying to instrument _all_ finders, both autofinders and source finders
-                added_finders, all_finders_success, src_finders_gen_success, post_backup_dir = self.finders_compilation_round(
+                added_finders, finders_success, src_finders_gen_success, post_backup_dir = self.finders_compilation_round(
                     build_arg_contract_file, i, ignore_patterns, path_for_compiler_collector_file, pre_backup_dir,
                     sdc_pre_finders, not context.disable_source_finders, spec_calls)
 
                 # we could have a case where source finders failed but regular finders succeeded.
                 # e.g. if we processed the AST wrong and skipped source finders generation
-                if not src_finders_gen_success:
+                if not context.disable_source_finders and not src_finders_gen_success:
                     self.source_finders_failed = True
 
-                if not all_finders_success and not context.disable_source_finders:
-                    self.source_finders_failed = True
-                    # let's try just the function autofinders
-                    added_finders, function_autofinder_success, _, post_backup_dir = self.finders_compilation_round(
-                        build_arg_contract_file, i, ignore_patterns, path_for_compiler_collector_file, pre_backup_dir,
-                        sdc_pre_finders, False, spec_calls)
-
-                    if not function_autofinder_success:
+                if not finders_success:
+                    if context.disable_source_finders:
                         self.auto_finders_failed = True
+                    else:
+                        self.source_finders_failed = True
+                        # let's try just the function autofinders
+                        added_finders, finders_success, _, post_backup_dir = self.finders_compilation_round(
+                            build_arg_contract_file, i, ignore_patterns, path_for_compiler_collector_file,
+                            pre_backup_dir, sdc_pre_finders, False, spec_calls)
 
-                if not self.auto_finders_failed or not self.source_finders_failed:
+                        if not finders_success:
+                            self.auto_finders_failed = True
+
+                # `finders_success`, `added_finders`, and `post_backup_dir` all reflect the last round that ran
+                # (round 2 if round 1 failed and source finders were enabled, otherwise round 1).
+                if finders_success:
                     # setup source_dir. note that post_backup_dir must include the finders in this case
                     for _, _, _, sdc in added_finders:
                         sdc.source_dir = str(post_backup_dir.relative_to(Util.get_certora_sources_dir()))
                         sdc.orig_source_dir = str(pre_backup_dir.relative_to(Util.get_certora_sources_dir()))
+                else:
+                    build_logger.debug(
+                        f"Finder instrumentation failed for {build_arg_contract_file}; "
+                        "keeping uninstrumented sources (source_dir='.')"
+                    )
             else:
                 # no point in running autofinders in vyper right now
                 added_finders = [({}, {}, {}, sdc_pre_finder) for sdc_pre_finder in sdc_pre_finders]

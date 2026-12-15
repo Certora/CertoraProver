@@ -108,7 +108,7 @@ fun <TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFlags: IPTANodeFlags<TFl
 internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>>(
     private val cfg: SbfCFG,
     val globals: GlobalVariables,
-    private val memSummaries: MemorySummaries,
+    val memSummaries: MemorySummaries,
     val memoryAnalysis: MemoryAnalysis<TNum, TOffset, TFlags>?
 ): TACDebugView {
     private val blockMap: MutableMap<Label, NBId> = mutableMapOf()
@@ -139,13 +139,24 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
     // Only for printing user warnings
     // Unsupported calls. We just keep track of them to reduce the number of user warnings
     val unsupportedCalls: MutableSet<String> = mutableSetOf()
+    val unresolvedCalls = UnresolvedCallReport()
     val functionArgInference = FunctionArgumentInference(cfg)
     // We need type information about registers and stack contents.
     // It's much cheaper to analyze the whole cfg from scratch with a ScalarAnalysis and rebuild invariants at the
     // instruction level than rebuilding invariants at the instruction level with [memoryAnalysis]
     val sbfTypesFac = ConstantSetSbfTypeFactory(SolanaConfig.ScalarMaxVals.get().toULong())
     val types: IRegisterTypes<TNumAdaptiveScalarAnalysis, TOffsetAdaptiveScalarAnalysis>
-    // Stack of scratch registers
+    /**
+     * TAC variables that hold the scratch registers saved by `__CVT_save_scratch_registers`, keyed by the
+     * [SbfMeta.CALL_ID] that a save shares with its matching `__CVT_restore_scratch_registers`.
+     *
+     * Pairing by id rather than by a stack filled in translation order matters when a save has no reachable restore
+     * (e.g., an inlined callee that always panics, kept when [SolanaConfig.AssertOnPanic] is enabled).
+     * With a stack, the variables of that save are never popped, and a restore on another path that is translated
+     * later reads them even though they are not defined on its path.
+     */
+    val scratchRegVarsByCallId: MutableMap<ULong, List<TACSymbol.Var>> = mutableMapOf()
+    // Stack of scratch registers. Only used by save/restore pairs without [SbfMeta.CALL_ID]
     val scratchRegVars: ArrayList<TACSymbol.Var> = arrayListOf()
     // To model clock syscalls
     val clock: Clock = Clock { prefix -> vFac.mkFreshIntVar(prefix = prefix) }
@@ -746,22 +757,35 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
         }
     }
 
+    private fun narrowTransferWidth(info: TACMemSplitter.MemTransferInfo): Short? {
+        val len = when (info) {
+            is TACMemSplitter.NonStackMemTransferInfo -> info.length
+            is TACMemSplitter.StackMemTransferInfo -> info.length
+            is TACMemSplitter.NonStackToStackTransferInfo -> info.length
+            is TACMemSplitter.StackToNonStackTransferInfo -> info.length
+            is TACMemSplitter.UnsupportedMemTransferInfo -> null
+        }
+        return len?.takeIf { it == 1L || it == 2L || it == 4L }?.toShort()
+    }
+
     /**
-     * Translate a `memcpy` instruction to TAC.
-     * @param locInst is `memcpy(dst, src, len)`
+     * Translate a `memcpy` (or `memcpy_trunc`) instruction to TAC.
+     * @param locInst is `memcpy(dst, src, len)` or `memcpy_trunc(dst, src, len)`
      **/
-    private fun translateMemcpy(locInst: LocatedSbfInstruction) : List<TACCmd.Simple> {
+    private fun translateMemcpy(locInst: LocatedSbfInstruction, isTrunc: Boolean) : List<TACCmd.Simple> {
         val info = mem.getTACMemoryFromMemIntrinsic(locInst)
             ?: return unreachable(locInst.inst)
         val memcpy = info as? TACMemSplitter.MemTransferInfo
             ?: throw TACTranslationError("expected MemTransferInfo")
 
-        return translateMemcpy(locInst, memcpy)
+        val truncateWidth = if (isTrunc && SolanaConfig.optimisticMemset()) { narrowTransferWidth(memcpy) } else { null }
+        return translateMemcpy(locInst, memcpy, truncateWidth)
     }
 
     private fun translateMemcpy(
         locInst: LocatedSbfInstruction,
-        info : TACMemSplitter.MemTransferInfo
+        info : TACMemSplitter.MemTransferInfo,
+        truncateFirstCellWidth: Short? = null
     ): List<TACCmd.Simple> {
         val inst = locInst.inst
         val cmds = when (info) {
@@ -773,20 +797,19 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             }
             is TACMemSplitter.NonStackMemTransferInfo -> {
                 // CASE 1: non-stack to non-stack
-                memcpyNonStackToNonStack(info)
+                memcpyNonStackToNonStack(info, truncateFirstCellWidth)
             }
             is TACMemSplitter.StackMemTransferInfo  -> {
                 // CASE 2: stack to stack
-                memcpyStackToStack(info)
+                memcpyStackToStack(info, truncateFirstCellWidth)
             }
-            is TACMemSplitter.MixedRegionsMemTransferInfo -> {
-                if (info.isDestStack) {
-                    // CASE 3: from non-stack to stack
-                    memcpyNonStackToStack(info)
-                } else {
-                    // CASE 4: from stack to non-stack
-                    memcpyStackToNonStack(info)
-                }
+            is TACMemSplitter.NonStackToStackTransferInfo -> {
+                // CASE 3: from non-stack to stack
+                memcpyNonStackToStack(info, truncateFirstCellWidth)
+            }
+            is TACMemSplitter.StackToNonStackTransferInfo -> {
+                // CASE 4: from stack to non-stack
+                memcpyStackToNonStack(info, truncateFirstCellWidth)
             }
         }
 
@@ -812,7 +835,21 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                 listOf()
             }
             is TACMemSplitter.SupportedMemcpyZExtInfo -> {
-                translateMemcpy(locInst, memcpyZExt.memcpy) + translateMemset(locInst, memcpyZExt.memset)
+                // Under -solanaOptimisticMemset, narrow non-stack loads truncate to their width; apply the same
+                // truncation to the cell at offset 0 of a non-stack-source memcpy_zext so promoted
+                // `r = *(u8/16/32*)src; *(u64*)dst = r` stays consistent with unpromoted narrow loads and repeated
+                // memset words.
+                val truncateWidth = if (
+                    SolanaConfig.optimisticMemset() &&
+                    (memcpyZExt.memcpy is TACMemSplitter.NonStackToStackTransferInfo ||
+                        memcpyZExt.memcpy is TACMemSplitter.NonStackMemTransferInfo)
+                ) {
+                    narrowTransferWidth(memcpyZExt.memcpy)
+                } else {
+                    null
+                }
+                translateMemcpy(locInst, memcpyZExt.memcpy, truncateWidth) +
+                    translateMemset(locInst, memcpyZExt.memset)
             }
         }
     }
@@ -1028,6 +1065,25 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             listOf(Calltrace.externalCall(inst, listOf(r0)))
     }
 
+    /**
+     * A summarized call assigns the whole value of a stack argument of several bytes to the variable of its first byte.
+     * The variables of the other bytes are havoced, as for a store.
+     */
+    private fun havocSummaryArgInteriors(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
+        val inst = locInst.inst
+        check(inst is SbfInstruction.Call)
+        if (memSummaries.onlyReadsArgs(inst.name)) {
+            return listOf()
+        }
+        return mem.getTACMemoryFromSummary(locInst).orEmpty().flatMap { arg ->
+            when (val v = arg.variable) {
+                is TACMemSplitter.SummaryArgVariable.Stack ->
+                    havocScalars((1 until arg.width).map { vFac.getByteStackVar(v.v.offset + it) })
+                is TACMemSplitter.SummaryArgVariable.NonStack -> listOf()
+            }
+        }
+    }
+
     private fun translateCall(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
         val inst = locInst.inst
         check(inst is SbfInstruction.Call)
@@ -1063,8 +1119,8 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             val solFunction  = SolanaFunction.from(inst.name)
             if (solFunction != null) {
                 return when (solFunction) {
-                    SolanaFunction.SOL_MEMCPY_TRUNC,
-                    SolanaFunction.SOL_MEMCPY -> translateMemcpy(locInst)
+                    SolanaFunction.SOL_MEMCPY_TRUNC -> translateMemcpy(locInst, isTrunc = true)
+                    SolanaFunction.SOL_MEMCPY -> translateMemcpy(locInst, isTrunc = false)
                     SolanaFunction.SOL_MEMCPY_ZEXT -> translateMemcpyZExt(locInst)
                     SolanaFunction.SOL_MEMCMP -> translateMemcmp(locInst)
                     SolanaFunction.SOL_MEMSET -> translateMemset(locInst)
@@ -1109,15 +1165,53 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
     /**
      * A non-stack byte map holds a whole cell at each index and ignores the access width, so a load narrower than a
      * word also reads the bytes above the ones it asked for. A `BPF_MEM` load zero-extends (`BPF_MEMSX` is rejected
-     * by the disassembler as memory mode LEN) and a word is little-endian, so dropping those bytes leaves exactly
-     * what the machine returns. Only under [SolanaConfig.optimisticMemset], whose memset words are what make a narrow
-     * load of a wider cell common: elsewhere an unmasked load over-approximates an unwritten cell.
+     * by the disassembler as memory mode LEN) and a word is little-endian, so truncating to [width] bytes leaves
+     * exactly what the machine returns. Only under [SolanaConfig.optimisticMemset], whose memset words are what make
+     * a narrow load of a wider cell common: elsewhere an untruncated load keeps a cell's narrow and wide reads
+     * correlated and avoids surviving `Mod` terms on unconstrained input memory.
      */
-    private fun maskToLoadWidth(lhs: TACSymbol.Var, width: Short) =
+    private fun truncateToLoadWidth(lhs: TACSymbol.Var, width: Short) =
         if (SolanaConfig.optimisticMemset() && width < WIDEST_ACCESS_BYTES) {
-            listOf(assign(lhs, sbfTacB.mask(lhs.asSym(), width * 8L)))
+            listOf(assign(lhs, sbfTacB.truncateToWidth(lhs.asSym(), width)))
         } else {
             listOf()
+        }
+
+    /**
+     * Lower the value operand of a memory store of [width] bytes:
+     * - Immediates (sign-extended to 64 bits in SBF) and registers with a statically known constant value are always
+     *   folded to the unsigned [width]-byte constant, so `stw -1` writes `0xFFFF_FFFF` with no runtime `Mod`.
+     * - Non-constant registers are truncated via a fresh variable (`Mod(reg, 2^(8*width))`) only under
+     *   [SolanaConfig.optimisticMemset], keeping runtime store truncation symmetric with runtime load truncation
+     *   (truncating non-constant stores when loads are untruncated causes mismatches when one path copies an
+     *   unwritten narrow cell through a struct store while another reads it directly, e.g. zero-copy vs unpacked).
+     * - Eight-byte stores are returned unchanged.
+     */
+    private fun truncateStoreValue(
+        locInst: LocatedSbfInstruction,
+        value: Value,
+        width: Short,
+        cmds: MutableList<TACCmd.Simple>
+    ): TACSymbol =
+        when (value) {
+            is Value.Imm -> sbfTacB.mkConst(value.v, width)
+            is Value.Reg -> {
+                val regVar = sbfTacB.mkVar(value)
+                if (width < WIDEST_ACCESS_BYTES) {
+                    val constVal = (types.typeAtInstruction(locInst, value.r) as? SbfType.NumType)?.value?.toLongOrNull()
+                    when {
+                        constVal != null -> sbfTacB.mkConst(constVal.toULong(), width)
+                        SolanaConfig.optimisticMemset() -> {
+                            val truncated = vFac.mkFreshIntVar()
+                            cmds += assign(truncated, sbfTacB.truncateToWidth(regVar.asSym(), width))
+                            truncated
+                        }
+                        else -> regVar
+                    }
+                } else {
+                    regVar
+                }
+            }
         }
 
     private fun translateMem(locInst: LocatedSbfInstruction): List<TACCmd.Simple> {
@@ -1154,18 +1248,15 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                                 "TAC translateMem expects HavocScalars"
                             }
 
-                            val havocMap = scalarsToHavoc.vars
-                            when (havocMap.size) {
-                                0 -> {}
-                                1 -> newCmds += havocScalars(havocMap.toList().single().second)
-                                else -> newCmds += weakHavocScalars(baseE, offsetE, havocMap)
-                            }
+                            newCmds += havocStackVariables(baseE, offsetE, scalarsToHavoc.vars)
                         }
+                        newCmds += havocStackVariables(baseE, offsetE, loadOrStore.storeInteriors)
+                        val valueE = truncateStoreValue(locInst, value, inst.access.width, newCmds)
                         newCmds += stackStore(
                             baseE,
                             offsetE,
                             loadOrStore.variables,
-                            sbfTacB.mkExprSym(value)
+                            valueE.asSym()
                         )
                     }
                     newCmds
@@ -1184,10 +1275,10 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                                 newCmds += if (lhsVal != null) {
                                     // optimization, specially important for read-only globals: if the scalar analysis knows
                                     // the value of the lhs then we don't read from the map
-                                    listOf(assign(lhsV, sbfTacB.mkConst(lhsVal).asSym()))
+                                    listOf(assign(lhsV, sbfTacB.mkConst(lhsVal.toULong(), inst.access.width).asSym()))
                                 } else {
                                     sbfTacB.load(lhsV, loc, inst.access.width, memVar.tacVar) +
-                                        maskToLoadWidth(lhsV, inst.access.width)
+                                        truncateToLoadWidth(lhsV, inst.access.width)
                                 }
                             } else {
                                 if (SolanaConfig.memorySplitter() == MemorySplitter.PTA) {
@@ -1198,10 +1289,7 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                                     }
                                     newCmds += havocByteMapLocation(mapFieldsToHavoc.vars, memVar, loc)
                                 }
-                                val valueE = when (value) {
-                                    is Value.Imm -> { sbfTacB.mkConst(value) }
-                                    is Value.Reg -> { sbfTacB.mkVar(value) }
-                                }
+                                val valueE = truncateStoreValue(locInst, value, inst.access.width, newCmds)
                                 newCmds += store(memVar.tacVar, loc, valueE)
                                 newCmds += accounts.updateWrite(loc)
                             }
@@ -1213,16 +1301,13 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                                 val lhsType = types.typeAtInstruction(locInst, lhs.r, isWritten = true)
                                 val lhsVal = (lhsType as? SbfType.NumType)?.value?.toLongOrNull()
                                 newCmds += if (lhsVal != null) {
-                                    listOf(assign(lhsV, sbfTacB.mkConst(lhsVal).asSym()))
+                                    listOf(assign(lhsV, sbfTacB.mkConst(lhsVal.toULong(), inst.access.width).asSym()))
                                 } else {
                                     load(lhsV, target, loc, inst.access.width) +
-                                        maskToLoadWidth(lhsV, inst.access.width)
+                                        truncateToLoadWidth(lhsV, inst.access.width)
                                 }
                             } else {
-                                val valueE = when (value) {
-                                    is Value.Imm -> sbfTacB.mkConst(value)
-                                    is Value.Reg -> sbfTacB.mkVar(value)
-                                }
+                                val valueE = truncateStoreValue(locInst, value, inst.access.width, newCmds)
                                 newCmds += store(target, loc, valueE, inst.access.width)
                                 newCmds += accounts.updateWrite(loc)
                             }
@@ -1281,7 +1366,7 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             is SbfInstruction.Select -> translateSelect(inst)
             is SbfInstruction.Assert -> translateAssert(locInst)
             is SbfInstruction.Assume -> translateAssume(locInst)
-            is SbfInstruction.Call -> translateCall(locInst)
+            is SbfInstruction.Call -> havocSummaryArgInteriors(locInst) + translateCall(locInst)
             is SbfInstruction.Exit -> translateExit()
             is SbfInstruction.Debug -> translateDebug(locInst)
             is SbfInstruction.CallReg -> {
@@ -1343,8 +1428,11 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             }
         }
 
-        // We need to traverse in depth-first search in order to encode correctly
-        // __CVT_restore_scratch_registers.
+        // We translate a block only after one of its predecessors, so that each __CVT_save_scratch_registers is
+        // translated before its __CVT_restore_scratch_registers. For a pair with [SbfMeta.CALL_ID], which every
+        // producer attaches today, the encoding of the restore does not otherwise depend on the traversal order, see
+        // [scratchRegVarsByCallId]. A pair without it falls back to the [scratchRegVars] stack, which still relies on
+        // this depth-first order.
         val worklist = ArrayList<SbfBasicBlock>()
         val visited: MutableSet<Label> = mutableSetOf(entry.getLabel())
         worklist.add(entry)
@@ -1415,6 +1503,8 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             }
             sbfLogger.warn { sb.toString() }
         }
+
+        unresolvedCalls.report(name)
 
         if (SolanaConfig.PrintTACToStdOut.get()) {
             sbfLogger.info {"------- TAC program --------\n" + dumpTAC(program)}

@@ -807,9 +807,12 @@ class CVLCompiler(
      * @return [summary] compiled into a [CompiledExpressionSummary]
      * @require no parameter of `summary.exp` has a non-primitive type (enforced by type checker)
      * Must not compile functions with parametric arguments, multiple returns and maybe some other preconditions too...
+     * @param revertFailsCall whether a revert in the summary makes the summarized call fail and return to its caller,
+     * as for an external call. A revert in an internal summary instead reverts the function that makes the call.
      */
     fun compileExpressionSummary(
         summary: SpecCallSummary.Exp,
+        revertFailsCall: Boolean,
     ): CompiledExpressionSummary {
         // scope to contain the TAC symbols for the variables available in the summary
         // Note: we don't add the method parameters here because the variables are declared by the [VMParamConverter]
@@ -822,7 +825,16 @@ class CVLCompiler(
             )
         }
 
-        val exp = summary.exp
+        // When a revert makes the summarized call fail, the summary's CVL function is compiled like a `@withrevert`
+        // call: a revert in its body ends the function with lastReverted set, which the summarizer turns into the
+        // return code of the call. Compiled as a plain call, the revert would only prune the path.
+        val exp = summary.exp.let {
+            if (revertFailsCall && it is CVLExp.ApplyExp.CVLFunction) {
+                it.copy(noRevert = false)
+            } else {
+                it
+            }
+        }
 
         val callId = Allocator.getFreshId(Allocator.Id.CALL_ID)
 
@@ -870,7 +882,7 @@ class CVLCompiler(
                     CVLLhs.Id(Range.Empty(), retV.id, CVLExpTag.transient(retV.type))
                 },
                 summaryScope,
-                summary.exp,
+                exp,
                 CompilationEnvironment(baseCallId = callId)
             )
         }

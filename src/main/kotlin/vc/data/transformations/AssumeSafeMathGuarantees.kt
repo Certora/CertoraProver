@@ -42,7 +42,7 @@ object AssumeSafeMathGuarantees {
                                     check (bif.upperBound <= bif.returnSort.maxUnsigned) {
                                         "At $ptr, SafeMathNarrow.Assuming upper bound ${bif.upperBound} exceeds range of ${bif.returnSort}"
                                     }
-                                    val valueExp = ops.single()
+                                    val valueExp = transform(ops.single())
                                     // If the expression is not a symbol, save it to a temporary variable so we don't
                                     // have to repeat it in the assume.
                                     val valueSym = (valueExp as? TACExpr.Sym)
