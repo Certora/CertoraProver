@@ -213,6 +213,34 @@ def get_app_url(url: str) -> str:
     return f"{parsed.scheme}://{new_host}{rest}"
 
 
+def get_server_domain(server: Optional[str]) -> str:
+    """
+    @param server: the server name given to the CLI, for example "production", "staging" or "vaas-dev". Names of
+    SupportedServers match regardless of case. Any other name is taken as a certora.com subdomain.
+    @return: the site base URL that a job on this server is sent to. The default (no server) is production.
+    """
+    if server:
+        key = server.upper()
+        if hasattr(SupportedServers, key):
+            return SupportedServers[key].value
+        return f"https://{server}.certora.com"
+    return SupportedServers.PRODUCTION.value
+
+
+def get_group_id_url(domain: str, group_id: str, api_key: bool) -> str:
+    """
+    @param domain: a site base URL, for example "https://prover.certora.com" (see get_server_domain)
+    @param group_id: the group id that the jobs split from one run share
+    @param api_key: True if the jobs run with a Zeus API key
+    @return: the link that shows all the jobs of the group. A Zeus API key gets the app job list filtered by the
+    group. A legacy key, or a server with no app, gets the legacy dashboard.
+    """
+    app_domain = replace_host(domain, APP_HOSTS)
+    if api_key and app_domain != domain:
+        return f"{app_domain}/orgs/default/jobs?group={group_id}&scope=everyone&range=all"
+    return f"{domain}/?groupIds={group_id}"
+
+
 def get_build_dir() -> Path:
     return CERTORA_BUILD_DIRECTORY
 

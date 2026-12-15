@@ -177,6 +177,22 @@ class TestAppLinks(unittest.TestCase):
         self.assertEqual(certoraCloudIO.Util.get_api_domain("https://app.certora.com"),
                          "https://data-api.certora.com")
 
+    def test_server_domain(self) -> None:
+        get_server_domain = certoraCloudIO.Util.get_server_domain
+        self.assertEqual(get_server_domain(None), "https://prover.certora.com")
+        self.assertEqual(get_server_domain("production"), "https://prover.certora.com")
+        self.assertEqual(get_server_domain("staging"), "https://vaas-stg.certora.com")
+        self.assertEqual(get_server_domain("vaas-dev"), "https://vaas-dev.certora.com")
+
+    def test_group_id_url(self) -> None:
+        get_group_id_url = certoraCloudIO.Util.get_group_id_url
+        self.assertEqual(get_group_id_url("https://prover.certora.com", "g1", api_key=False),
+                         "https://prover.certora.com/?groupIds=g1")
+        self.assertEqual(get_group_id_url("https://prover.certora.com", "g1", api_key=True),
+                         "https://app.certora.com/orgs/default/jobs?group=g1&scope=everyone&range=all")
+        self.assertEqual(get_group_id_url("https://custom.certora.com", "g1", api_key=True),
+                         "https://custom.certora.com/?groupIds=g1")
+
 
 API_KEY = "a" * 69
 LEGACY_KEY = "0" * 32

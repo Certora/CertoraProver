@@ -731,11 +731,8 @@ class CloudVerification:
         the group. A legacy key, or a server with no app, gets the legacy dashboard.
         """
         # The split runs read the key from the environment. This process does not set context.key.
-        domain = self.get_domain()
-        app_domain = Util.replace_host(domain, Util.APP_HOSTS)
-        if Cv.is_api_key(os.environ.get(Cv.KEY_ENV_VAR, "")) and app_domain != domain:
-            return f"{app_domain}/orgs/default/jobs?group={self.context.group_id}&scope=everyone&range=all"
-        return f"{domain}/?groupIds={self.context.group_id}"
+        api_key = Cv.is_api_key(os.environ.get(Cv.KEY_ENV_VAR, ""))
+        return Util.get_group_id_url(self.get_domain(), self.context.group_id, api_key)
 
     def print_group_id_url(self) -> None:
         group_id_url = self.get_group_id_url()
@@ -1261,16 +1258,7 @@ class CloudVerification:
         """
         Calculates the domain this job will be sent to (potentially). The default is to production
         """
-        if self.context.server:
-            key = self.context.server.upper()
-            if hasattr(Util.SupportedServers, key):
-                domain = Util.SupportedServers[key].value
-            else:
-                domain = f"https://{self.context.server}.certora.com"
-        else:
-            domain = Util.SupportedServers.PRODUCTION.value
-
-        return domain
+        return Util.get_server_domain(self.context.server)
 
     @lru_cache(maxsize=1)
     def privatize_url(self) -> str:
