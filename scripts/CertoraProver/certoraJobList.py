@@ -263,7 +263,7 @@ def download_asset(url: Optional[str], asset_name: str) -> bool:
     api_domain = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
     headers = Util.api_headers(certora_key, api_domain)
     try:
-        r = requests.get(url, stream=True, headers=headers, timeout=10)
+        r = Util.http_session().get(url, stream=True, headers=headers, timeout=10)
         if r.status_code == requests.codes.ok:
             with open(asset_name, 'wb+') as downloaded_file:
                 for chunk in r.iter_content(chunk_size=8192):

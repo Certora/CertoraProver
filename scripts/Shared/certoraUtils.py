@@ -32,6 +32,7 @@ import math
 import urllib.parse
 import urllib3.util
 import requests
+from requests.adapters import HTTPAdapter
 from collections import defaultdict
 from types import SimpleNamespace
 
@@ -46,6 +47,7 @@ from Shared.ExpectedComparator import ExpectedComparator
 import logging
 import time
 import tempfile
+import functools
 from datetime import datetime
 from rich.console import Console
 from rich.text import Text
@@ -554,14 +556,64 @@ def get_user_agent() -> str:
 
 # When this environment variable is "1", the CLI authenticates with a GitHub Actions OIDC token instead of CERTORAKEY.
 GITHUB_OIDC_ENV_VAR = "CERTORA_GITHUB_OIDC"
-# The CLI gets a new OIDC token when less than this number of seconds remain before the token expires.
-GITHUB_OIDC_MIN_TTL_SECONDS = 60
-# The CLI tries the OIDC token request this many times, and waits this many seconds between two attempts.
-# It retries a timeout, a connection error and a 5xx status code. It does not retry a 4xx status code.
-GITHUB_OIDC_REQUEST_ATTEMPTS = 3
-GITHUB_OIDC_RETRY_SLEEP_SECONDS = 3
+# The CLI gets a new OIDC token when less than this number of seconds remain before the token expires. The HTTP
+# session can send one request again several times with the same token, so the token must stay valid until the
+# last retry.
+GITHUB_OIDC_MIN_TTL_SECONDS = 200
 # The cached OIDC tokens. Maps an audience to the token and its `exp` claim.
 _github_oidc_tokens: Dict[str, Tuple[str, int]] = {}
+
+
+# These statuses mean a temporary server problem, for example an overload, a deploy or an upstream failure.
+# The session treats every other status as final.
+TEMPORARY_HTTP_STATUSES = (408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524)
+HTTP_RETRIES = 6
+
+
+def credential_host_allowed(host: Optional[str]) -> bool:
+    """
+    @return: True if a request with an Authorization header can go to the host. These hosts are certora.com and its
+    subdomains, and the host of the GitHub Actions token endpoint. A request to that host carries the request
+    token of GitHub, not a Certora credential.
+    """
+    github_host = urllib.parse.urlsplit(os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")).hostname
+    return bool(host) and (host == "certora.com" or str(host).endswith(".certora.com") or host == github_host)
+
+
+class CertoraSession(requests.Session):
+    """A session that never sends an Authorization header to a host that is not a Certora host."""
+
+    def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
+        # This method runs for each hop of a redirect, so a redirect to another host is also checked.
+        host = urllib.parse.urlsplit(request.url or "").hostname
+        if "Authorization" in request.headers and not credential_host_allowed(host):
+            raise CertoraUserInputError(f"The CLI does not send credentials to the host {host}.")
+        return super().send(request, **kwargs)
+
+
+@functools.lru_cache(maxsize=None)
+def http_session(idempotent: bool = True) -> requests.Session:
+    """
+    @param idempotent: False for a request that the server must not run twice, for example a request that creates
+    a new item. The session repeats such a request only when the server did not run it: a 429 or 503 status, or a
+    failure to connect. A read timeout raises at once, and any other status returns at once.
+    @return: the shared session for this value of idempotent. The CLI sends its web requests through it. It
+    repeats a request after a temporary failure, waits longer after each failure, and obeys the Retry-After header
+    of the server. After the last retry, it
+    returns the last response, so the caller handles the status. The session has no authentication, so a request
+    to a presigned URL carries no Authorization header. A Data API request passes `auth` or `headers`.
+    """
+    # With a backoff factor of 1, the waits between the retries are 0, 2, 4, 8, 16 and 32 seconds.
+    retry = urllib3.util.Retry(
+        total=HTTP_RETRIES, backoff_factor=1, allowed_methods=None,
+        respect_retry_after_header=True, raise_on_status=False,
+        status_forcelist=TEMPORARY_HTTP_STATUSES if idempotent else (429, 503),
+        read=None if idempotent else False)
+    session = CertoraSession()
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
 
 
 def github_oidc_enabled() -> bool:
@@ -581,10 +633,10 @@ def get_github_oidc_token(audience: str) -> str:
     """
     @param audience: the `aud` claim that GitHub puts in the token
     @return: a GitHub Actions OIDC token for the audience. A cached token is returned while at least
-    GITHUB_OIDC_MIN_TTL_SECONDS remain before its `exp` claim.
+    GITHUB_OIDC_MIN_TTL_SECONDS remain before its `exp` claim. The HTTP session retries a temporary failure.
     @raise CertoraUserInputError if the GitHub Actions variables for an OIDC token request are not set, or if the
-    request fails with a 4xx or a 5xx status code on the last attempt
-    @raise requests.exceptions.Timeout or requests.exceptions.ConnectionError if the last attempt fails with it
+    request fails with an error status code after the last retry
+    @raise requests.exceptions.Timeout or requests.exceptions.ConnectionError if the last retry fails with it
     """
     cached = _github_oidc_tokens.get(audience)
     if cached is not None and cached[1] - time.time() >= GITHUB_OIDC_MIN_TTL_SECONDS:
@@ -596,21 +648,10 @@ def get_github_oidc_token(audience: str) -> str:
             f"{GITHUB_OIDC_ENV_VAR}=1 is set, but ACTIONS_ID_TOKEN_REQUEST_URL or ACTIONS_ID_TOKEN_REQUEST_TOKEN "
             "is not set. Run in GitHub Actions, and give the workflow `permissions: id-token: write`.")
     url = f"{request_url}&audience={urllib.parse.quote(audience, safe='')}"
-    for attempt in range(1, GITHUB_OIDC_REQUEST_ATTEMPTS + 1):
-        try:
-            response = requests.get(url, headers={"Authorization": f"bearer {request_token}"}, timeout=30)
-            if response.ok:
-                break
-            failure = f"status code {response.status_code}"
-            retry = response.status_code >= 500
-        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
-            if attempt == GITHUB_OIDC_REQUEST_ATTEMPTS:
-                raise  # the poll loops treat a network error as temporary
-            failure = type(e).__name__
-            retry = True
-        if not retry or attempt == GITHUB_OIDC_REQUEST_ATTEMPTS:
-            raise CertoraUserInputError(f"The GitHub OIDC token request failed after {attempt} attempt(s): {failure}")
-        time.sleep(GITHUB_OIDC_RETRY_SLEEP_SECONDS)
+    response = http_session().get(url, headers={"Authorization": f"bearer {request_token}"}, timeout=30)
+    if not response.ok:
+        raise CertoraUserInputError(
+            f"The GitHub OIDC token request failed with status code {response.status_code} after the retries.")
     token = response.json()["value"]
     _github_oidc_tokens[audience] = (token, jwt_exp(token))
     return token

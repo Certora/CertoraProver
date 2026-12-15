@@ -16,15 +16,19 @@
 import io
 import os
 import unittest
+from collections import UserDict
 from contextlib import redirect_stdout
+from types import SimpleNamespace
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
+
 
 from CertoraProver.certoraContextClass import CertoraContext
 from Mutate import mutateApp
 from Mutate import mutateConstants as MConstants
 from Shared import certoraUtils as Util
 from Shared import certoraValidateFuncs as Vf
+from Shared.test_certoraUtils import Reply, fake_server
 
 APP_MUTATION = "https://app.example.com/mutations/m1"
 JOB_UUID = "0f6e2b1c-3a4d-4e5f-8a9b-0c1d2e3f4a5b"
@@ -203,6 +207,20 @@ class TestSorobanDetection(unittest.TestCase):
 
     def test_evm_conf_is_evm(self) -> None:
         self.assertFalse(app_with_conf({"files": ["C.sol"], "verify": "C:c.spec"}).is_soroban_run())
+
+
+class TestInitiateRetries(unittest.TestCase):
+    """The initiate request creates a mutation test, so the session repeats it only when the server did not run it."""
+
+    def initiate(self) -> Any:
+        web_utils = mutateApp.WebUtils(SimpleNamespace(request_timeout=5, server=MConstants.PRODUCTION))
+        return web_utils.put_json_request_with_timeout(web_utils.mutation_test_id_url, {"mutants_number": 3},
+                                                       headers=UserDict())
+
+    def test_500_is_not_retried(self) -> None:
+        with fake_server(Reply(500), Reply(200)) as (make_request, _):
+            self.assertEqual(self.initiate().status_code, 500)
+        self.assertEqual(make_request.call_count, 1)
 
 
 if __name__ == "__main__":

@@ -398,7 +398,7 @@ def wait_for_job(report_url: str) -> bool:
 
     for _ in range(attempts):
         try:
-            resp = requests.get(job_status_url, headers=auth_headers(job_status_url))
+            resp = Util.http_session().get(job_status_url, headers=auth_headers(job_status_url), timeout=60)
         except requests.exceptions.MissingSchema:
             return False
         except requests.RequestException:
@@ -491,8 +491,6 @@ def store_in_a_file(results: List[Any], ui_out: Path) -> None:
 
 class WebUtils:
     def __init__(self, args: SimpleNamespace):
-        self.max_timeout_attempts_count = \
-            args.max_timeout_attempts_count or MConstants.DEFAULT_MAX_TIMEOUT_ATTEMPTS_COUNT
         self.request_timeout = args.request_timeout
         if args.server == MConstants.STAGING:
             domain = MConstants.STAGING_DOTCOM
@@ -517,20 +515,20 @@ class WebUtils:
 
         Returns
         -------
-            Optional[requests.Response]: if any of the attempt succeeded, returns the response
+            Optional[requests.Response]: the response, or None if the request failed after the retries of the session
         """
-        for i in range(self.max_timeout_attempts_count):
-            try:
-                return requests.put(url, data=data, timeout=self.request_timeout,
-                                    headers=headers)
-            except Exception:
-                mutation_logger.debug(f"attempt {i} failed to put url {url}.")
-        return None
+        try:
+            return Util.http_session().put(url, data=data, timeout=self.request_timeout, headers=headers)
+        except requests.exceptions.RequestException as e:
+            mutation_logger.debug(f"The PUT request to {url} failed: {e}")
+            return None
 
     def put_json_request_with_timeout(self, url: str, body: Dict[str, Any],
                                       headers: UserDict) -> Optional[requests.Response]:
         """
-        Executes a put request and returns the response, uses a timeout mechanism
+        Executes the PUT request that initiates a mutation test, and returns the response.
+        A repeat of this request creates a second mutation test, so the session does not repeat it after a
+        read timeout.
 
         Args
         ----
@@ -540,15 +538,14 @@ class WebUtils:
 
         Returns
         -------
-            Optional[requests.Response]: if any of the attempt succeeded, returns the response
+            Optional[requests.Response]: the response, or None if the request failed after the retries of the session
         """
-        for i in range(self.max_timeout_attempts_count):
-            try:
-                return requests.put(url, json=body, timeout=self.request_timeout,
-                                    headers=headers)
-            except Exception as e:
-                mutation_logger.debug(f"attempt {i} failed to put url {url}. {e}")
-        return None
+        try:
+            return Util.http_session(idempotent=False).put(url, json=body, timeout=self.request_timeout,
+                                                           headers=headers)
+        except requests.exceptions.RequestException as e:
+            mutation_logger.debug(f"The PUT request to {url} failed: {e}")
+            return None
 
     def get_response_with_timeout(self, url: str, stream: bool = False,
                                   headers: Optional[UserDict] = None) -> Optional[requests.Response]:
@@ -564,15 +561,13 @@ class WebUtils:
 
         Returns
         -------
-            Optional[requests.Response]: if any of the attempt succeeded, returns the response
+            Optional[requests.Response]: the response, or None if the request failed after the retries of the session
         """
-        for i in range(self.max_timeout_attempts_count):
-            try:
-                resp = requests.get(url, timeout=self.request_timeout, stream=stream, headers=headers)
-                return resp
-            except Exception:
-                mutation_logger.info(f"attempt {i} failed to get url {url}.")
-        return None
+        try:
+            return Util.http_session().get(url, timeout=self.request_timeout, stream=stream, headers=headers)
+        except requests.exceptions.RequestException as e:
+            mutation_logger.info(f"The GET request to {url} failed: {e}")
+            return None
 
 
 # SUBMIT PHASE FUNCTIONALITY
@@ -858,8 +853,9 @@ class MutateApp:
             self.collect_file = MConstants.DEFAULT_COLLECT_FILE
         if not self.poll_timeout:
             self.poll_timeout = MConstants.DEFAULT_POLL_TIMEOUT_IN_SECS
-        if not self.max_timeout_attempts_count:
-            self.max_timeout_attempts_count = MConstants.DEFAULT_MAX_TIMEOUT_ATTEMPTS_COUNT
+        if self.max_timeout_attempts_count:
+            mutation_logger.warning(
+                f"max_timeout_attempts_count {MConstants.MAX_TIMEOUT_ATTEMPTS_COUNT_DEPRECATED_MSG}")
         if not self.request_timeout:
             self.request_timeout = MConstants.DEFAULT_REQUEST_TIMEOUT_IN_SECS
         if not self.ui_out:
@@ -2072,7 +2068,7 @@ def download_report_file(report_url: str, filename: str) -> bool:
         mutation_logger.debug(f"Could not derive a job id from {report_url}: {e}")
         return False
     try:
-        response = requests.get(url, headers=auth_headers(url))
+        response = Util.http_session().get(url, headers=auth_headers(url), timeout=60)
     except requests.exceptions.RequestException as e:
         logging.debug(f"request for {url} failed: {e}")
         return False

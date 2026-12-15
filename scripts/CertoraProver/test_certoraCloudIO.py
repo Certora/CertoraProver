@@ -15,6 +15,7 @@
 
 import base64
 import io
+import itertools
 import json
 import os
 import tempfile
@@ -23,12 +24,14 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any, Optional
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import requests
 
 from CertoraProver import certoraCloudIO
 from Shared import certoraUtils as Util
+from Shared import proverCommon
+from Shared.test_certoraUtils import Reply, fake_server
 from CertoraProver.certoraContextClass import CertoraContext
 
 
@@ -295,7 +298,7 @@ def fake_response(status_code: int, body: Optional[dict] = None) -> requests.Res
 
 
 class TestGithubOidcTokenRetry(unittest.TestCase):
-    """The CLI retries a failed GitHub OIDC token request, and stops when the failure lasts."""
+    """The HTTP session retries a failed GitHub OIDC token request, so a poll continues after one 503 status from it."""
 
     ENV = {Util.GITHUB_OIDC_ENV_VAR: "1", "ACTIONS_ID_TOKEN_REQUEST_URL": "https://token.test/?api=1",
            "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "request-secret"}
@@ -305,47 +308,145 @@ class TestGithubOidcTokenRetry(unittest.TestCase):
         self.addCleanup(Util._github_oidc_tokens.clear)
 
     def test_poll_survives_one_503_from_token_endpoint(self) -> None:
-        cv = make_verification()
+        cv = polling_verification()
         cv.context.key = ""
-        cv.jobDataUrl = "https://data-api.certora.com/v1/domain/jobs/run1"
-        cv.log_query_frequency_seconds = cv.sleep_seconds = 0
         token = make_jwt(int(time.time()) + 3600)
-        token_responses = [fake_response(503), fake_response(200, {"value": token})]
         with patch.dict(os.environ, self.ENV), \
-                patch.object(Util.requests, "get", side_effect=token_responses) as token_get, \
-                patch.object(Util.time, "sleep"), \
-                patch.object(requests.Session, "send",
-                             return_value=fake_response(200, {"job_status": "SUCCEEDED"})) as send:
+                fake_server(Reply(503), Reply(200, body=json.dumps({"value": token}).encode()),
+                            Reply(200, body=b'{"job_status": "SUCCEEDED"}')) as (make_request, _):
             cv.poll_job_status()
-        self.assertEqual(token_get.call_count, 2)
-        self.assertEqual(send.call_args.args[0].headers["Authorization"], f"Bearer {token}")
+        self.assertEqual(make_request.call_count, 3)
+        self.assertEqual(make_request.call_args.kwargs["headers"]["Authorization"], f"Bearer {token}")
 
-    def test_persistent_5xx_raises_after_fixed_attempts(self) -> None:
-        with patch.dict(os.environ, self.ENV), \
-                patch.object(Util.requests, "get", return_value=fake_response(503)) as token_get, \
-                patch.object(Util.time, "sleep"):
-            with self.assertRaises(Util.CertoraUserInputError) as ctx:
-                Util.get_github_oidc_token("aud")
-        self.assertEqual(token_get.call_count, Util.GITHUB_OIDC_REQUEST_ATTEMPTS)
-        self.assertIn("GitHub OIDC token request failed", str(ctx.exception))
-        self.assertIn("503", str(ctx.exception))
-        self.assertNotIn("request-secret", str(ctx.exception))
 
-    def test_persistent_connection_error_is_reraised(self) -> None:
-        with patch.dict(os.environ, self.ENV), \
-                patch.object(Util.requests, "get", side_effect=requests.exceptions.ConnectionError) as token_get, \
-                patch.object(Util.time, "sleep"):
-            with self.assertRaises(requests.exceptions.ConnectionError):
-                Util.get_github_oidc_token("aud")
-        self.assertEqual(token_get.call_count, Util.GITHUB_OIDC_REQUEST_ATTEMPTS)
+def polling_verification() -> certoraCloudIO.CloudVerification:
+    cv = make_verification()
+    cv.context.key = "key"
+    cv.jobDataUrl = "https://data-api.certora.com/v1/domain/jobs/run1"
+    cv.log_query_frequency_seconds = cv.sleep_seconds = 0
+    cv.queue_wait_minutes = certoraCloudIO.NO_OUTPUT_LIMIT_MINUTES
+    cv.max_poll_minutes = certoraCloudIO.MAX_POLLING_TIME_MINUTES
+    cv.max_poll_error_msg = cv.max_no_output_error_msg = "limit"
+    cv.done = cv.triggered = False
+    return cv
 
-    def test_4xx_is_not_retried(self) -> None:
-        with patch.dict(os.environ, self.ENV), \
-                patch.object(Util.requests, "get", return_value=fake_response(403)) as token_get, \
-                patch.object(Util.time, "sleep"):
-            with self.assertRaises(Util.CertoraUserInputError):
-                Util.get_github_oidc_token("aud")
-        self.assertEqual(token_get.call_count, 1)
+
+class TestPollingRetries(unittest.TestCase):
+    def test_poll_get_survives_two_503_and_obeys_retry_after(self) -> None:
+        cv = polling_verification()
+        busy = Reply(503, {"Retry-After": "5"})
+        with fake_server(busy, busy, Reply(200, body=b'{"job_status": "RUNNING"}')) as (make_request, sleep):
+            result = certoraCloudIO.send_get_request(cv.jobDataUrl, {}, cv.set_auth_headers)
+        self.assertEqual(result, {"job_status": "RUNNING"})
+        self.assertEqual(make_request.call_count, 3)
+        self.assertEqual(sleep.call_args_list, [call(5), call(5)])
+
+    def test_poll_continues_after_the_session_gives_up(self) -> None:
+        cv = polling_verification()
+        outcomes = [Reply(503)] * (Util.HTTP_RETRIES + 1) + [Reply(200, body=b'{"job_status": "SUCCEEDED"}')]
+        with fake_server(*outcomes) as (make_request, _):
+            cv.poll_job_status()
+        self.assertEqual(make_request.call_count, Util.HTTP_RETRIES + 2)
+
+    def test_permanent_status_ends_the_poll_without_a_retry(self) -> None:
+        for status in (401, 404):
+            with self.subTest(status=status):
+                cv = polling_verification()
+                with fake_server(Reply(status, body=b'{"detail": "no"}')) as (make_request, _), \
+                        redirect_stdout(io.StringIO()):
+                    with self.assertRaises(requests.exceptions.RequestException):
+                        cv.poll_job_status()
+                self.assertEqual(make_request.call_count, 1)
+
+    def test_lasting_connection_error_ends_the_wait_after_the_no_output_limit(self) -> None:
+        cv = polling_verification()
+        clock = itertools.count(0, 400)  # every reading of the clock is 400 seconds later
+        with patch.object(requests.Session, "get", side_effect=requests.exceptions.ConnectionError), \
+                patch.object(certoraCloudIO.time, "perf_counter", side_effect=lambda: next(clock)), \
+                patch.object(certoraCloudIO.time, "sleep"), redirect_stdout(io.StringIO()):
+            with self.assertRaises(certoraCloudIO.TimeError):
+                cv.poll_job_status()
+
+
+class TestUpload(unittest.TestCase):
+    def test_retry_sends_the_whole_body_again(self) -> None:
+        content = b"zip content" * 1000
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.zip"
+            path.write_bytes(content)
+            with fake_server(Reply(503), Reply(200)) as (make_request, _):
+                response = certoraCloudIO.CloudVerification.upload("https://upload.example.com/x?sig=1", path)
+        assert response is not None
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([c.kwargs["body"] for c in make_request.call_args_list], [content, content])
+
+
+class TestPollingFailureExit(unittest.TestCase):
+    def report_after_polling_fails(self, error: BaseException) -> str:
+        cv = verified_cloud(reportUrl=APP_REPORT)
+        cv.context.key = "key"
+        cv.logUrl = "https://api.example.com/logs"
+        out = io.StringIO()
+        with patch.object(certoraCloudIO.Ctx, "is_minimal_cli_output", return_value=False), \
+                patch.object(certoraCloudIO.CloudVerification, "poll_log", side_effect=error), \
+                redirect_stdout(out):
+            with self.assertRaises(certoraCloudIO.PollingError):
+                cv.cli_report(MagicMock(), "all")
+        return out.getvalue()
+
+    def test_polling_error_names_the_job_link_and_is_not_a_violation(self) -> None:
+        errors = [requests.exceptions.RequestException(), certoraCloudIO.TimeError(), KeyboardInterrupt(),
+                  ValueError("bad")]
+        for error in errors:
+            with self.subTest(error=type(error).__name__):
+                output = self.report_after_polling_fails(error)
+                self.assertIn(APP_REPORT, output)
+                self.assertIn("The job can continue to run on the server.", output)
+
+    def test_missing_output_json_after_a_finished_job_is_a_cloud_error(self) -> None:
+        with patch.object(certoraCloudIO, "fetch_results_from_web", return_value=None), \
+                self.assertLogs("cloud", "ERROR"):
+            with self.assertRaises(certoraCloudIO.PollingError):
+                certoraCloudIO.check_results_from_web("https://api.example.com/o.json", 1, 0, "expected.json",
+                                                      APP_REPORT)
+
+    def test_empty_log_url_is_a_cloud_error(self) -> None:
+        cv = verified_cloud(reportUrl=APP_REPORT)
+        cv.logUrl = ""
+        with redirect_stdout(io.StringIO()), self.assertRaises(certoraCloudIO.PollingError):
+            cv.cli_report(MagicMock(), "all")
+
+    def test_run_remote_maps_a_polling_error_to_the_cloud_error_exit_code(self) -> None:
+        context = CertoraContext(compilation_steps_only=False, wait_for_results="all")
+        with patch.object(proverCommon.Cv, "validate_certora_key", return_value="key"), \
+                patch.object(proverCommon, "CloudVerification") as cloud_cls:
+            cloud_cls.return_value.cli_report.side_effect = certoraCloudIO.PollingError
+            cloud_cls.return_value.reportUrl = ""
+            exit_code, _ = proverCommon.run_remote(context, [], {})
+        self.assertEqual(exit_code, proverCommon.CLOUD_ERROR_EXIT_CODE)
+        with self.assertRaises(Util.CertoraUserInputError):  # not CertoraFoundViolations
+            proverCommon.handle_exit(exit_code, None)
+
+
+class TestVersionCheck(unittest.TestCase):
+    """A failure to read the latest version only gives a warning. It never fails the run."""
+
+    def check_with_response(self, response: requests.Response) -> None:
+        context = CertoraContext(test=None, server=None, url_visibility=None, coinbase_mode=False)
+        with patch.object(Util, "get_package_and_version", return_value=(True, "certora-cli", "1.2.3")), \
+                patch.object(certoraCloudIO.requests, "get", return_value=response), \
+                self.assertLogs("cloud", "WARNING") as logs:
+            certoraCloudIO.validate_version_and_branch(context)
+        self.assertIn("Failed to find the latest package version", logs.output[0])
+
+    def test_error_status_gives_a_warning(self) -> None:
+        self.check_with_response(fake_response(503))
+
+    def test_body_without_version_gives_a_warning(self) -> None:
+        bodies: list[dict] = [{}, {"info": None}]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.check_with_response(fake_response(200, body))
 
 
 if __name__ == "__main__":

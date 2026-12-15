@@ -43,7 +43,7 @@ import CertoraProver.certoraContextAttributes as Attrs
 from CertoraProver.certoraCollectRunMetadata import collect_run_metadata
 from CertoraProver.certoraCollectConfigurationLayout import collect_configuration_layout
 from CertoraProver import certoraContextValidator as Cv
-from CertoraProver.certoraCloudIO import CloudVerification
+from CertoraProver.certoraCloudIO import CloudVerification, PollingError
 import CertoraProver.certoraApp as App
 
 log = logging.getLogger(__name__)
@@ -225,8 +225,11 @@ def run_remote(
 
     job_list = cloud.cli_verify(" ".join(pretty_args))
     if job_list:
-        ok = cloud.cli_report(job_list, context.wait_for_results)
-        exit_code = 0 if ok else VIOLATIONS_EXIT_CODE
+        try:
+            ok = cloud.cli_report(job_list, context.wait_for_results)
+            exit_code = 0 if ok else VIOLATIONS_EXIT_CODE
+        except PollingError:
+            exit_code = CLOUD_ERROR_EXIT_CODE
     else:
         exit_code = CLOUD_ERROR_EXIT_CODE
 
@@ -257,7 +260,8 @@ def handle_exit(exit_code: int, return_value: Optional[CertoraRunResult]) -> Opt
     if exit_code == VIOLATIONS_EXIT_CODE:
         raise CertoraFoundViolations("violations were found", return_value)
     if exit_code == CLOUD_ERROR_EXIT_CODE:
-        raise Util.CertoraUserInputError("Certora Prover run failed due to a job submission error")
+        raise Util.CertoraUserInputError("The Certora Prover run failed because of a cloud error. "
+                                         "The messages above give the details.")
     if exit_code != 0:
         raise Util.CertoraUserInputError(f"Certora Prover run failed (code {exit_code})")
     return return_value
