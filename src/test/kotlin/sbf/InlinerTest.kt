@@ -25,10 +25,11 @@ import sbf.inliner.InlineSpec
 import sbf.inliner.InlinerConfig
 import sbf.inliner.InlinerConfigFromFile
 import sbf.callgraph.SbfCallGraph
-import sbf.inliner.framesOverlappingStackArguments
+import sbf.inliner.oversizedFrames
 import sbf.inliner.inline
 import sbf.cfg.BinOp
 import sbf.cfg.CondOp
+import sbf.cfg.OversizedFrame
 import sbf.testing.SbfTestDSL
 import org.junit.jupiter.api.*
 
@@ -226,17 +227,26 @@ class InlinerTest {
         return MutableSbfCallGraph(mutableListOf(entrypoint, foo), setOf("entrypoint"), globals)
     }
 
-    private fun overlaps(prog: SbfCallGraph) =
-        framesOverlappingStackArguments("entrypoint", prog, noInlinerConfig)
+    private fun oversizedFrames(prog: SbfCallGraph) =
+        oversizedFrames("entrypoint", prog, noInlinerConfig)
 
     private fun assertOverlapReported(function: String, frameBytes: Long, prog: SbfCallGraph) {
-        val overlap = overlaps(prog).single()
+        val overlap = oversizedFrames(prog).single()
+        Assertions.assertTrue(overlap is OversizedFrame.PassesStackArguments) { "$overlap" }
         Assertions.assertEquals(function, overlap.function)
         Assertions.assertEquals(frameBytes, overlap.frameBytes)
     }
 
+    /** No function overlaps its stack arguments, although some may still be oversized without passing any. */
     private fun assertNoOverlap(prog: SbfCallGraph) {
-        Assertions.assertEquals(listOf<Any>(), overlaps(prog))
+        Assertions.assertEquals(
+            listOf<Any>(),
+            oversizedFrames(prog).filterIsInstance<OversizedFrame.PassesStackArguments>(),
+        )
+    }
+
+    private fun assertNoOversizedFrame(prog: SbfCallGraph) {
+        Assertions.assertEquals(listOf<Any>(), oversizedFrames(prog))
     }
 
     @Test
@@ -281,7 +291,7 @@ class InlinerTest {
 
     @Test
     fun `every overlapping function is reported`() {
-        val found = overlaps(callToFoo({
+        val found = oversizedFrames(callToFoo({
             r1 = r10[-4300]
             r5 = r10
         }, fooBody = {
@@ -321,7 +331,7 @@ class InlinerTest {
         val neverInlineFoo = InlinerConfigFromFile(listOf(), listOf(Regex("^foo$") to 0))
         Assertions.assertEquals(
             listOf<Any>(),
-            framesOverlappingStackArguments("entrypoint", callToOverlappingCallee("foo"), neverInlineFoo),
+            oversizedFrames("entrypoint", callToOverlappingCallee("foo"), neverInlineFoo),
         )
     }
 
@@ -336,7 +346,7 @@ class InlinerTest {
             r5 = r10
             "sol_memset_"()
         })
-        val found = framesOverlappingStackArguments("entrypoint", prog, neverInlineAllButFoo)
+        val found = oversizedFrames("entrypoint", prog, neverInlineAllButFoo)
         Assertions.assertEquals(
             listOf("entrypoint" to 4300L, "foo" to 4200L),
             found.map { it.function to it.frameBytes },
@@ -379,7 +389,7 @@ class InlinerTest {
             }
         }
 
-        val found = framesOverlappingStackArguments(listOf("rule_a", "rule_b"), prog, countingConfig)
+        val found = oversizedFrames(listOf("rule_a", "rule_b"), prog, countingConfig)
 
         Assertions.assertEquals(listOf("foo"), found["rule_a"]?.map { it.function })
         Assertions.assertEquals(listOf("foo"), found["rule_b"]?.map { it.function })
@@ -388,7 +398,7 @@ class InlinerTest {
 
     @Test
     fun `an allocator shim is not checked`() {
-        assertNoOverlap(callToOverlappingCallee("__rust_alloc"))
+        assertNoOversizedFrame(callToOverlappingCallee("__rust_alloc"))
     }
 
     @Test
@@ -396,7 +406,7 @@ class InlinerTest {
         val dynamicFrames = object : IElfFileView by DefaultElfFileView {
             override fun useDynamicFrames() = true
         }
-        assertNoOverlap(callToOverlappingCallee("foo", dynamicFrames))
+        assertNoOversizedFrame(callToOverlappingCallee("foo", dynamicFrames))
     }
 
     /**
@@ -488,7 +498,7 @@ class InlinerTest {
 
     @Test
     fun `a register clobbered by an indirect call is no longer a stack address`() {
-        assertNoOverlap(callToFoo({
+        assertNoOversizedFrame(callToFoo({
             r2 = r10
             BinOp.SUB(r2, 4000)
             callx(r3)
@@ -499,9 +509,48 @@ class InlinerTest {
     }
 
     @Test
-    fun `a frame larger than the compiled frame without stack arguments is not reported`() {
-        assertNoOverlap(callToFoo({
+    fun `a frame larger than the compiled frame without stack arguments is reported as such`() {
+        val frame = oversizedFrames(callToFoo({
             r1 = r10[-4200]
+        })).single()
+        Assertions.assertTrue(frame is OversizedFrame.NoStackArguments) { "$frame" }
+        Assertions.assertEquals("entrypoint" to 4200L, frame.function to frame.frameBytes)
+    }
+
+    @Test
+    fun `lowered __muloti4 loads at a large stack size are not counted as frame use`() {
+        val prog = callToFoo({
+            r5 = r10
+            push("__muloti4", 0UL)
+            r6 = r5[-8184]
+            r5 = r5[-8192]
+            "__muloti4"()
+            r6[0] = r0
+            pop("__muloti4", 0UL)
+        })
+        assertNoOversizedFrame(prog)
+    }
+
+    @Test
+    fun `lowered __muloti4 still counts as passing stack arguments`() {
+        val prog = callToFoo({
+            r1 = r10[-4200]
+            r5 = r10
+            push("__muloti4", 0UL)
+            r6 = r5[-8184]
+            r5 = r5[-8192]
+            "__muloti4"()
+            r6[0] = r0
+            pop("__muloti4", 0UL)
+        })
+        assertOverlapReported("entrypoint", 4200L, prog)
+    }
+
+    @Test
+    fun `a frame within the compiled frame is not reported`() {
+        assertNoOversizedFrame(callToFoo({
+            r1 = r10[-4096]
+            r5 = r10
         }))
     }
 
@@ -516,7 +565,7 @@ class InlinerTest {
 
     @Test
     fun `a register clobbered by a call is no longer a stack address`() {
-        assertNoOverlap(callToFoo({
+        assertNoOversizedFrame(callToFoo({
             r2 = r10
             BinOp.SUB(r2, 4000)
             r5 = r10
@@ -528,7 +577,7 @@ class InlinerTest {
 
     @Test
     fun `stack arguments within the compiled frame are not reported`() {
-        assertNoOverlap(callToFoo({
+        assertNoOversizedFrame(callToFoo({
             r1 = r10[-4000]
             r10[-4096] = r1
             r5 = r10
@@ -545,7 +594,7 @@ class InlinerTest {
             r0 = r5[-4096]
             r1 = r10[-200]
         })
-        assertNoOverlap(prog)
+        assertNoOversizedFrame(prog)
         val inlined = inline("entrypoint", prog, MemorySummaries(), noInlinerConfig)
         inline("entrypoint", inlined, MemorySummaries(), noInlinerConfig)
     }

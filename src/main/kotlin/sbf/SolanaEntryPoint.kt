@@ -195,8 +195,12 @@ internal class SolanaProgram private constructor(
                 cfgs.callGraphStructureToDot(ArtifactManagerFactory().outputDir)
             }
 
-            reportFramesOverlappingStackArguments(
-                rules.filter { it.ruleIdentifier.toElfFunctionName() !in missingFunctions },
+            // Runs after `postProcessCFG`, which lowers `__muloti4` calls by inserting `CVT_save_scratch_registers`
+            // before loading spilled arguments through `r5`. The frame scan relies on that call to record
+            // `passesStackArguments` and clear `r5` from the tracked stack registers so those loads are not counted
+            // as frame accesses.
+            reportOversizedFrames(
+                rules.map { RuleEntry(it.ruleIdentifier.toString(), it.ruleIdentifier.toElfFunctionName()) },
                 cfgs,
                 inliningConfig,
             )
@@ -211,40 +215,16 @@ internal class SolanaProgram private constructor(
     }
 }
 
-/**
- * Warns once for each function that overwrites its own locals with stack arguments, naming the [rules] that reach it.
- */
-private fun reportFramesOverlappingStackArguments(
-    rules: List<EcosystemAgnosticRule>,
-    cfgs: SbfCallGraph,
-    inliningConfig: InlinerConfig,
-) {
-    val overlapsByEntry = try {
-        framesOverlappingStackArguments(
-            rules.map { it.ruleIdentifier.toElfFunctionName() },
-            cfgs,
-            inliningConfig,
-        )
+/** Warns once for each function with an oversized frame. See [oversizedFrameAlerts]. */
+private fun reportOversizedFrames(rules: List<RuleEntry>, cfgs: SbfCallGraph, inliningConfig: InlinerConfig) {
+    val alerts = try {
+        oversizedFrameAlerts(rules, cfgs, inliningConfig, SBF_STACK_FRAME_SIZE)
     } catch (checkError: Exception) {
         // The check runs once for all rules and only warns, so a failure must not stop encoding any rule.
-        sbfLogger.warn { "Could not check the frames for overlaps with stack arguments: $checkError" }
+        sbfLogger.warn { "Could not check the stack frames: $checkError" }
         return
     }
-    val rulesByOverlap = rules
-        .flatMap { rule ->
-            overlapsByEntry[rule.ruleIdentifier.toElfFunctionName()].orEmpty()
-                .map { overlap -> overlap to rule.ruleIdentifier.toString() }
-        }
-        .groupBy { (overlap, _) -> overlap.function }
-    for (members in rulesByOverlap.values) {
-        val overlap = members.first().first
-        val alert = try {
-            frameOverlapAlert(overlap, members.map { (_, rule) -> rule })
-        } catch (alertError: Exception) {
-            // Formatting the alert reads DWARF. A failure there must not stop encoding.
-            sbfLogger.warn { "Could not build a Solana alert for the frame of ${overlap.function}: $alertError" }
-            continue
-        }
+    for (alert in alerts) {
         sbfLogger.warn { alert.hint }
         CVTAlertReporter.reportAlert(
             type = CVTAlertType.SOLANA_ENCODING,

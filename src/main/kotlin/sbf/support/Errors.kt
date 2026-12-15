@@ -306,9 +306,12 @@ private fun smashedStackUserInfo(extraSpace: Int) = UserErrorInfo(
     msg = "Current stack size is ${SolanaConfig.StackFrameSize.get()} " +
         "and stack offset exceeded max offset by $extraSpace",
     note = "",
-    help = "Please increase the stack size with option \"-${SolanaConfig.StackFrameSize.name} ${
-        nearestPowerOfTwo(SolanaConfig.StackFrameSize.get() + extraSpace)
-    }\".",
+    help = "On-chain, static stack frames are $SBF_COMPILED_STACK_FRAME_SIZE bytes. " +
+        "Reduce the stack usage of the function to at most $SBF_COMPILED_STACK_FRAME_SIZE bytes " +
+        "(for example by moving large locals to the heap with Box or by splitting the function), " +
+        "or increase the Prover's stack frame size with \"-${SolanaConfig.StackFrameSize.name} ${
+            nearestPowerOfTwo(SolanaConfig.StackFrameSize.get() + extraSpace)
+        }\" (results that depend on stack beyond $SBF_COMPILED_STACK_FRAME_SIZE bytes may not hold on-chain).",
     code = 6000,
 )
 
@@ -346,6 +349,10 @@ private fun heapExhaustedUserInfo(capacity: ULong, reached: BigInteger) = UserEr
     help = heapExhaustedHelp(reached),
     code = 6001,
 )
+
+/** Warning codes of the alerts in OversizedFrameAlert.kt, next to the stack and heap error codes. */
+internal const val FRAME_OVERLAPS_STACK_ARGUMENTS_CODE = 6002
+internal const val FRAME_EXCEEDS_COMPILED_SIZE_CODE = 6003
 
 class UnsupportedCall private constructor(
     val locInst: LocatedSbfInstruction,

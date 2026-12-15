@@ -1,0 +1,2 @@
+Report alert: [6002] Function "rule_oversized_frame" uses at least 5024 bytes of stack, more than the 4096-byte frame it was compiled for, and it passes arguments on the stack (rule_oversized_frame)
+Report alert: [6003] Function "rule_oversized_frame_no_stack_args" uses at least 5008 bytes of stack, more than the 4096-byte frame it was compiled for (rule_oversized_frame_no_stack_args)

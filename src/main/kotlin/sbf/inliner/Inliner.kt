@@ -56,73 +56,64 @@ fun inline(entry: String, newEntry: String, prog: SbfCallGraph, memSummaries: Me
 fun inline(entry: String, prog: SbfCallGraph, memSummaries: MemorySummaries, inlineConfig: InlinerConfig) =
     inline(entry, entry, prog, memSummaries, inlineConfig)
 
-/** A static-frame function that uses stack below its compiled frame and passes arguments on the stack. */
-data class FrameOverlappingStackArguments(val function: String, val lowestAccess: FrameAccess) {
-    val frameBytes: Long get() = -lowestAccess.offset
-}
-
 /**
  * The static-frame functions that [inline] would inline from [entry], in visit order, that use stack below their
- * compiled frame and pass arguments on the stack. See [lowestAccessOverlappingStackArguments].
+ * compiled frame. See [oversizedFrame].
  *
  * [entry] is always checked. A callee is followed only where [inline] would inline it, so never-inlined functions
- * and allocator shims are not checked.
+ * and allocator shims are not checked. An [entry] that [prog] does not define has none.
  *
  * Each function is checked once on its own code, so this must run on [prog] before it is inlined.
  */
-fun framesOverlappingStackArguments(
+fun oversizedFrames(
     entry: String,
     prog: SbfCallGraph,
     inlineConfig: InlinerConfig,
-): List<FrameOverlappingStackArguments> =
-    framesOverlappingStackArguments(listOf(entry), prog, inlineConfig)[entry].orEmpty()
+): List<OversizedFrame> =
+    oversizedFrames(listOf(entry), prog, inlineConfig)[entry].orEmpty()
 
 /**
- * Like [framesOverlappingStackArguments] for a single entry, for every entry in [entries].
+ * Like [oversizedFrames] for a single entry, for every entry in [entries].
  * Each function's frame and inlining rule are checked at most once across all [entries].
  */
-fun framesOverlappingStackArguments(
+fun oversizedFrames(
     entries: Iterable<String>,
     prog: SbfCallGraph,
     inlineConfig: InlinerConfig,
-): Map<String, List<FrameOverlappingStackArguments>> {
+): Map<String, List<OversizedFrame>> {
     if (prog.getGlobals().elf.useDynamicFrames()) {
         return mapOf()
     }
     val callGraph = prog.getCallGraph()
-    val overlapOf = mutableMapOf<String, FrameOverlappingStackArguments?>()
+    val oversizedOf = mutableMapOf<String, OversizedFrame?>()
     val isInlined = mutableMapOf<String, Boolean>()
-    fun overlap(name: String): FrameOverlappingStackArguments? =
-        if (name in overlapOf) {
-            overlapOf[name]
+    fun oversized(name: String): OversizedFrame? =
+        if (name in oversizedOf) {
+            oversizedOf[name]
         } else {
-            prog.getCFG(name)?.lowestAccessOverlappingStackArguments()
-                ?.let { FrameOverlappingStackArguments(name, it) }
-                .also { overlapOf[name] = it }
+            prog.getCFG(name)?.oversizedFrame().also { oversizedOf[name] = it }
         }
     fun inlined(callee: String): Boolean = isInlined.getOrPut(callee) {
         SbfInstruction.Call(callee).isInlinedBy(inlineConfig)
     }
 
-    val results = mutableMapOf<String, List<FrameOverlappingStackArguments>>()
+    val results = mutableMapOf<String, List<OversizedFrame>>()
     for (entry in entries) {
         if (entry in results) {
             continue
         }
         val visited = mutableSetOf<String>()
         val worklist = arrayListOf(entry)
-        val overlaps = mutableListOf<FrameOverlappingStackArguments>()
+        val frames = mutableListOf<OversizedFrame>()
         while (worklist.isNotEmpty()) {
             val name = worklist.removeLast()
             if (!visited.add(name)) {
                 continue
             }
-            overlap(name)?.let { overlaps.add(it) }
-            callGraph[name].orEmpty()
-                .filter { it !in visited && inlined(it) }
-                .forEach { worklist.add(it) }
+            oversized(name)?.let { frames += it }
+            worklist += callGraph[name].orEmpty().filter { it !in visited && inlined(it) }
         }
-        results[entry] = overlaps
+        results[entry] = frames
     }
     return results
 }
