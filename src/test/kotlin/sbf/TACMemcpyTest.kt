@@ -233,6 +233,251 @@ class TACMemcpyTest {
         Assertions.assertEquals(true, verify(tacProg))
     }
 
+    /**
+     * Writes four words on the stack and copies their 32 bytes into a fresh heap object, which is in `r1` when [tail]
+     * adds the rest of the program. Returns the program's TAC.
+     */
+    private fun copyFourWordsToHeap(tail: (MutableSbfBasicBlock) -> Unit): vc.data.CoreTACProgram {
+        val r0 = Value.Reg(SbfRegister.R0)
+        val r1 = Value.Reg(SbfRegister.R1)
+        val r2 = Value.Reg(SbfRegister.R2)
+        val r3 = Value.Reg(SbfRegister.R3)
+        val r10 = Value.Reg(SbfRegister.R10)
+        val cfg = MutableSbfCFG("copyFourWordsToHeap")
+        val b1 = cfg.getOrInsertBlock(Label.Address(1))
+        cfg.setEntry(b1)
+        b1.add(SbfInstruction.Bin(BinOp.MOV, r2, r10, true))
+        b1.add(SbfInstruction.Bin(BinOp.SUB, r2, Value.Imm(200UL), true))
+        for (i in 0 until 4) {
+            b1.add(SbfInstruction.Mem(Deref(8, r2, (8 * i).toShort()), Value.Imm(i.toULong() + 1UL), false))
+        }
+        b1.add(SbfInstruction.Bin(BinOp.MOV, r1, Value.Imm(32UL), true))
+        b1.add(SbfInstruction.Call(name = "__rust_alloc"))
+        b1.add(SbfInstruction.Bin(BinOp.MOV, r1, r0, true))
+        b1.add(SbfInstruction.Bin(BinOp.MOV, r3, Value.Imm(32UL), true))
+        b1.add(SolanaFunction.toCallInst(SolanaFunction.SOL_MEMCPY))
+        tail(b1)
+        b1.add(SbfInstruction.Exit())
+        cfg.normalize()
+        cfg.verify(true)
+        println("$cfg")
+        val tacProg = toTAC(cfg)
+        println(dumpTAC(tacProg))
+        return tacProg
+    }
+
+    @Test
+    fun `memcpy from stack to heap stores only the written words`() {
+        val r1 = Value.Reg(SbfRegister.R1)
+        val r3 = Value.Reg(SbfRegister.R3)
+        val tacProg = copyFourWordsToHeap { b ->
+            for (i in 0 until 4) {
+                b.add(SbfInstruction.Mem(Deref(8, r1, (8 * i).toShort()), r3, true))
+                b.add(SbfInstruction.Assert(Condition(CondOp.EQ, r3, Value.Imm(i.toULong() + 1UL))))
+            }
+        }
+        val cmds = tacProg.code.values.flatten()
+        val copy = cmds.indexOfFirst { it is vc.data.TACCmd.Simple.ByteLongCopy }
+        Assertions.assertEquals(1, cmds.count { it is vc.data.TACCmd.Simple.ByteLongCopy })
+        Assertions.assertEquals(4, cmds.drop(copy).count { it is vc.data.TACCmd.Simple.AssigningCmd.ByteStore })
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    /** The load at offset 3 covers bytes that the stack stores did not assign, so it is proved equal to neither. */
+    @ParameterizedTest
+    @ValueSource(longs = [0L, 1L])
+    fun `a heap load over unwritten copied stack bytes is not proved equal to a stored value`(value: Long) {
+        val r1 = Value.Reg(SbfRegister.R1)
+        val r3 = Value.Reg(SbfRegister.R3)
+        val tacProg = copyFourWordsToHeap { b ->
+            b.add(SbfInstruction.Mem(Deref(8, r1, 3), r3, true))
+            b.add(SbfInstruction.Assert(Condition(CondOp.EQ, r3, Value.Imm(value.toULong()))))
+        }
+        Assertions.assertEquals(false, verify(tacProg))
+    }
+
+    /**
+     * One branch stores a word at `r10 - 200` and the other at `r10 - 196`. The join keeps both overlapping cells, so
+     * byte 4 of the copy lies inside the first cell and starts the second.
+     */
+    @Test
+    fun `memcpy from stack to heap stores a byte that starts an overlapping cell`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(1) {
+                r2 = r10
+                BinOp.SUB(r2, 200)
+                br(CondOp.EQ(r6, 0), 2, 3)
+            }
+            bb(2) {
+                r2[0] = 0x1111
+                goto(4)
+            }
+            bb(3) {
+                r2[4] = 0x2222
+                goto(4)
+            }
+            bb(4) {
+                r1 = 16
+                "__rust_alloc"()
+                r7 = r0
+                r1 = r0
+                r3 = 16
+                "sol_memcpy_"()
+                br(CondOp.EQ(r6, 0), 5, 6)
+            }
+            bb(5) {
+                r3 = r7[0]
+                assert(CondOp.EQ(r3, 0x1111))
+                exit()
+            }
+            bb(6) {
+                r3 = r7[4]
+                assert(CondOp.EQ(r3, 0x2222))
+                exit()
+            }
+        }
+
+        cfg.lowerBranchesIntoAssume()
+        cfg.normalize()
+        cfg.verify(true)
+        val tacProg = toTAC(cfg)
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    /**
+     * `r2` points to `r10 - 200`, which holds one word, or to `r10 - 100`, which holds two 4-byte values. Byte 4 of
+     * the copy lies inside the word but starts the second 4-byte value, so the copy stores it.
+     */
+    @Test
+    fun `memcpy from stack to heap stores a byte that starts a cell for one of two sources`() {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(1) {
+                r2 = r10
+                BinOp.SUB(r2, 200)
+                r2[0] = 0x1111
+                r2 = r10
+                BinOp.SUB(r2, 100)
+                r2[0, 4] = 0x22
+                r2[4, 4] = 0x33
+                br(CondOp.EQ(r6, 0), 2, 3)
+            }
+            bb(2) {
+                r2 = r10
+                BinOp.SUB(r2, 200)
+                goto(4)
+            }
+            bb(3) {
+                r2 = r10
+                BinOp.SUB(r2, 100)
+                goto(4)
+            }
+            bb(4) {
+                r1 = 8
+                "__rust_alloc"()
+                r7 = r0
+                r1 = r0
+                r3 = 8
+                "sol_memcpy_"()
+                br(CondOp.EQ(r6, 0), 5, 6)
+            }
+            bb(5) {
+                r3 = r7[0]
+                assert(CondOp.EQ(r3, 0x1111))
+                exit()
+            }
+            bb(6) {
+                r3 = r7[0, 4]
+                assert(CondOp.EQ(r3, 0x22))
+                r3 = r7[4, 4]
+                assert(CondOp.EQ(r3, 0x33))
+                exit()
+            }
+        }
+
+        cfg.lowerBranchesIntoAssume()
+        cfg.normalize()
+        cfg.verify(true)
+        val tacProg = toTAC(cfg)
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    /**
+     * Copies a heap object with words at offsets 0 and 8 to the stack, then copies the stack to two fresh heap
+     * objects. Runs [tail] with the source object in `r6` and the copies in `r7` and `r8`, and returns its TAC.
+     */
+    private fun copyHeapThroughStack(tail: SbfTestDSL.BlockBuilderScope.() -> Unit): vc.data.CoreTACProgram {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(1) {
+                r1 = 16
+                "__rust_alloc"()
+                r6 = r0
+                r6[0] = 0x1111
+                r6[8] = 0x2222
+                r1 = r10
+                BinOp.SUB(r1, 200)
+                r2 = r6
+                r3 = 16
+                "sol_memcpy_"()
+
+                r1 = 16
+                "__rust_alloc"()
+                r7 = r0
+                r1 = r0
+                r2 = r10
+                BinOp.SUB(r2, 200)
+                r3 = 16
+                "sol_memcpy_"()
+
+                r1 = 16
+                "__rust_alloc"()
+                r8 = r0
+                r1 = r0
+                r2 = r10
+                BinOp.SUB(r2, 200)
+                r3 = 16
+                "sol_memcpy_"()
+
+                tail()
+                exit()
+            }
+        }
+        cfg.normalize()
+        cfg.verify(true)
+        val tacProg = toTAC(cfg)
+        println(dumpTAC(tacProg))
+        return tacProg
+    }
+
+    /**
+     * Reading byte 1 of the source object gives it a cell, and the copy into the stack takes that cell along, so the
+     * copies out of the stack store byte 1.
+     */
+    @Test
+    fun `memcpy from heap to stack to heap keeps a byte read from the source`() {
+        val tacProg = copyHeapThroughStack {
+            r4 = r6[1, 1]
+            r5 = r7[1, 1]
+            assert(CondOp.EQ(r4, r5))
+        }
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    /**
+     * Byte 1 of the stack copy lies inside the cell of the word at offset 0, so each copy out of the stack gives it a
+     * fresh arbitrary value, although the stack variable of that byte holds the source's byte 1.
+     */
+    @Test
+    fun `memcpy from heap to stack to heap does not keep a byte inside a cell`() {
+        val tacProg = copyHeapThroughStack {
+            r4 = r7[1, 1]
+            r5 = r8[1, 1]
+            assert(CondOp.EQ(r4, r5))
+        }
+        Assertions.assertEquals(false, verify(tacProg))
+    }
+
     @Test
     fun test04() {
         // memcpy from heap to stack

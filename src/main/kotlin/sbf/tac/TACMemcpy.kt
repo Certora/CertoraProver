@@ -106,9 +106,8 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
 /** Emit TAC code for memcpy from non-stack to stack **/
 context(SbfCFGToTAC<TNum, TOffset, TFlags>)
 internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> memcpyNonStackToStack(
-    info: TACMemSplitter.MixedRegionsMemTransferInfo
+    info: TACMemSplitter.NonStackToStackTransferInfo
 ): List<TACCmd.Simple> {
-    check(info.isDestStack) {"precondition for memcpyNonStackToStack"}
 
     val dstRange = info.stack
     val len = info.length
@@ -119,7 +118,7 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
     val cmds = mutableListOf<TACCmd.Simple>()
     cmds += Debug.startFunction("memcpy", "(dst=Stack$dstRange, src=non-stack, len=$len)")
 
-    val havocMap = (info.locationsToHavoc as TACMemSplitter.HavocScalars).vars
+    val havocMap = info.locationsToHavoc.vars
     when (havocMap.size) {
         0    -> {}
         1    -> cmds += havocScalars(havocMap.toList().single().second)
@@ -152,9 +151,8 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
 /** Emit TAC code for `memcpy` from stack to non-stack **/
 context(SbfCFGToTAC<TNum, TOffset, TFlags>)
 internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANodeFlags<TFlags>> memcpyStackToNonStack(
-    info: TACMemSplitter.MixedRegionsMemTransferInfo
+    info: TACMemSplitter.StackToNonStackTransferInfo
 ): List<TACCmd.Simple> {
-    check(!info.isDestStack) {"precondition for memcpyStackToNonStack"}
 
     val srcRange = info.stack
     val len = info.length
@@ -166,13 +164,24 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
     cmds += Debug.startFunction("memcpy", "(dst=non-stack, src=Stack$srcRange, len=$len)")
     cmds += withWritableByteMap(info.byteMap, "memcpyStackToNonStack") { byteMapVar ->
         val inner = mutableListOf<TACCmd.Simple>()
-        inner += havocByteMapLocation(
-            (info.locationsToHavoc as TACMemSplitter.HavocMapBytes).vars,
-            byteMapVar,
-            sbfTacB.mkVar(SbfRegister.R1),
-        )
+        inner += havocByteMapLocation(info.locationsToHavoc.vars, byteMapVar, dstReg)
+        if (info.cellInteriors.isNotEmpty()) {
+            // one fresh arbitrary value per byte of the destination, overwritten below where a cell starts
+            val arbitrary = vFac.getByteMapVar("memcpyCellInteriors").tacVar
+            inner += havoc(arbitrary)
+            inner += TACCmd.Simple.ByteLongCopy(
+                dstReg,
+                sbfTacB.mkConst(0L),
+                sbfTacB.mkConst(len),
+                byteMapVar.tacVar,
+                arbitrary
+            )
+        }
         // for each source byte we create an ite to resolve the actual byte and stores in the destination map
         for (i in 0 until len) {
+            if (i in info.cellInteriors) {
+                continue
+            }
             // create an ite that accesses to the right byte at the source
             val stackLocs = srcRange.map {
                 it.key to vFac.getByteStackVar(PTAOffset(it.value.lb + i)).tacVar.asSym()

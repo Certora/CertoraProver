@@ -779,14 +779,13 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
                 // CASE 2: stack to stack
                 memcpyStackToStack(info)
             }
-            is TACMemSplitter.MixedRegionsMemTransferInfo -> {
-                if (info.isDestStack) {
-                    // CASE 3: from non-stack to stack
-                    memcpyNonStackToStack(info)
-                } else {
-                    // CASE 4: from stack to non-stack
-                    memcpyStackToNonStack(info)
-                }
+            is TACMemSplitter.NonStackToStackTransferInfo -> {
+                // CASE 3: from non-stack to stack
+                memcpyNonStackToStack(info)
+            }
+            is TACMemSplitter.StackToNonStackTransferInfo -> {
+                // CASE 4: from stack to non-stack
+                memcpyStackToNonStack(info)
             }
         }
 

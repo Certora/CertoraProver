@@ -623,24 +623,53 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                 }.toMap()
 
                 val nonStackC = nonStackSc.concretize()
+                val byteMap = TACMemSplitter.ByteMapTarget.Base(vFac.getByteMapVar(nonStackC))
 
-                TACMemSplitter.MixedRegionsMemTransferInfo(
-                    TACMemSplitter.ByteMapTarget.Base(vFac.getByteMapVar(nonStackC)),
-                    stackMap,
-                    isDstStack,
-                    len,
-                    if (isDstStack) {
+                if (isDstStack) {
+                    TACMemSplitter.NonStackToStackTransferInfo(
+                        byteMap,
+                        stackMap,
+                        len,
                         getVarsToHavocAsStack(memInfo.killedFields, stackPtrOffset)
-                    } else {
-                        getVarsToHavocAsNonStack(memInfo.killedFields, nonStackC.getOffset())
-                    }
-                )
+                    )
+                } else {
+                    TACMemSplitter.StackToNonStackTransferInfo(
+                        byteMap,
+                        stackMap,
+                        len,
+                        getVarsToHavocAsNonStack(memInfo.killedFields, nonStackC.getOffset()),
+                        cellInteriors(stackSc.getNode(), stackSc.getOffset().toLongList(), len)
+                    )
+                }
             } else {
                 TACMemSplitter.UnsupportedMemTransferInfo
             }
         }
     }
 
+
+    /**
+     * The bytes of a [len]-byte copy out of [stack] that lie strictly inside a stack cell and start no cell, as offsets
+     * from the start of the copy, for every start in [starts]. The stack variable of such a byte is not the current
+     * content of any cell.
+     *
+     * With [SolanaConfig.optimisticOverlaps], a join keeps both cells of an overlapping pair, so an exact node can hold
+     * a cell that starts inside another. That byte is not in the result, and the copy still stores it.
+     */
+    private fun cellInteriors(stack: PTANode<TFlags>, starts: List<Long>, len: Long): Set<Long> {
+        if (!stack.isExactNode() || starts.isEmpty()) {
+            return setOf()
+        }
+        return starts.map { start ->
+            val cells = stack.getLinksInRange(PTAOffset(start), len, isStrict = false).map { it.field }
+            val interiors = cells.flatMap { cell ->
+                val first = maxOf(cell.offset.v + 1, start)
+                val last = minOf(cell.offset.v + cell.size - 1, start + len - 1)
+                (first..last).map { it - start }
+            }
+            interiors.toSet() - cells.map { it.offset.v - start }.toSet()
+        }.reduce { common, interiors -> common intersect interiors }
+    }
 
     /**
      *  Create [TACMemSplitter.MemsetInfo] object from [PTAMemsetInstInfo]

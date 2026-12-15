@@ -319,18 +319,24 @@ where TNum : INumValue<TNum>,
                 val stackOffsets = (stackType as SbfType.PointerType.Stack<TNum, TOffset>).offset.toLongList()
                 val nonStackTarget = nonStackTarget(nonStackType, nonStackReg, 0L)
                     ?: return TACMemSplitter.UnsupportedMemTransferInfo
-                val havoc: TACMemSplitter.HavocMemLocations = if (isDstStack) {
-                    TACMemSplitter.HavocScalars(mapOf())
+                val stack = buildStackSliceMap(stackOffsets, r10Offset, len)
+                if (isDstStack) {
+                    TACMemSplitter.NonStackToStackTransferInfo(
+                        nonStackTarget,
+                        stack,
+                        len,
+                        TACMemSplitter.HavocScalars(mapOf())
+                    )
                 } else {
-                    TACMemSplitter.HavocMapBytes(listOf())
+                    TACMemSplitter.StackToNonStackTransferInfo(
+                        nonStackTarget,
+                        stack,
+                        len,
+                        TACMemSplitter.HavocMapBytes(listOf()),
+                        // The scalar domain has no stack cells, so the copy stores every byte.
+                        cellInteriors = setOf()
+                    )
                 }
-                TACMemSplitter.MixedRegionsMemTransferInfo(
-                    nonStackTarget,
-                    buildStackSliceMap(stackOffsets, r10Offset, len),
-                    isDstStack,
-                    len,
-                    havoc
-                )
             }
         }
     }
@@ -521,7 +527,8 @@ where TNum : INumValue<TNum>,
      * pair. The slice spans `[offset, offset + length - 1]`.
      *
      * Used to construct the `source` / `destination` / `stack` fields of [TACMemSplitter.StackMemTransferInfo]
-     * and [TACMemSplitter.MixedRegionsMemTransferInfo], where keys are r10-relative.
+     * and [TACMemSplitter.NonStackToStackTransferInfo] / [TACMemSplitter.StackToNonStackTransferInfo], where keys are
+     * r10-relative.
      */
     private fun buildStackSliceMap(
         stackOffsets: List<Long>,

@@ -177,28 +177,29 @@ interface TACMemSplitter {
         val locationsToHavoc: HavocMapBytes): MemTransferInfo()
 
     /**
-     * Transfer memory from non-stack to stack, or vice-versa.
-     */
-    class MixedRegionsMemTransferInfo (
+     * Transfer memory from non-stack to stack
+     **/
+    class NonStackToStackTransferInfo(
         val byteMap: ByteMapTarget,
         val stack: Map<PTAOffset, StackSlice>,
-        /// To know the direction of the transfer. If true then from non-stack to stack
-        val isDestStack: Boolean,
         val length: Long,
-        val locationsToHavoc: HavocMemLocations
-    ): MemTransferInfo() {
-        init {
-            if (isDestStack) {
-                check(locationsToHavoc is HavocScalars) {
-                    "precondition of MixedRegionsMemTransferInfo failed (1)"
-                }
-            } else {
-                check(locationsToHavoc is HavocMapBytes) {
-                    "precondition of MixedRegionsMemTransferInfo failed (2)"
-                }
-            }
-        }
-    }
+        val locationsToHavoc: HavocScalars
+    ): MemTransferInfo()
+
+    /**
+     * Transfer memory from stack to non-stack
+     *
+     * @param cellInteriors the copied bytes, as offsets from the start of the copy, that lie inside a stack cell
+     * without starting one, for every possible source slice. The stack variables of those bytes do not hold the
+     * cell's bytes, so the copy gives them arbitrary values.
+     **/
+    class StackToNonStackTransferInfo(
+        val byteMap: ByteMapTarget,
+        val stack: Map<PTAOffset, StackSlice>,
+        val length: Long,
+        val locationsToHavoc: HavocMapBytes,
+        val cellInteriors: Set<Long>
+    ): MemTransferInfo()
 
     /** Class to represent `sol_memcpy` instructions that cannot be translated to TAC **/
     object UnsupportedMemTransferInfo: MemTransferInfo()
