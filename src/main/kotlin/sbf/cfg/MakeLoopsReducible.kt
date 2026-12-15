@@ -137,22 +137,27 @@ private fun splitLoop(cfg: MutableSbfCFG, loop: MultiEntryLoop) {
             pred.addSucc(block(copyOrSelf(succ.getLabel())))
         }
     }
-    val copies = copyOf.values.map(::block)
-    (copies + copies.flatMap { it.getMutableSuccs() })
-        .distinctBy { it.getLabel() }
-        .forEach { splitConditionalEdgesInto(cfg, it) }
-}
 
-/**
- * Gives each conditional jump into [b] a block of its own when [b] has several predecessors, as
- * [MutableSbfCFG.lowerBranchesIntoAssume] does. Passes that move instructions of a block with several predecessors
- * into those predecessors, such as [unhoistStoresAndLoads] and [unhoistCalltraceFunctions], rely on each of them
- * going to the block on every path.
- */
-private fun splitConditionalEdgesInto(cfg: MutableSbfCFG, b: MutableSbfBasicBlock) {
-    if (b.getPreds().size > 1) {
-        b.getMutablePreds()
-            .filter { it.getTerminator() is SbfInstruction.Jump.ConditionalJump }
-            .forEach { cfg.splitConditionalEdge(it, b) }
+    /**
+     * Gives each conditional jump into [b] a block of its own when [b] has several predecessors, as
+     * [MutableSbfCFG.lowerBranchesIntoAssume] does. Passes that move instructions of a block with several
+     * predecessors into those predecessors, such as [unhoistStoresAndLoads] and [unhoistCalltraceFunctions], rely
+     * on each of them going to the block on every path.
+     */
+    fun splitConditionalEdgesInto(b: MutableSbfBasicBlock) {
+        if (b.getPreds().size > 1) {
+            b.getMutablePreds()
+                .filter { it.getTerminator() is SbfInstruction.Jump.ConditionalJump }
+                .forEach { cfg.splitConditionalEdge(it, b) }
+        }
     }
+
+    // Each predecessor of an original goes to either the original or its copy, so neither gains a predecessor.
+    // Only the blocks the copies jump to without copying them can gain a predecessor, and only the loop exits a
+    // conditional one.
+    val copyLabels = copyOf.values.toSet()
+    copyLabels.flatMap { block(it).getMutableSuccs() }
+        .filter { it.getLabel() !in copyLabels }
+        .distinctBy { it.getLabel() }
+        .forEach(::splitConditionalEdgesInto)
 }

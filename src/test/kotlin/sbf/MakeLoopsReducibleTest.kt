@@ -334,16 +334,17 @@ class MakeLoopsReducibleTest {
 
     @Test
     fun `a block that a conditional jump goes to keeps a single predecessor`() {
-        val cfg = twoEntryLoopWithCalltraceExits()
-        cfg.normalize()
-        cfg.lowerBranchesIntoAssume()
-        makeLoopsReducible(cfg)
-        cfg.verify(true)
-        Assertions.assertTrue(isReducible(cfg))
-        val conditionalTargetsWithSeveralPreds = cfg.getBlocks().values.filter { b ->
-            b.getPreds().size > 1 && b.getPreds().any { it.getTerminator() is SbfInstruction.Jump.ConditionalJump }
+        listOf(twoEntryLoopWithCalltraceExits(), nestedTwoEntryLoop()).forEach { cfg ->
+            cfg.normalize()
+            cfg.lowerBranchesIntoAssume()
+            makeLoopsReducible(cfg)
+            cfg.verify(true)
+            Assertions.assertTrue(isReducible(cfg))
+            val conditionalTargetsWithSeveralPreds = cfg.getBlocks().values.filter { b ->
+                b.getPreds().size > 1 && b.getPreds().any { it.getTerminator() is SbfInstruction.Jump.ConditionalJump }
+            }
+            Assertions.assertEquals(listOf<SbfBasicBlock>(), conditionalTargetsWithSeveralPreds)
         }
-        Assertions.assertEquals(listOf<SbfBasicBlock>(), conditionalTargetsWithSeveralPreds)
     }
 
     @Test
