@@ -90,10 +90,14 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
 
     val regsToSave = SbfRegister.registersToSaveOrRestore
 
-    val savedVars = regsToSave.map { reg ->
-        vFac.mkFreshIntVar(prefix = "saved_r${reg.value}").also {
-            scratchRegVars.add(it)
-        }
+    fun mkSavedVars() = regsToSave.map { reg -> vFac.mkFreshIntVar(prefix = "saved_r${reg.value}") }
+
+    val callId = inst.metaData.getVal(SbfMeta.CALL_ID)
+    val savedVars = if (callId != null) {
+        // The matching restore finds these variables by `callId`, see [SbfCFGToTAC.scratchRegVarsByCallId]
+        scratchRegVarsByCallId.getOrPut(callId) { mkSavedVars() }
+    } else {
+        mkSavedVars().also { scratchRegVars.addAll(it) }
     }
 
     val startInlineAnnot = inst.toStartInlinedAnnotation(locInst)?.let {
@@ -170,16 +174,22 @@ internal fun<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags: IPTANod
 
     val regsToRestore = SbfRegister.registersToSaveOrRestore
 
-    val n = regsToRestore.size
-    if (scratchRegVars.size < n) {
-        throw TACTranslationError("number of save/restore does not match")
-    }
-
     // If the call doesn't have this metadata then by assuming 0 the call won't appear in the calltrace.
     val calleeSize = inst.metaData.getVal(SbfMeta.INLINED_FUNCTION_SIZE)?: 0UL
 
-    // Pop n vars (LIFO order: v10, v9, v8, v7, v6), then reverse to align with scratchRegisters order
-    val savedVars = (0 until n).map { scratchRegVars.removeLast() }.reversed()
+    val callId = inst.metaData.getVal(SbfMeta.CALL_ID)
+    val savedVars = if (callId != null) {
+        // Read the variables written by the save with the same id, whatever was translated in between
+        scratchRegVarsByCallId[callId]
+            ?: throw TACTranslationError("no save of scratch registers found for the restore with call id $callId")
+    } else {
+        val n = regsToRestore.size
+        if (scratchRegVars.size < n) {
+            throw TACTranslationError("number of save/restore does not match")
+        }
+        // Pop n vars (LIFO order: v10, v9, v8, v7, v6), then reverse to align with scratchRegisters order
+        (0 until n).map { scratchRegVars.removeLast() }.reversed()
+    }
 
     val endInlineAnnot = inst.toEndInlineAnnotation()?.let {
         listOf(

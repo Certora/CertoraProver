@@ -145,7 +145,17 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
     // instruction level than rebuilding invariants at the instruction level with [memoryAnalysis]
     val sbfTypesFac = ConstantSetSbfTypeFactory(SolanaConfig.ScalarMaxVals.get().toULong())
     val types: IRegisterTypes<TNumAdaptiveScalarAnalysis, TOffsetAdaptiveScalarAnalysis>
-    // Stack of scratch registers
+    /**
+     * TAC variables that hold the scratch registers saved by `__CVT_save_scratch_registers`, keyed by the
+     * [SbfMeta.CALL_ID] that a save shares with its matching `__CVT_restore_scratch_registers`.
+     *
+     * Pairing by id rather than by a stack filled in translation order matters when a save has no reachable restore
+     * (e.g., an inlined callee that always panics, kept when [SolanaConfig.AssertOnPanic] is enabled).
+     * With a stack, the variables of that save are never popped, and a restore on another path that is translated
+     * later reads them even though they are not defined on its path.
+     */
+    val scratchRegVarsByCallId: MutableMap<ULong, List<TACSymbol.Var>> = mutableMapOf()
+    // Stack of scratch registers. Only used by save/restore pairs without [SbfMeta.CALL_ID]
     val scratchRegVars: ArrayList<TACSymbol.Var> = arrayListOf()
     // To model clock syscalls
     val clock: Clock = Clock { prefix -> vFac.mkFreshIntVar(prefix = prefix) }
@@ -1357,8 +1367,11 @@ internal class SbfCFGToTAC<TNum: INumValue<TNum>, TOffset: IOffset<TOffset>, TFl
             }
         }
 
-        // We need to traverse in depth-first search in order to encode correctly
-        // __CVT_restore_scratch_registers.
+        // We translate a block only after one of its predecessors, so that each __CVT_save_scratch_registers is
+        // translated before its __CVT_restore_scratch_registers. For a pair with [SbfMeta.CALL_ID], which every
+        // producer attaches today, the encoding of the restore does not otherwise depend on the traversal order, see
+        // [scratchRegVarsByCallId]. A pair without it falls back to the [scratchRegVars] stack, which still relies on
+        // this depth-first order.
         val worklist = ArrayList<SbfBasicBlock>()
         val visited: MutableSet<Label> = mutableSetOf(entry.getLabel())
         worklist.add(entry)
