@@ -31,6 +31,7 @@ from types import SimpleNamespace
 import tarfile
 import csv
 import time
+import uuid
 import requests
 import urllib3.util
 from strenum import StrEnum
@@ -40,7 +41,7 @@ from rich.console import Console
 scripts_dir_path = Path(__file__).parent.resolve()  # containing directory
 sys.path.insert(0, str(scripts_dir_path))
 
-from CertoraProver.certoraContextValidator import KEY_ENV_VAR
+from CertoraProver.certoraContextValidator import KEY_ENV_VAR, is_api_key
 from Mutate import mutateConstants as MConstants
 from Shared import certoraUtils as Util
 from Shared.certoraLogging import LoggingManager
@@ -649,12 +650,14 @@ class WebFetcher:
     query-parameter credential.
     """
 
-    # Matches a job id embedded in one of the three URL shapes a caller can pass in:
+    # Matches a job id embedded in one of the four URL shapes a caller can pass in:
     # a legacy `/output/{user_id}/{job_id}` report link, a legacy `/jobStatus/{user_id}/{job_id}`
-    # status link, or a current `/v1/domain/jobs/{job_id}` read link. The legacy shapes must keep
-    # parsing, because `--orig_run` accepts a URL a user pasted from a run that predates this change.
+    # status link, a current `/v1/domain/jobs/{job_id}` read link, or an app
+    # `/orgs/{org}/jobs/{job_id}/report` link. The legacy shapes must keep parsing, because `--orig_run`
+    # accepts a URL a user pasted from a run that predates this change.
     JOB_ID_PATTERN = re.compile(
         r"^/(?:output|jobStatus)/\d+/([0-9a-fA-F]+)/?$|^/v1/domain/jobs/([0-9a-fA-F-]+)/?$"
+        r"|^/orgs/[a-zA-Z0-9_\-]+/jobs/([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?:/report)?/?$"
     )
 
     def __init__(self, _web_utils: WebUtils, debug: bool = False):
@@ -668,14 +671,14 @@ class WebFetcher:
 
     @classmethod
     def extract_job_id(cls, url: str) -> str:
-        """Extracts the job id from a report URL, in whichever of the three known shapes it has."""
+        """Extracts the job id from a report URL, in whichever of the four known shapes it has."""
         url_path = cls.get_url_path(url)
         if not url_path:
             raise Util.CertoraUserInputError(f"Invalid URL was provided: {url}")
         match = cls.JOB_ID_PATTERN.match(url_path)
         if not match:
             raise Util.CertoraUserInputError(f"Unknown URL was provided: {url}")
-        return match.group(1) or match.group(2)
+        return next(group for group in match.groups() if group)
 
     @classmethod
     def build_job_url(cls, url: str, suffix: str = "") -> str:
@@ -743,6 +746,9 @@ class MutateApp:
             self.get_args(args_list)
         self.read_conf_file()
         self.server = self.config_server()
+        if self.orig_run:
+            # Fail early for a dev-zeus link and a server that it cannot use.
+            self.orig_run_fetch_url()
 
     def is_soroban_run(self) -> bool:
         """
@@ -791,10 +797,31 @@ class MutateApp:
                 return default
             elif MConstants.DEV_DOTCOM in self.orig_run:
                 return MConstants.DEV
+            elif MConstants.DEV_ZEUS_DOTCOM in self.orig_run:
+                # dev-zeus serves two servers. orig_run_fetch_url() asks for --server.
+                return default
             else:
                 raise Util.CertoraUserInputError(f"{self.orig_run} link has an unsupported domain.")
         else:
             return default
+
+    def orig_run_fetch_url(self) -> str:
+        """
+        WebFetcher.build_job_url() finds the API host of a job from the host of its link. The app host
+        dev-zeus.certora.com serves two servers, so this returns the --orig_run link with the site host of the
+        chosen server. self.orig_run keeps the link of the user, because the CLI shows it and stores it.
+        """
+        if not self.orig_run:
+            raise Util.ImplementationError("URL for original run is null")
+        if urllib3.util.parse_url(self.orig_run).host != MConstants.DEV_ZEUS_DOTCOM:
+            return self.orig_run
+        site_hosts = {MConstants.STAGING: MConstants.STAGING_DOTCOM, MConstants.DEV: MConstants.DEV_DOTCOM}
+        site_host = site_hosts.get(self.server or "")
+        if site_host is None:
+            raise Util.CertoraUserInputError(
+                f"{self.orig_run} is a {MConstants.DEV_ZEUS_DOTCOM} link. You cannot use it with the server "
+                f"{self.server}. Set --server to {MConstants.STAGING} or {MConstants.DEV}.")
+        return self.orig_run.replace(MConstants.DEV_ZEUS_DOTCOM, site_host, 1)
 
     def checks_before_settings_defaults(self) -> None:
         # if not self.orig_run:
@@ -838,7 +865,7 @@ class MutateApp:
         if not self.orig_run:
             raise Util.ImplementationError("URL for original run is null")
         web_utils = WebUtils(SimpleNamespace(**vars(self)))
-        zip_output_url = WebFetcher.build_job_url(self.orig_run, "/f/outputs")
+        zip_output_url = WebFetcher.build_job_url(self.orig_run_fetch_url(), "/f/outputs")
         response = web_utils.get_response_with_timeout(zip_output_url, stream=True,
                                                        headers=auth_headers(zip_output_url))
         if not response:
@@ -1709,7 +1736,8 @@ class MutateApp:
 
         if not valid_rule_names:
             if original_result.mutant_job.link:
-                Console().print(f"\n\n{Util.print_rich_link(original_result.mutant_job.link)}\n")
+                link = link_for_key(original_result.mutant_job.link)
+                Console().print(f"\n\n{Util.print_rich_link(link)}\n")
             raise MutUtil.EmptyMutationReport("No valid rules in original report")
 
         filtered_mutation_results: List[dict] = []  # Doesn't include rules that failed on original
@@ -1752,7 +1780,7 @@ class MutateApp:
             raise RuntimeError(f"invalid server response, mutation test failed: {resp_obj}")
 
         mutation_url = resp_obj.get("mutationUrl")
-        self.mutation_url = mutation_url if isinstance(mutation_url, str) else ''
+        self.mutation_url = Util.get_app_url(mutation_url) if isinstance(mutation_url, str) else ''
         return resp_obj[MConstants.ID], resp_obj[MConstants.COLLECT_SIGNED_URL]
 
     @staticmethod
@@ -1998,6 +2026,26 @@ def auth_headers(url: str) -> UserDict:
     api_domain = Util.get_api_domain(f"{parsed_url.scheme}://{parsed_url.netloc}")
     return UserDict({**Util.api_headers(os.getenv(KEY_ENV_VAR, ''), api_domain),
                      "Content-Type": "application/json"})
+
+
+def link_for_key(link: str) -> str:
+    """
+    @param link: a report link of a job in one of the shapes of WebFetcher.JOB_ID_PATTERN
+    @return: for a Zeus API key, the app report link of the job. For a legacy key, a server with no app, or a link
+    with no job id, the link unchanged.
+    """
+    if not is_api_key(os.getenv(KEY_ENV_VAR, '')):
+        return link
+    try:
+        job_uuid = uuid.UUID(WebFetcher.extract_job_id(link))
+    except (Util.CertoraUserInputError, ValueError):
+        return link
+    parsed_url = urllib3.util.parse_url(link)
+    site_domain = f"{parsed_url.scheme}://{parsed_url.host}"
+    app_domain = Util.replace_host(site_domain, Util.APP_HOSTS)
+    if app_domain == site_domain and parsed_url.host not in Util.APP_HOSTS.values():
+        return link
+    return f"{app_domain}/orgs/default/jobs/{job_uuid}/report"
 
 
 def download_report_file(report_url: str, filename: str) -> bool:

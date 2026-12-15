@@ -42,6 +42,14 @@ validation_logger = logging.getLogger("validation")
 KEY_ENV_VAR = "CERTORAKEY"
 API_KEY_RE = re.compile(r'^[A-Za-z0-9_-]{69}$')
 
+
+def is_api_key(key: str) -> bool:
+    """
+    @return: True if key is a Zeus API key, False for a legacy key or any other value. The function prints nothing.
+    """
+    return API_KEY_RE.match(key) is not None
+
+
 # Set once the legacy-key advisory in validate_certora_key() has fired. A mutate run calls
 # validate_certora_key() once per mutant, and the advisory must reach the user once per process,
 # not once per mutant.
@@ -935,7 +943,7 @@ def validate_certora_key() -> str:
         raise Util.CertoraUserInputError(f"The environment variable {KEY_ENV_VAR} does not contain a Certora key.\n"
                                          f"To get a free Certora key please visit {Util.KEY_SIGNUP_URL}")
 
-    if API_KEY_RE.match(key):
+    if is_api_key(key):
         return key
     if re.match(r'^[0-9A-Fa-f]+$', key) and len(key) in Util.LEGAL_CERTORA_KEY_LENGTHS:
         global _legacy_key_advisory_shown

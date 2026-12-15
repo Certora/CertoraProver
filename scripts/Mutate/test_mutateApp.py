@@ -23,8 +23,10 @@ from unittest.mock import MagicMock, patch
 from Mutate import mutateApp
 from Mutate import mutateConstants as MConstants
 from Shared import certoraUtils as Util
+from Shared import certoraValidateFuncs as Vf
 
 APP_MUTATION = "https://app.example.com/mutations/m1"
+JOB_UUID = "0f6e2b1c-3a4d-4e5f-8a9b-0c1d2e3f4a5b"
 
 
 def notification_after_initiate(resp_obj: Dict[str, Any]) -> str:
@@ -58,6 +60,94 @@ class TestMutationAppLink(unittest.TestCase):
                 output = notification_after_initiate(resp_obj)
                 self.assertIn(f"progress at {MConstants.MUTATION_DASHBOARD_PRODUCTION}\n", output)
 
+    def test_legacy_host_in_mutation_url_moves_to_app(self) -> None:
+        output = notification_after_initiate({"mutationUrl": "https://prover.certora.com/orgs/acme/mutations/m1"})
+        self.assertIn("progress at https://app.certora.com/orgs/acme/mutations/m1\n", output)
+
+
+def app_with_orig_run(orig_run: str, server: Any = None) -> mutateApp.MutateApp:
+    """Runs MutateApp.__init__ with the given --orig_run link and --server, and no conf file."""
+    def set_args(app: mutateApp.MutateApp, _args_list: List[str]) -> None:
+        app.orig_run = orig_run
+        app.server = server
+
+    with patch.object(mutateApp.MutateApp, "get_args", set_args), \
+            patch.object(mutateApp.MutateApp, "read_conf_file"):
+        return mutateApp.MutateApp(["--orig_run", orig_run])
+
+
+class TestOrigRunAppLinks(unittest.TestCase):
+    def test_validator_accepts_app_and_legacy_report_links(self) -> None:
+        for url in [f"https://app.certora.com/orgs/acme/jobs/{JOB_UUID}/report",
+                    f"https://app.certora.com/orgs/acme/jobs/{JOB_UUID}",
+                    f"https://dev-zeus.certora.com/orgs/acme/jobs/{JOB_UUID}/report/",
+                    "https://prover.certora.com/output/1/abc123?anonymousKey=k"]:
+            with self.subTest(url=url):
+                self.assertEqual(Vf.validate_orig_run(url), url)
+
+    def test_validator_rejects_other_hosts_and_paths(self) -> None:
+        for url in [f"https://example.com/orgs/acme/jobs/{JOB_UUID}/report",
+                    "https://app.certora.com/orgs/acme/jobs/abc123/report",
+                    f"https://app.certora.com/orgs/acme/jobs/{JOB_UUID.replace('-', 'x')}/report",
+                    f"https://app.certora.com/orgs/a.b/jobs/{JOB_UUID}/report",
+                    f"https://app.certora.com/orgs/acme/jobs/{JOB_UUID}/rules"]:
+            with self.subTest(url=url), self.assertRaises(Util.CertoraUserInputError):
+                Vf.validate_orig_run(url)
+
+    def test_app_link_on_production_reads_the_production_api(self) -> None:
+        app = app_with_orig_run(f"https://app.certora.com/orgs/acme/jobs/{JOB_UUID}/report")
+        self.assertEqual(app.server, MConstants.PRODUCTION)
+        self.assertEqual(mutateApp.WebFetcher.build_job_url(app.orig_run_fetch_url(), "/f/outputs"),
+                         f"https://data-api.certora.com/v1/domain/jobs/{JOB_UUID}/f/outputs")
+
+    def test_dev_zeus_link_reads_the_api_of_the_chosen_server(self) -> None:
+        cases = [(MConstants.STAGING, "data-api-stg.certora.com"), (MConstants.DEV, "data-api-dev.certora.com")]
+        for server, api_host in cases:
+            with self.subTest(server=server):
+                url = f"https://dev-zeus.certora.com/orgs/acme/jobs/{JOB_UUID}/report"
+                app = app_with_orig_run(url, server)
+                self.assertEqual(mutateApp.WebFetcher.build_job_url(app.orig_run_fetch_url()),
+                                 f"https://{api_host}/v1/domain/jobs/{JOB_UUID}")
+                # The CLI shows and stores the link of the user.
+                self.assertEqual(app.orig_run, url)
+
+    def test_dev_zeus_link_needs_staging_or_dev_server(self) -> None:
+        for server in [None, MConstants.PRODUCTION]:
+            with self.subTest(server=server), self.assertRaises(Util.CertoraUserInputError):
+                app_with_orig_run(f"https://dev-zeus.certora.com/orgs/acme/jobs/{JOB_UUID}/report", server)
+
+    def test_legacy_link_is_unchanged(self) -> None:
+        url = "https://vaas-stg.certora.com/output/1/abc123"
+        app = app_with_orig_run(url)
+        self.assertEqual((app.server, app.orig_run), (MConstants.STAGING, url))
+        self.assertEqual(mutateApp.WebFetcher.build_job_url(url),
+                         "https://data-api-stg.certora.com/v1/domain/jobs/abc123")
+
+
+class TestLinkForKey(unittest.TestCase):
+    JOB_HEX = JOB_UUID.replace("-", "")
+
+    def link(self, key: str, link: str) -> str:
+        with patch.dict(os.environ, {mutateApp.KEY_ENV_VAR: key}):
+            return mutateApp.link_for_key(link)
+
+    def test_api_key_gets_the_app_report_link(self) -> None:
+        cases = [(f"https://prover.certora.com/jobStatus/1/{self.JOB_HEX}?anonymousKey=k", "app.certora.com"),
+                 (f"https://vaas-stg.certora.com/output/1/{self.JOB_HEX}", "dev-zeus.certora.com"),
+                 (f"https://app.certora.com/orgs/acme/jobs/{JOB_UUID}/report", "app.certora.com")]
+        for link, app_host in cases:
+            with self.subTest(link=link):
+                self.assertEqual(self.link("a" * 69, link),
+                                 f"https://{app_host}/orgs/default/jobs/{JOB_UUID}/report")
+
+    def test_legacy_key_and_other_links_are_unchanged(self) -> None:
+        cases = [("0" * 32, f"https://prover.certora.com/output/1/{self.JOB_HEX}"),
+                 ("a" * 69, f"https://custom.certora.com/output/1/{self.JOB_HEX}"),
+                 ("a" * 69, "https://prover.certora.com/unknown")]
+        for key, link in cases:
+            with self.subTest(key=key, link=link):
+                self.assertEqual(self.link(key, link), link)
+
 
 class TestGithubOidcHeaders(unittest.TestCase):
     def test_token_audience_is_the_data_api_host_of_the_url(self) -> None:
@@ -66,6 +156,23 @@ class TestGithubOidcHeaders(unittest.TestCase):
             headers = mutateApp.auth_headers("https://app.certora.com/output/1/abc?anonymousKey=k")
         self.assertEqual(headers["Authorization"], "Bearer oidc")
         get_token.assert_called_once_with("https://data-api.certora.com/ci/github")
+
+    def test_orig_run_download_uses_chosen_server_for_oidc(self) -> None:
+        for server, host in [(MConstants.STAGING, "data-api-stg.certora.com"),
+                             (MConstants.DEV, "data-api-dev.certora.com")]:
+            with self.subTest(server=server):
+                app = app_with_orig_run(f"https://dev-zeus.certora.com/orgs/acme/jobs/{JOB_UUID}/report", server)
+                app.max_timeout_attempts_count = 1
+                app.request_timeout = 1
+                url = f"https://{host}/v1/domain/jobs/{JOB_UUID}/f/outputs"
+                with patch.dict(os.environ, {Util.GITHUB_OIDC_ENV_VAR: "1", mutateApp.KEY_ENV_VAR: ""}), \
+                        patch.object(Util, "get_github_oidc_token", return_value="oidc") as get_token, \
+                        patch.object(mutateApp.WebUtils, "get_response_with_timeout", return_value=None) as get:
+                    with self.assertRaises(RuntimeError):
+                        app.fetch_and_extract_inputs_dir_from_orig_run()
+                get_token.assert_called_once_with(f"https://{host}/ci/github")
+                self.assertEqual(get.call_args.args[0], url)
+                self.assertIn("Authorization", get.call_args.kwargs["headers"])
 
 
 if __name__ == "__main__":

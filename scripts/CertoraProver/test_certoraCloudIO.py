@@ -178,6 +178,46 @@ class TestAppLinks(unittest.TestCase):
                          "https://data-api.certora.com")
 
 
+API_KEY = "a" * 69
+LEGACY_KEY = "0" * 32
+
+
+def group_link(key: str, server: Optional[str] = None) -> str:
+    cv = make_verification()
+    cv.context.server = server
+    cv.context.group_id = "g1"
+    with patch.dict(certoraCloudIO.os.environ, {"CERTORAKEY": key}):
+        return cv.get_group_id_url()
+
+
+class TestGroupLink(unittest.TestCase):
+    def test_api_key_gets_app_jobs_list(self) -> None:
+        cases = [(None, "https://app.certora.com"), ("staging", "https://dev-zeus.certora.com"),
+                 ("vaas-dev", "https://dev-zeus.certora.com")]
+        for server, app_domain in cases:
+            with self.subTest(server=server):
+                self.assertEqual(group_link(API_KEY, server),
+                                 f"{app_domain}/orgs/default/jobs?group=g1&scope=everyone&range=all")
+
+    def test_legacy_key_gets_legacy_dashboard(self) -> None:
+        cases = [(None, "https://prover.certora.com"), ("staging", "https://vaas-stg.certora.com"),
+                 ("vaas-dev", "https://vaas-dev.certora.com")]
+        for server, domain in cases:
+            with self.subTest(server=server):
+                self.assertEqual(group_link(LEGACY_KEY, server), f"{domain}/?groupIds=g1")
+
+    def test_unset_key_gets_legacy_dashboard(self) -> None:
+        cv = make_verification()
+        cv.context.server = None
+        cv.context.group_id = "g1"
+        with patch.dict(certoraCloudIO.os.environ):
+            certoraCloudIO.os.environ.pop("CERTORAKEY", None)
+            self.assertEqual(cv.get_group_id_url(), "https://prover.certora.com/?groupIds=g1")
+
+    def test_api_key_on_server_without_app_gets_legacy_dashboard(self) -> None:
+        self.assertEqual(group_link(API_KEY, "custom"), "https://custom.certora.com/?groupIds=g1")
+
+
 class TestGithubOidcHeaders(unittest.TestCase):
     """With the GitHub OIDC opt-in, each Data API request gets a current token for the selected server."""
 

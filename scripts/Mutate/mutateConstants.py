@@ -72,6 +72,8 @@ PROVER_DOTCOM = "prover.certora.com"
 APP_DOTCOM = "app.certora.com"
 STAGING_DOTCOM = "vaas-stg.certora.com"
 DEV_DOTCOM = "vaas-dev.certora.com"
+# The app for the staging and the dev servers.
+DEV_ZEUS_DOTCOM = "dev-zeus.certora.com"
 # The mutation dashboard is on the legacy dashboard for now, also on production: the app has no page for it.
 MUTATION_DASHBOARD_PRODUCTION = "https://prover.certora.com/mutations"
 MUTATION_DASHBOARD_STAGING = "https://vaas-stg.certora.com/mutations"

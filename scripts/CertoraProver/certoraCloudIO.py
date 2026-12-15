@@ -37,8 +37,10 @@ from CertoraProver.certoraContextClass import CertoraContext
 from Shared import certoraUtils as Util
 import CertoraProver.certoraContextAttributes as Attrs
 import CertoraProver.certoraContext as Ctx
+import CertoraProver.certoraContextValidator as Cv
 from Shared import certoraValidateFuncs as Vf
 from Mutate import mutateUtil as MutUtil
+from Mutate import mutateConstants as MutConstants
 
 from typing import Optional, Dict, Any, List, Union, cast
 from tqdm import tqdm
@@ -724,16 +726,27 @@ class CloudVerification:
         return auth_data
 
     def get_group_id_url(self) -> str:
-        # The group view is on the legacy dashboard for now: the app has no page for it, so this link stays on
-        # the site host.
-        return f"{self.get_domain()}/?groupIds={self.context.group_id}"
+        """
+        @return: the link to the jobs of the split-rules group. A Zeus API key gets the app job list filtered by
+        the group. A legacy key, or a server with no app, gets the legacy dashboard.
+        """
+        # The split runs read the key from the environment. This process does not set context.key.
+        domain = self.get_domain()
+        app_domain = Util.replace_host(domain, Util.APP_HOSTS)
+        if Cv.is_api_key(os.environ.get(Cv.KEY_ENV_VAR, "")) and app_domain != domain:
+            return f"{app_domain}/orgs/default/jobs?group={self.context.group_id}&scope=everyone&range=all"
+        return f"{domain}/?groupIds={self.context.group_id}"
 
     def print_group_id_url(self) -> None:
         group_id_url = self.get_group_id_url()
         print(f"See all jobs generated from splitting the rules at {group_id_url}", flush=True)
 
     def print_output_links(self) -> None:
-        print(f"Manage your jobs at {self.app_jobs_url or Util.get_app_url(self.get_domain())}")
+        # The server sends jobsUrl only for an API key. A legacy key on production also gets the app, as a
+        # promotion. A legacy key on staging or dev keeps the site host.
+        prod_app_hosts = {MutConstants.PROVER_DOTCOM: Util.APP_HOSTS[MutConstants.PROVER_DOTCOM]}
+        jobs_url = self.app_jobs_url or Util.replace_host(self.get_domain(), prod_app_hosts)
+        print(f"Manage your jobs at {jobs_url}")
         print(f"Follow your job and see verification results at {self.printed_report_url()}", flush=True)
 
     def print_verification_summary(self) -> None:

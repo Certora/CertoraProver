@@ -161,15 +161,18 @@ API_HOSTS = {
     "prover.certora.com": "data-api.certora.com",
     "vaas-stg.certora.com": "data-api-stg.certora.com",
     "vaas-dev.certora.com": "data-api-dev.certora.com",
-    # Report links on production use the app host (see APP_HOSTS). Code that derives the API host from a
-    # printed link, for example the mutation tester, finds it here.
+    # A user with a Zeus API key gets app links on production (see APP_HOSTS). Code that derives the API host
+    # from such a link, for example the mutation tester, finds it here.
     "app.certora.com": "data-api.certora.com",
 }
 
-# The host for links that a user opens in a browser, for each site host whose browser pages moved to the app.
-# The app serves the report pages (`/output/...`). A site host that is not listed keeps its own links.
+# The app host for each site host. Staging and dev use the same app. A site host that is not listed has no app.
+# The split-rules group link and the mutation report links use it only for a user with a Zeus API key. The
+# "Manage your jobs" link of a legacy key uses only the production entry.
 APP_HOSTS = {
     "prover.certora.com": "app.certora.com",
+    "vaas-stg.certora.com": "dev-zeus.certora.com",
+    "vaas-dev.certora.com": "dev-zeus.certora.com",
 }
 
 
