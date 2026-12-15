@@ -18,6 +18,7 @@
 package sbf.tac
 
 import analysis.LTACSymbol
+import analysis.maybeNarrow
 import analysis.opt.PatternRewriter
 import analysis.opt.PatternRewriter.Key
 import analysis.opt.PatternRewriter.Key.*
@@ -26,6 +27,7 @@ import analysis.patterns.get
 import analysis.patterns.Info
 import analysis.patterns.Info.Companion.set
 import analysis.patterns.InfoKey
+import analysis.patterns.PatternHelpers
 import datastructures.stdcollections.*
 import java.math.BigInteger
 import log.*
@@ -58,6 +60,33 @@ object TACU128MathPromoter {
         return TACExpr.Vec.Add(TACExpr.BinOp.ShiftLeft(high, c64), low, Tag.Bit256)
     }
 
+    /** Key mapping: A/B = outer Eq (hi-left / hi-right), C/D = lo comparison, E/F = hi comparison.
+     * `andDo` stores the matched operator in the Info; `Info.joinWith` enforces that the
+     * lo and hi Ites use the same operator by treating a key conflict as a match failure.
+     */
+    private fun PatternHelpers.u128BinRelPattern(): PatternMatcher.Pattern<Info> {
+        fun opIte(left: PatternMatcher.Pattern<Info>, right: PatternMatcher.Pattern<Info>) =
+            ite(left gt right, c(1), c(0)).andDo { set(CondOpKey, CondOp.GT) } OR
+            ite(left ge right, c(1), c(0)).andDo { set(CondOpKey, CondOp.GE) } OR
+            ite(left lt right, c(1), c(0)).andDo { set(CondOpKey, CondOp.LT) } OR
+            ite(left le right, c(1), c(0)).andDo { set(CondOpKey, CondOp.LE) }
+        return ite(lSym(A) eq lSym(B), opIte(lSym(C), lSym(D)), opIte(lSym(E), lSym(F)))
+    }
+
+    private fun hasU128BinRelCandidate(prog: CoreTACProgram): Boolean {
+        val g = prog.analysisCache.graph
+        val def = prog.analysisCache.strictDef
+        val query = PatternMatcher.compilePattern(g, PatternHelpers.u128BinRelPattern())
+        return prog.parallelLtacStream()
+            .mapNotNull { it.maybeNarrow<TACCmd.Simple.AssigningCmd.AssignExpCmd>() }
+            .filter { it.cmd.rhs is TACExpr.TernaryExp.Ite }
+            .anyMatch { lcmd ->
+                val info = query.queryFrom(lcmd).toNullableResult() ?: return@anyMatch false
+                fun src(k: Key<LTACSymbol>) = info[k]!!.let { def.source(it.ptr, it.symbol) }
+                (src(A) == src(E) && src(B) == src(F)) || (src(A) == src(F) && src(B) == src(E))
+            }
+    }
+
     /**
      * Detects the compact 3-Ite pattern encoding a u128 binary relational comparison:
      * ```
@@ -70,24 +99,19 @@ object TACU128MathPromoter {
      * unique definition so consistency is checked via PatternRewriter's src() equivalence.
      */
     private fun insertU128BinRelOperations(prog: CoreTACProgram): CoreTACProgram {
-        // Only programs with a matching comparison pay for the whole-program interval analysis
-        val intervals by lazy { prog.analysisCache[IntervalAnalysis] }
+        // Only programs with a matching comparison pay for the whole-program interval analysis.
+        // Fetch it outside PatternRewriter's parallelLtacStream: IntervalAnalysis uses ForkJoinPool
+        // internally (parallelUpdateValues), so initializing it lazily inside the parallel stream
+        // lets a worker steal another matching chunk and re-enter utils.lazy's ThreadLocal guard.
+        if (!hasU128BinRelCandidate(prog)) {
+            return prog
+        }
+        val intervals = prog.analysisCache[IntervalAnalysis]
         val bigPow64Minus1: BigInteger = (BigInteger.ONE shl 64) - BigInteger.ONE
         return PatternRewriter.rewrite(prog, {
             listOf(PatternHandler(
                 "u128binrel",
-                pattern = {
-                    /** Key mapping: A/B = outer Eq (hi-left / hi-right), C/D = lo comparison, E/F = hi comparison.
-                     * `andDo` stores the matched operator in the Info; `Info.joinWith` enforces that the
-                     * lo and hi Ites use the same operator by treating a key conflict as a match failure.
-                     */
-                    fun opIte(left: PatternMatcher.Pattern<Info>, right: PatternMatcher.Pattern<Info>) =
-                        ite(left gt right, c(1), c(0)).andDo { set(CondOpKey, CondOp.GT) } OR
-                        ite(left ge right, c(1), c(0)).andDo { set(CondOpKey, CondOp.GE) } OR
-                        ite(left lt right, c(1), c(0)).andDo { set(CondOpKey, CondOp.LT) } OR
-                        ite(left le right, c(1), c(0)).andDo { set(CondOpKey, CondOp.LE) }
-                    ite(lSym(A) eq lSym(B), opIte(lSym(C), lSym(D)), opIte(lSym(E), lSym(F)))
-                },
+                pattern = { u128BinRelPattern() },
                 handle = {
                     fun bounded(k: Key<LTACSymbol>): Boolean {
                         val qi = intervals.inState(ptr)?.interpret(info[k]!!.symbol) ?: return false
