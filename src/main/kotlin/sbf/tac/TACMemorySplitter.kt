@@ -819,7 +819,7 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
         }
         /**
          *  Return the overlapping fields that were killed by the pointer analysis during the analysis of
-         *  a store instruction.
+         *  a store instruction at [derefSc].
          *
          *  If the accessed node is summarized then this function cannot know which fields were killed and will
          *  throw an exception unless `OptimisticPTAOverlaps` is enabled.
@@ -828,42 +828,35 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
          **/
          private fun getKilledFields(
             inst: SbfInstruction.Mem,
+            derefSc: PTASymCell<TFlags>,
             absVal: MemoryDomain<TNum, TOffset, TFlags>
         ): PTAFields? {
             check(!inst.isLoad) {"precondition of getKilledFields: $inst is not a store instruction"}
 
-            fun getOverlaps(c: PTACell<TFlags>, offset: Short, width: Short): List<PTAField>? {
+            fun getOverlaps(c: PTACell<TFlags>, width: Short): List<PTAField>? {
                 val node = c.getNode()
                 return if (!node.isExactNode()) {
                     null
                 } else {
-                    val start = c.getOffset() + PTAOffset(offset.toLong())
-                    val size = width.toLong()
-                    node.getLinksInRange(start, size, isStrict = false, onlyPartial = true).map { link ->
-                        link.field
-                    }
+                    node.getLinksInRange(c.getOffset(), width.toLong(), isStrict = false, onlyPartial = true)
+                        .map { it.field }
                 }
             }
 
             val g = absVal.getPTAGraph()
-            val baseReg = inst.access.base
-            val offset = inst.access.offset
             val width = inst.access.width
-            val baseSc = g.getRegCell(baseReg)
-            if (baseSc != null)  {
-                if (baseSc.getNode() == g.getStack()) {
-                    val overlapMap = getOverlapsFromStack(baseSc) {
-                            c: PTACell<TFlags> -> getOverlaps(c, offset, width)
-                    }
-                    if (overlapMap != null) {
-                        return PTAStackFields(overlapMap)
-                    }
-                } else if (baseSc.isConcrete()){
-                    val baseC = baseSc.concretize()
-                    val overlaps = getOverlaps(baseC, offset, width)
-                    if (overlaps != null) {
-                        return PTANonStackFields(overlaps)
-                    }
+            if (derefSc.getNode() == g.getStack()) {
+                val overlapMap = getOverlapsFromStack(derefSc) { c ->
+                    getOverlaps(c, width)
+                }
+                if (overlapMap != null) {
+                    return PTAStackFields(overlapMap)
+                }
+            } else if (derefSc.isConcrete()) {
+                val derefC = derefSc.concretize()
+                val overlaps = getOverlaps(derefC, width)
+                if (overlaps != null) {
+                    return PTANonStackFields(overlaps)
                 }
             }
 
@@ -1104,7 +1097,7 @@ class PTAMemSplitter<TNum : INumValue<TNum>, TOffset : IOffset<TOffset>, TFlags:
                                     ReconstructedIntegerValue(Constant(it.getIntegerValue(pre.getScalars())), it.bytes())
                                 }
                             },
-                            if (inst.isLoad) { null } else { getKilledFields(inst, pre) })
+                            if (inst.isLoad) { null } else { getKilledFields(inst, derefSc, pre) })
                     }
                     is SbfInstruction.Call -> {
                         when (SolanaFunction.from(inst.name)) {
