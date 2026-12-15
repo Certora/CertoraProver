@@ -203,7 +203,7 @@ object InitialCodeInstrumentation {
             }).map(CoreToCoreTransformer(ReportTypes.APPLIED_SUMMARIES2) { code ->
                 // IMPORTANT: hooks will not be instrumented for summaries applied at this stage
                 // (i.e. if the summaries call Solidity)
-                applySummaries(code, scene, cvl, summaryMonitor)
+                applySummaries(code, scene, cvl, summaryMonitor).withInternalSummariesApplied(true)
             }).map(CoreToCoreTransformer(ReportTypes.POST_SUMMARIZATION_STORAGE_CLEANUP) { code ->
                 CVLToSimpleCompiler.finalizeStorageMovement(
                     code

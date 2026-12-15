@@ -17,6 +17,8 @@
 
 package instrumentation.transformers
 
+import analysis.ip.INTERNAL_FUNC_EXIT
+import analysis.maybeAnnotation
 import datastructures.stdcollections.*
 import tac.MetaKey
 import utils.mapNotNullToSet
@@ -79,21 +81,52 @@ interface FilteringFunctions {
             isInlineable(cmd.lhs) && protectedCmdMeta.none { it in cmd.meta }
     }
 
+    /**
+     * Adds to [base] the return variables of internal functions, see [internalFunctionReturnVars]. These are neither
+     * inlined nor erased.
+     */
+    class InternalReturnPreserving(code: CoreTACProgram, private val base: FilteringFunctions) : FilteringFunctions {
+        private val returnVars = internalFunctionReturnVars(code)
+
+        override fun isInlineable(v: TACSymbol.Var) =
+            v !in returnVars && base.isInlineable(v)
+
+        override fun isErasable(cmd: TACCmd.Simple.AssigningCmd) =
+            cmd.lhs !in returnVars && base.isErasable(cmd)
+    }
+
     class BMCPreserving(code: CoreTACProgram) : CallTracePreserving(code) {
         override val protectedCmdMeta: List<MetaKey<*>> = super.protectedCmdMeta + TACMeta.LAST_STORAGE_UPDATE + TACMeta.GHOST_SUM_ASSIGNMENT
     }
 
     companion object {
 
-        fun default(code: CoreTACProgram, bmcAware: Boolean = false) =
-            if (code.destructiveOptimizations) {
-                NoFilter
-            } else {
-                if (bmcAware) {
-                    BMCPreserving(code)
-                } else {
-                    CallTracePreserving(code)
+        /**
+         * The variables holding the return values at the exits of internal functions. An internal summary writes
+         * the summarized value of each return position to its variable. Inlining a copy `b := a` into such a `b`
+         * renames it to `a` in the exit annotation and in the code reading the return value, so the summary then
+         * writes over `a`. If `a` is the function's argument, the summary changes the caller's value and ties the
+         * result to it. If two return positions hold `a`, they share one variable and the summarizer fails.
+         */
+        fun internalFunctionReturnVars(code: CoreTACProgram): Set<TACSymbol.Var> =
+            buildSet {
+                code.analysisCache.graph.commands.forEach { lcmd ->
+                    lcmd.maybeAnnotation(INTERNAL_FUNC_EXIT)?.rets?.mapTo(this) { it.s }
                 }
             }
+
+        /** Until internal summaries are applied, also keeps [internalFunctionReturnVars]. */
+        fun default(code: CoreTACProgram, bmcAware: Boolean = false): FilteringFunctions {
+            val base = when {
+                code.destructiveOptimizations -> NoFilter
+                bmcAware -> BMCPreserving(code)
+                else -> CallTracePreserving(code)
+            }
+            return if (code.internalSummariesApplied) {
+                base
+            } else {
+                InternalReturnPreserving(code, base)
+            }
+        }
     }
 }

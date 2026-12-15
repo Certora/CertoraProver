@@ -729,7 +729,13 @@ abstract class GenericInternalSummarizer<K, S,
                     } else {
                         v
                     }
-                    accum[sym] = i
+                    // otherwise the earlier position is left without a return variable, which `reduce` only reports as
+                    // not finding one
+                    accum.put(sym, i)?.let { other ->
+                        return this.haltWithError(
+                            "Output positions $other and $i of $functionId are both held by $sym"
+                        )
+                    }
                 }
                 val exitBlock = when(exitPoint) {
                     is ExitPointType.SimpleCommand -> {

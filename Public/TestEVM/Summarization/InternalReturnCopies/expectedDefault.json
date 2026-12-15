@@ -1,0 +1,16 @@
+{
+	"rules": {
+		"envfreeFuncsStaticCheck": {
+			"SUCCESS": [
+				"constPair(uint256)",
+				"eqAfter(uint256)",
+				"pair(uint256)",
+				"resultAndArg(uint256)"
+			]
+		},
+		"argIsUnchanged": "SUCCESS",
+		"constantPositionIsSummarized": "SUCCESS",
+		"positionsAreIndependent": "SUCCESS",
+		"resultCanDifferFromArg": "SUCCESS"
+	}
+}

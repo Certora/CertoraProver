@@ -113,3 +113,13 @@ fun CoreTACProgram.withStateExtensions(value: Inliner.ExtendedStateVars) = withM
 val DYNSET_COI_OPTIMIZATIONS = MetaKey<Boolean>("dynamicsettings.coi.optimizations")
 val CoreTACProgram.coiOptimizations: Boolean by LazyDefaultDelegate(DYNSET_COI_OPTIMIZATIONS) { true }
 fun CoreTACProgram.withCoiOptimizations(value: Boolean) = withMetaValue(DYNSET_COI_OPTIMIZATIONS, value)
+
+/**
+ * Whether internal summaries were already applied to a [CoreTACProgram]. An internal summary writes to the return
+ * variables of the internal function it replaces, so until then
+ * [instrumentation.transformers.FilteringFunctions.default] keeps these variables from being inlined. Afterwards,
+ * nothing writes to them, and inlining a copy into one only renames it.
+ */
+val DYNSET_INTERNAL_SUMMARIES_APPLIED = MetaKey<Boolean>("dynamicsettings.internal.summaries.applied")
+val CoreTACProgram.internalSummariesApplied: Boolean by LazyDefaultDelegate(DYNSET_INTERNAL_SUMMARIES_APPLIED) { false }
+fun CoreTACProgram.withInternalSummariesApplied(value: Boolean) = withMetaValue(DYNSET_INTERNAL_SUMMARIES_APPLIED, value)
