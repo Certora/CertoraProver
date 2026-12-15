@@ -481,38 +481,10 @@ class TACMemcpyTest {
     @ParameterizedTest
     @EnumSource(value = MemorySplitter::class, names = ["PTA", "Scalar", "ScalarSingle"])
     fun `memcpy from stack to heap does not store a byte that a later word store overwrote`(splitter: MemorySplitter) {
-        val cfg = SbfTestDSL.makeCFG("test") {
-            bb(1) {
-                r1 = 16
-                "__rust_alloc"()
-                r6 = r0
-                r1 = r0
-                r2 = 0
-                r3 = 16
-                "sol_memset_"()
-                r1 = r10
-                BinOp.SUB(r1, 200)
-                r2 = r6
-                r3 = 16
-                "sol_memcpy_"()
-                r2 = r10
-                BinOp.SUB(r2, 200)
-                r2[0] = 0x7fffffff
-                r1 = 16
-                "__rust_alloc"()
-                r7 = r0
-                r1 = r0
-                r2 = r10
-                BinOp.SUB(r2, 200)
-                r3 = 16
-                "sol_memcpy_"()
-                r4 = r7[1, 1]
-                assert(CondOp.EQ(r4, 0))
-                exit()
-            }
+        val cfg = storeAfterCopyIn(8, 0, 0x7fffffff) {
+            r4 = r7[1, 1]
+            assert(CondOp.EQ(r4, 0))
         }
-        cfg.normalize()
-        cfg.verify(true)
         val tacProg = ConfigScope(SolanaConfig.MemorySplitter, splitter).use { toTAC(cfg) }
         println(dumpTAC(tacProg))
         Assertions.assertEquals(false, verify(tacProg))
@@ -884,36 +856,39 @@ class TACMemcpyTest {
         return cfg
     }
 
-    @Test
-    fun `memcpy from stack to heap does not store a stale byte after a store with several possible offsets`() {
+    @ParameterizedTest
+    @EnumSource(value = MemorySplitter::class, names = ["PTA", "Scalar", "ScalarSingle"])
+    fun `memcpy from stack to heap does not store a stale byte after a store with several possible offsets`(splitter: MemorySplitter) {
         val cfg = wordStoreAtTwoPossibleOffsets {
             r4 = r7[1, 1]
             assert(CondOp.EQ(r4, 0))
         }
-        val tacProg = toTAC(cfg)
+        val tacProg = ConfigScope(SolanaConfig.MemorySplitter, splitter).use { toTAC(cfg) }
         println(dumpTAC(tacProg))
         Assertions.assertEquals(false, verify(tacProg))
     }
 
-    @Test
-    fun `a store with several possible offsets gives each interior byte its own value`() {
+    @ParameterizedTest
+    @EnumSource(value = MemorySplitter::class, names = ["PTA", "Scalar", "ScalarSingle"])
+    fun `a store with several possible offsets gives each interior byte its own value`(splitter: MemorySplitter) {
         val cfg = wordStoreAtTwoPossibleOffsets {
             r4 = r7[1, 1]
             r5 = r7[2, 1]
             assert(CondOp.EQ(r4, r5))
         }
-        val tacProg = toTAC(cfg)
+        val tacProg = ConfigScope(SolanaConfig.MemorySplitter, splitter).use { toTAC(cfg) }
         println(dumpTAC(tacProg))
         Assertions.assertEquals(false, verify(tacProg))
     }
 
-    @Test
-    fun `a store with several possible offsets keeps the interior bytes of the slot it does not write`() {
+    @ParameterizedTest
+    @EnumSource(value = MemorySplitter::class, names = ["PTA", "Scalar", "ScalarSingle"])
+    fun `a store with several possible offsets keeps the interior bytes of the slot it does not write`(splitter: MemorySplitter) {
         val cfg = wordStoreAtTwoPossibleOffsets {
             r4 = r8[1, 1]
             assert(CondOp.EQ(r4, 0))
         }
-        val tacProg = toTAC(cfg)
+        val tacProg = ConfigScope(SolanaConfig.MemorySplitter, splitter).use { toTAC(cfg) }
         println(dumpTAC(tacProg))
         Assertions.assertEquals(true, verify(tacProg))
     }
@@ -958,16 +933,112 @@ class TACMemcpyTest {
         return cfg
     }
 
-    @Test
-    fun `memcpy from stack to heap does not store a stale byte of a stack argument a summarized call wrote`() {
-        val tacProg = toTAC(clockSyscallOnCopiedStackSlot("sol_get_clock_sysvar"))
+    @ParameterizedTest
+    @EnumSource(value = MemorySplitter::class, names = ["PTA", "Scalar", "ScalarSingle"])
+    fun `memcpy from stack to heap does not store a stale byte of a stack argument a summarized call wrote`(splitter: MemorySplitter) {
+        val tacProg = ConfigScope(SolanaConfig.MemorySplitter, splitter).use { toTAC(clockSyscallOnCopiedStackSlot("sol_get_clock_sysvar")) }
         println(dumpTAC(tacProg))
         Assertions.assertEquals(false, verify(tacProg))
     }
 
-    @Test
-    fun `memcpy from stack to heap keeps the bytes of a stack argument that sol_set_clock_sysvar only read`() {
-        val tacProg = toTAC(clockSyscallOnCopiedStackSlot("sol_set_clock_sysvar"))
+    @ParameterizedTest
+    @EnumSource(value = MemorySplitter::class, names = ["PTA", "Scalar", "ScalarSingle"])
+    fun `memcpy from stack to heap keeps the bytes of a stack argument that sol_set_clock_sysvar only read`(splitter: MemorySplitter) {
+        val tacProg = ConfigScope(SolanaConfig.MemorySplitter, splitter).use { toTAC(clockSyscallOnCopiedStackSlot("sol_set_clock_sysvar")) }
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    /**
+     * 16 zero bytes are copied from the heap to `r10 - 200`, a [width]-byte store writes [value] at `r10 - 200 + offset`,
+     * and the slot is copied out to `r7`.
+     */
+    private fun storeAfterCopyIn(
+        width: Int,
+        offset: Short,
+        value: Long,
+        check: SbfTestDSL.BlockBuilderScope.() -> Unit
+    ): SbfCFG {
+        val cfg = SbfTestDSL.makeCFG("test") {
+            bb(1) {
+                r1 = 16
+                "__rust_alloc"()
+                r6 = r0
+                r1 = r0
+                r2 = 0
+                r3 = 16
+                "sol_memset_"()
+                r1 = r10
+                BinOp.SUB(r1, 200)
+                r2 = r6
+                r3 = 16
+                "sol_memcpy_"()
+                r2 = r10
+                BinOp.SUB(r2, 200)
+                r2[offset, width] = value
+                r1 = 16
+                "__rust_alloc"()
+                r7 = r0
+                r1 = r0
+                r2 = r10
+                BinOp.SUB(r2, 200)
+                r3 = 16
+                "sol_memcpy_"()
+                check()
+                exit()
+            }
+        }
+        cfg.normalize()
+        cfg.verify(true)
+        return cfg
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "PTA,2,1", "PTA,4,1", "PTA,4,3",
+        "Scalar,2,1", "Scalar,4,1", "Scalar,4,3",
+        "ScalarSingle,2,1", "ScalarSingle,4,1", "ScalarSingle,4,3",
+    )
+    fun `memcpy from stack to heap does not store a stale byte after a narrow store`(
+        splitter: MemorySplitter,
+        width: Int,
+        interiorByte: Short
+    ) {
+        val value = (1L shl (width * 8 - 1)) - 1
+        val cfg = storeAfterCopyIn(width, 0, value) {
+            r4 = r7[interiorByte, 1]
+            assert(CondOp.EQ(r4, 0))
+        }
+        val tacProg = ConfigScope(SolanaConfig.MemorySplitter, splitter).use { toTAC(cfg) }
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(false, verify(tacProg))
+    }
+
+    @ParameterizedTest
+    @CsvSource("PTA,2", "PTA,4", "Scalar,2", "Scalar,4", "ScalarSingle,2", "ScalarSingle,4")
+    fun `memcpy from stack to heap keeps the byte after a narrow store`(splitter: MemorySplitter, width: Int) {
+        val value = (1L shl (width * 8 - 1)) - 1
+        val cfg = storeAfterCopyIn(width, 0, value) {
+            r4 = r7[width.toShort(), 1]
+            assert(CondOp.EQ(r4, 0))
+        }
+        val tacProg = ConfigScope(SolanaConfig.MemorySplitter, splitter).use { toTAC(cfg) }
+        println(dumpTAC(tacProg))
+        Assertions.assertEquals(true, verify(tacProg))
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = MemorySplitter::class, names = ["PTA", "Scalar", "ScalarSingle"])
+    fun `memcpy from stack to heap keeps the neighbours of a one-byte store`(splitter: MemorySplitter) {
+        val cfg = storeAfterCopyIn(1, 1, 0x55) {
+            r3 = r7[0, 1]
+            r4 = r7[1, 1]
+            r5 = r7[2, 1]
+            assert(CondOp.EQ(r3, 0))
+            assert(CondOp.EQ(r4, 0x55))
+            assert(CondOp.EQ(r5, 0))
+        }
+        val tacProg = ConfigScope(SolanaConfig.MemorySplitter, splitter).use { toTAC(cfg) }
         println(dumpTAC(tacProg))
         Assertions.assertEquals(true, verify(tacProg))
     }
