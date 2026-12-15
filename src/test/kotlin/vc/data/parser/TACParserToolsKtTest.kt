@@ -41,7 +41,6 @@ import vc.data.TACMeta.ACCESS_PATHS
 import vc.data.tacexprutil.asVar
 import verifier.PolarityCalculator.Companion.POLARITY
 import verifier.PolarityCalculator.Polarity
-import verifier.SKOLEM_VAR_NAME
 import java.io.File
 import java.math.BigInteger
 import kotlin.reflect.KClass
@@ -157,7 +156,8 @@ internal class TACParserToolsKtTest: WithTACSource {
 
     private val block = BlockIdentifier(0, 0, 0, 0, 0, 0)
     private val q = TACSymbol.Var("q", Tag.Int)
-    private val annotatedQ = q.withMeta(POLARITY, Polarity.POS).withMeta(SKOLEM_VAR_NAME, "sklm!q!callId0!7")
+    private val binderKey = MetaKey<String>("test.binder.quantified")
+    private val annotatedQ = q.withMeta(POLARITY, Polarity.POS).withMeta(binderKey, "quantified")
     private val b = TACSymbol.Var("b", Tag.Bool)
 
     /** `forall q. body`, with the binder carrying [annotatedQ]'s metas. */
@@ -190,13 +190,13 @@ internal class TACParserToolsKtTest: WithTACSource {
 
     private fun assertAnnotated(binder: TACSymbol.Var) {
         Assertions.assertEquals(Polarity.POS, binder.meta[POLARITY]) { "polarity lost on $binder" }
-        Assertions.assertEquals("sklm!q!callId0!7", binder.meta[SKOLEM_VAR_NAME])
+        Assertions.assertEquals("quantified", binder.meta[binderKey])
     }
 
     /**
      * The metas on a binder -- a quantifier's `quantifiedVars` or a [TACExpr.MapDefinition]'s `defParams` --
-     * survive printing and parsing. [POLARITY] and [SKOLEM_VAR_NAME] live only on the binder, so this is the
-     * copy [verifier.QuantiferRewriter] reads.
+     * survive printing and parsing. [POLARITY] lives only on the binder, so this is the copy
+     * [smt.QuantiferRewriter] reads.
      *
      * [compareCoreTACPrograms] alone cannot catch a lost binder meta: it compares commands by hash, and
      * [TACSymbol.Var.hashCode] excludes the meta.

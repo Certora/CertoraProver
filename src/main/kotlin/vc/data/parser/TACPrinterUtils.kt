@@ -37,8 +37,8 @@ fun vc.data.TACCmd.printCmd(mapOfMetaMap: MutableMap<MetaMap, Int>) = when(this)
  * `varDeclList`, which accepts `name:tag:metaRef` -- so they print via [printBinder], meta ref included.
  *
  * The binder is the only place some metas live: [verifier.QuantifierAnnotator] attaches
- * [verifier.PolarityCalculator.POLARITY] and [verifier.SKOLEM_VAR_NAME] to `quantifiedVars` alone, and
- * [verifier.QuantiferRewriter] reads them back from there.
+ * [verifier.PolarityCalculator.POLARITY] to `quantifiedVars` alone, and [smt.QuantiferRewriter] reads it back from
+ * there.
  */
 fun TACExpr.QuantifiedFormula.printer(mapOfMetaMap: MutableMap<MetaMap,Int>): String {
     val quantifier = if (isForall) "Forall" else "Exists"

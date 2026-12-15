@@ -67,7 +67,6 @@ import vc.data.tacexprutil.asVarOrNull
 import vc.data.tacexprutil.evaluators.TACExprInterpreter
 import vc.data.tacexprutil.subs
 import verifier.PolarityCalculator
-import verifier.SKOLEM_VAR_NAME
 import java.io.Serializable
 import java.math.BigInteger
 
@@ -279,11 +278,7 @@ sealed class TACExpr : AmbiSerializable, ToLExpression, ToTACExpr {
                             Logger.alwaysWarn("couldn't get polarity for ${this@QuantifiedFormula}")
                             PolarityCalculator.Polarity.BOTH
                         }
-                    val v = conv(tacVar.asSym(), meta).addMeta(PolarityCalculator.POLARITY, p).let {
-                        tacVar.meta[SKOLEM_VAR_NAME]
-                            ?.let { name -> it.addMeta(SKOLEM_VAR_NAME, name) }
-                            ?: it
-                    }
+                    val v = conv(tacVar.asSym(), meta).addMeta(PolarityCalculator.POLARITY, p)
                     vars += v as LExpression.Identifier
                     lExpressionBoundsOf(conv.lxf, v, tacVar.meta[QUANTIFIED_VAR_TYPE], tacVar.tag)
                 }.let { l ->

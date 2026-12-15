@@ -32,6 +32,7 @@ import datastructures.nonEmptyListOf
 import datastructures.stdcollections.*
 import datastructures.toNonEmptyList
 import instrumentation.transformers.DSAChecker
+import instrumentation.transformers.UniqueifyBoundVars
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -372,12 +373,16 @@ class TACVerifier private constructor(
 
     /**
      * Solves [presolverTac], a program past every optimization, whether this run made it or loaded it from a file.
-     * Its quantifiers get their polarity and skolem names here, where both kinds of program meet, so that a dump
-     * does not carry them and an edited dump cannot carry them wrong.
+     * Its quantifiers get their polarity here, where both kinds of program meet, so that a dump does not carry it
+     * and an edited dump cannot carry it wrong. Their bound variables are made unique again first: a skolem constant
+     * has its variable's name (see [QuantifierAnnotator]), and a pass since the first [UniqueifyBoundVars] may have
+     * copied a formula.
      */
     suspend fun handlePresolver(presolverTac: CoreTACProgram): VerifierResult {
         val finalTac = CoreTACProgram.Linear(presolverTac)
-            .map(CoreToCoreTransformer(ReportTypes.QUANTIFIER_POLARITY) { QuantifierAnnotator(it).annotate() })
+            .map(CoreToCoreTransformer(ReportTypes.QUANTIFIER_POLARITY) {
+                QuantifierAnnotator(UniqueifyBoundVars().transform(it)).annotate()
+            })
             .ref
         fun anyAssertCmds(tacToLeinoVCWithSplitting: CoreTACProgram): Boolean =
             tacToLeinoVCWithSplitting.analysisCache.graph.commands.any {

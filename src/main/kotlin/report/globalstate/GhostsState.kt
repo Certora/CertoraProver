@@ -37,7 +37,6 @@ import vc.data.SnippetCmd.CVLSnippetCmd.*
 import vc.data.SnippetCmd.EVMSnippetCmd.StorageGlobalChangeSnippet
 import vc.data.TACSymbol
 import vc.data.state.TACValue
-import verifier.SKOLEM_VAR_NAME
 
 internal data class GhostId(val name: String, val sort: GhostSort)
 private typealias KnownValuesAtPath = MutableMap<InstantiatedDisplayPath.Root, State>
@@ -423,9 +422,8 @@ fun GhostAccess.toInstantiatedDisplayPath(model: CounterexampleModel): Either<In
     fun instantiateIndex(idx: TACSymbol.Var?): Either<Pair<TACValue, CVLType.PureCVLType>, ResolvingFailure> =
         if (idx != null) {
             model.valueAndPureCVLType(idx).bindRight { _ ->
-                val value = idx.meta[SKOLEM_VAR_NAME]?.let { vn ->
-                    idx.copy(namePrefix = vn)
-                }?.let { model.valueAsTACValue(it) } ?: return@bindRight ResolvingFailure.NotFound(idx).toRight()
+                // a quantified variable has no CVL type of its own; if it was skolemized, the model has its witness
+                val value = model.valueAsTACValue(idx) ?: return@bindRight ResolvingFailure.NotFound(idx).toRight()
                 val cvlType = idx.meta[QUANTIFIED_VAR_TYPE]
                     ?: return@bindRight ResolvingFailure.MissingMetaKey(QUANTIFIED_VAR_TYPE).toRight()
                 Pair(value, cvlType).toLeft()
