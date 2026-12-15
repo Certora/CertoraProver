@@ -114,7 +114,8 @@ object TACU128MathPromoter {
                 pattern = { u128BinRelPattern() },
                 handle = {
                     fun bounded(k: Key<LTACSymbol>): Boolean {
-                        val qi = intervals.inState(ptr)?.interpret(info[k]!!.symbol) ?: return false
+                        val operand = info[k]!!
+                        val qi = intervals.inState(operand.ptr)?.interpret(operand.symbol) ?: return false
                         return qi.x.lb >= BigInteger.ZERO && qi.x.ub <= bigPow64Minus1
                     }
                     val directMatch  = src(A) == src(E) && src(B) == src(F)

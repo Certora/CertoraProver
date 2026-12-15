@@ -122,6 +122,24 @@ class IntervalInterpreter(
             ?.let { gone -> SimpleQualifiedIntState(gone.fold(s.s) { m, v -> m - v }) }
             ?: s
 
+    /**
+     * [s] restricted to the variables in [live], the slots of the bytemaps in [live], and the qualifiers that relate
+     * only variables in [live].
+     */
+    fun retainLive(s: SimpleQualifiedIntState, live: Set<TACSymbol.Var>): SimpleQualifiedIntState {
+        val liveBytemaps = live.mapNotNullToSet { v -> v.takeIf { it.tag == Tag.ByteMap }?.bytemapId() }
+        return s.s
+            .retainAllKeys { v -> v in live || slots[v]?.base in liveBytemaps }
+            .updateValues { _, av ->
+                if (av.qual.all { it.relatesOnly(live) }) {
+                    av
+                } else {
+                    av.withQualifiers(av.qual.filter { it.relatesOnly(live) })
+                }
+            }
+            .let(::SimpleQualifiedIntState)
+    }
+
     /** The bytemaps [cmd] may write, other than through a `ByteStore` or `ByteLongCopy`. */
     private fun bytemapsWritten(cmd: TACCmd.Simple): Collection<TACSymbol.Var> = when (cmd) {
         is TACCmd.Simple.SummaryCmd ->

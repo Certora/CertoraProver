@@ -397,7 +397,7 @@ data class ConstArrayInitSummary(
     }
 
     override val variables: Set<TACSymbol.Var>
-        get() = modifiedVars + setOfNotNull(elementIndex)
+        get() = modifiedVars + setOfNotNull(elementIndex, startPtr as? TACSymbol.Var) + v.getFreeVars()
 
     override val annotationDesc: String
         get() = "Constant Array Initialization at $originalBlockStart, " +
@@ -412,8 +412,13 @@ data class ConstArrayInitSummary(
     }
 
     override fun transformSymbols(f: (TACSymbol.Var) -> TACSymbol.Var): TACSummary {
+        val exprMapper = object : DefaultTACExprTransformer() {
+            override fun transformVar(exp: TACExpr.Sym.Var): TACExpr = f(exp.s).asSym()
+        }
         return this.copy(
             startPtr = startPtr.tryAs<TACSymbol.Var>()?.let(f) ?: startPtr,
+            elementIndex = elementIndex?.let(f),
+            v = exprMapper.transform(v),
             modifiedVars = modifiedVars.mapToSet(f),
         )
     }

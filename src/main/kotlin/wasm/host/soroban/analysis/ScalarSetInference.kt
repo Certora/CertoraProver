@@ -634,7 +634,7 @@ class ScalarSetTypeInference(
         }
     }
 
-    private val intervals = graph.cache[IntervalAnalysis]
+    private val intervals: IntervalAnalysis
     private val tags = graph.cache[ValTagAnalysis]
 
     private val def = NonTrivialDefAnalysis(graph)
@@ -763,6 +763,10 @@ class ScalarSetTypeInference(
             ps.add(IntValue(curUB, IntValue.Nondet.ub))
             uniqueVar to ps
         }
+
+        // Partitioned types query their discriminant tag at uses of the payload, including after the branch that
+        // consumed the tag (where the tag itself is dead). Keep the discriminant variables live across block edges.
+        intervals = IntervalAnalysis.withExtraLive(graph, partitions.values.mapToSet { it.first })
 
         val typeEnv = symbolTable
             .vars
