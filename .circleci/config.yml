@@ -1,7 +1,6 @@
 version: 2.1
 
 orbs:
-  aws-cli: circleci/aws-cli@4.0.0
   git-shallow-clone: guitarrapc/git-shallow-clone@2.8.0
   github-cli: circleci/github-cli@2.7.0
 
@@ -68,8 +67,8 @@ commands:
           command: |
             cd Public/TestEVM/CVLTypechecking/ArrayLiterals
             if [[ "<< parameters.set_prover_version >>" == true ]]; then
-              echo "Using `--prover_version ${PUBLIC_CIRCLE_BRANCH}`"
-              certoraEVMProver Default.conf --server staging --prover_version ${PUBLIC_CIRCLE_BRANCH} --wait_for_results "all"
+              echo "Using `--prover_version ${CIRCLE_BRANCH}`"
+              certoraEVMProver Default.conf --server staging --prover_version ${CIRCLE_BRANCH} --wait_for_results "all"
             else
               certoraEVMProver Default.conf --server staging --wait_for_results "all"
             fi
@@ -86,8 +85,8 @@ commands:
           command: |
             cd Public/TestSolana/SolanaFlowTest
             if [[ "<< parameters.set_prover_version >>" == true ]]; then
-              echo "Using `--prover_version ${PUBLIC_CIRCLE_BRANCH}`"
-              certoraSolanaProver Default.conf --server staging --prover_version ${PUBLIC_CIRCLE_BRANCH} --wait_for_results "all"
+              echo "Using `--prover_version ${CIRCLE_BRANCH}`"
+              certoraSolanaProver Default.conf --server staging --prover_version ${CIRCLE_BRANCH} --wait_for_results "all"
             else
               certoraSolanaProver Default.conf --server staging --wait_for_results "all"
             fi
@@ -104,8 +103,8 @@ commands:
           command: |
             cd Public/TestSoroban/Meridian2024-workshop
             if [[ "<< parameters.set_prover_version >>" == true ]]; then
-              echo "Using `--prover_version ${PUBLIC_CIRCLE_BRANCH}`"
-              certoraSorobanProver Default.conf --server staging --prover_version ${PUBLIC_CIRCLE_BRANCH} --wait_for_results "all"
+              echo "Using `--prover_version ${CIRCLE_BRANCH}`"
+              certoraSorobanProver Default.conf --server staging --prover_version ${CIRCLE_BRANCH} --wait_for_results "all"
             else
               certoraSorobanProver Default.conf --server staging --wait_for_results "all"
             fi
@@ -140,8 +139,8 @@ commands:
           command: |
             cd Public/TestMutation/mulSolc8
             if [[ "<< parameters.set_prover_version >>" == true ]]; then
-              echo "Using `--prover_version ${PUBLIC_CIRCLE_BRANCH}`"
-              certoraMutate --conf mul8_0.conf --sync --poll_timeout 8 --debug --server staging --prover_version ${PUBLIC_CIRCLE_BRANCH}
+              echo "Using `--prover_version ${CIRCLE_BRANCH}`"
+              certoraMutate --conf mul8_0.conf --sync --poll_timeout 8 --debug --server staging --prover_version ${CIRCLE_BRANCH}
             else
               certoraMutate --conf mul8_0.conf --sync --poll_timeout 8 --debug --server staging
             fi
@@ -178,14 +177,12 @@ jobs:
     environment:
       # configure sccache usage
       RUSTC_WRAPPER: "../../.cargo/bin/sccache"
-      PUBLIC_CIRCLE_BRANCH: &public_circle_branch public-<< pipeline.git.branch >>
     steps:
       - proper_checkout
       - run: apt-get update && sudo apt-get install -y cmake
       - run: echo "export CERTORA=$PWD" >> $BASH_ENV
       - run: echo "export PATH=$PATH:$CERTORA" >> $BASH_ENV
       - run: echo 'export DONT_USE_VERIFICATION_RESULTS_FOR_EXITCODE="1"' >> $BASH_ENV
-      - run: echo "Circle branch is ${PUBLIC_CIRCLE_BRANCH}"
       - run:
           name: run gradle - no cache
           command: ./gradlew assemble testClasses testLists -Pdetekt.full --no-build-cache | tee assembleResults.txt
@@ -263,81 +260,6 @@ jobs:
             - ./repo/ASTExtraction/src
             - .cargo
 
-  jar_deploy:
-    docker:
-      - image: cimg/base:2025.02
-    resource_class: small
-    working_directory: ~/repo
-    environment:
-      PUBLIC_CIRCLE_BRANCH: *public_circle_branch
-    steps:
-      - attach_workspace:
-          at: ~/
-      - aws-cli/setup:
-          role_arn: ${AWS_ROLE_ARN}
-          region: ${AWS_REGION}
-
-      - run:
-          name: Deploy to S3 in ARTIFACTS and create new records
-          command: |
-
-            timestamp=`date +%s`
-
-            if [ "$CIRCLE_TAG" != "" ]; then
-
-              # upload to S3 and tag files
-              # files related to main releases versions such as beta are excluded from s3 life-cycle policies
-              aws s3api put-object --bucket prover-artifacts --key ${CIRCLE_TAG}/emv-${CIRCLE_TAG}.jar --body emv.jar --tagging 'delete=false'
-              aws s3api put-object --bucket prover-artifacts --key ${CIRCLE_TAG}/prefixgen-${CIRCLE_TAG}.jar --body PrefixGen.jar --tagging 'delete=false'
-              aws s3api put-object --bucket tac-optimizer-artifacts --key ${CIRCLE_TAG}/tac_optimizer-${CIRCLE_TAG} --body tac_optimizer --tagging 'delete=false'
-              aws s3api put-object --bucket ast-lsp-artifacts --key ${CIRCLE_TAG}/ASTExtraction-${CIRCLE_TAG}.jar --body ASTExtraction.jar --tagging 'delete=false'
-              aws s3 cp Gimli-DWARF-JSONDump s3://gimli-dumper-artifacts/Gimli-DWARF-JSONDump
-
-              # split the version into major, minor and patch
-              IFS=. read major minor patch \<<<"${CIRCLE_TAG##*-}"
-
-              # create new DB records for emv and tac
-              properties=$( jq -n \
-                --arg major "${major}" \
-                --arg minorpatch "$(($minor * 1000 + $patch))" \
-                --arg emv "${CIRCLE_TAG}/emv-${CIRCLE_TAG}.jar" \
-                --arg emvbucket "prover-artifacts" \
-                --arg tac "${CIRCLE_TAG}/tac_optimizer-${CIRCLE_TAG}" \
-                --arg tacbucket "tac-optimizer-artifacts" \
-                --argjson stable "true" \
-                --arg time "${timestamp}" \
-                --arg tag "${CIRCLE_TAG}" \
-                --arg commit "${CIRCLE_SHA1}" \
-                '{major: {N: $major}, "minor.patch": {N: $minorpatch}, timestamp: {N: $time}, prover_object_name: {S: $emv}, prover_bucket: {S: $emvbucket}, tac_optimizer_object_name: {S: $tac}, tac_optimizer_bucket: {S: $tacbucket}, active: {BOOL: $stable}, full_version: {S: $tag}, commit_hash: {S: $commit}}' )
-
-              echo "$properties"
-
-              aws dynamodb put-item --table-name versions --item "$properties" --return-consumed-capacity TOTAL
-            else
-              # upload to S3 and tag files
-              # files related to branches are included in s3 life-cycle policies
-              aws s3api put-object --bucket prover-artifacts --key ${PUBLIC_CIRCLE_BRANCH}/emv-${timestamp}.jar --body emv.jar --tagging 'delete=true'
-              aws s3api put-object --bucket prover-artifacts --key ${PUBLIC_CIRCLE_BRANCH}/prefixgen-${timestamp}.jar --body PrefixGen.jar --tagging 'delete=true'
-              aws s3api put-object --bucket tac-optimizer-artifacts --key ${PUBLIC_CIRCLE_BRANCH}/tac_optimizer-${timestamp} --body tac_optimizer --tagging 'delete=true'
-              aws s3api put-object --bucket ast-lsp-artifacts --key ${PUBLIC_CIRCLE_BRANCH}/ASTExtraction-${timestamp}.jar --body ASTExtraction.jar --tagging 'delete=true'
-              aws s3 cp Gimli-DWARF-JSONDump s3://gimli-dumper-artifacts/Gimli-DWARF-JSONDump
-
-              # create new DB records for emv and tac
-              properties=$( jq -n \
-                --arg branch "${PUBLIC_CIRCLE_BRANCH}" \
-                --arg time "${timestamp}" \
-                --arg emv "${PUBLIC_CIRCLE_BRANCH}/emv-${timestamp}.jar" \
-                --arg emvbucket "prover-artifacts" \
-                --arg tac "${PUBLIC_CIRCLE_BRANCH}/tac_optimizer-${timestamp}" \
-                --arg tacbucket "tac-optimizer-artifacts" \
-                --arg commit "${CIRCLE_SHA1}" \
-                '{branch: {S: $branch}, timestamp: {N: $time}, prover_object_name: {S: $emv}, prover_bucket: {S: $emvbucket}, tac_optimizer_object_name: {S: $tac}, tac_optimizer_bucket: {S: $tacbucket}, commit_hash: {S: $commit}}' )
-
-              echo "$properties"
-
-              aws dynamodb put-item --table-name develop --item "$properties" --return-consumed-capacity TOTAL
-            fi
-
   certora_prover_sanity:
     parameters:
       certora_cli_package:
@@ -352,7 +274,6 @@ jobs:
     environment:
       RUSTC_WRAPPER: "../../.cargo/bin/sccache"
       CERTORA_CI_CLIENT: << pipeline.parameters.certora_ci_name >>
-      PUBLIC_CIRCLE_BRANCH: *public_circle_branch
     steps:
       - attach_workspace:
           at: ~/
@@ -454,21 +375,10 @@ workflows:
             branches:
               only:
                 - master
-      - jar_deploy:
-          context:
-            - aws_artifacts
-          requires:
-            - build
-          filters:
-            tags:
-              ignore: *all
-            branches:
-              only:
-                - master
       - certora_prover_sanity:
           set_prover_version: true
           requires:
-            - jar_deploy
+            - build
           filters:
             tags:
               ignore: *all
@@ -488,19 +398,10 @@ workflows:
               only: &semver /^(\d|[1-9]\d)\.(\d|[1-9]\d)\.(\d|[1-9]\d)$/
             branches:
               ignore: *all
-      - jar_deploy:
-          context: aws_artifacts
-          requires:
-            - build
-          filters:
-            tags:
-              only: *semver
-            branches:
-              ignore: *all
       - upload_artifact:
           context: github-token
           requires:
-            - jar_deploy
+            - build
           filters:
             tags:
               only: *semver
@@ -509,7 +410,7 @@ workflows:
       - release_cli_beta:
           context: opscertora
           requires:
-            - jar_deploy
+            - build
           filters:
             tags:
               only: *semver
@@ -519,7 +420,7 @@ workflows:
       - release_cli_beta_mirror:
           context: opscertora
           requires:
-            - jar_deploy
+            - build
           filters:
             tags:
               only: *semver
