@@ -23,9 +23,6 @@ import analysis.opt.PatternRewriter
 import analysis.opt.PatternRewriter.Key.*
 import analysis.opt.modmath.ModMathSimplifier
 import analysis.opt.modmath.ModMathSimplifier.Companion.maybeFlipSign
-import analysis.opt.modmath.isNeg
-import analysis.opt.modmath.isNonNeg
-import analysis.opt.modmath.sameSign
 import analysis.opt.modmath.sextEVM
 import com.certora.collect.*
 import config.*
@@ -132,59 +129,7 @@ object TACModSimplifier {
                 regressionMessage = true
             ),
         ) },
-        extraSimplifyPatterns = {
-            val bvMode = Config.Smt.UseBV.get()
-            listOf(
-                /*
-                    Kept Solana-only here to preserve existing Solana behavior until #8902 removes these two rules
-                    (they match unsigned Gt/Ge rather than signed Sgt/Sge), so Wasm does not run them.
-
-                    Signed > ~~> unsigned > :
-                    x.sextBits(n) s> y.sextBits(n) ~~> (x.isNonNeg(n) && y.isNeg(n)) || (sameSign(n, x, y) && x > y)
-                 */
-                PatternHandler(
-                    name = "gt-signed-to-unsigned",
-                    pattern = {
-                        lSym(A).sextEVM(c(C1)) symmGt lSym(B).sextEVM(c(C2))
-                    },
-                    handle = {
-                        // This transformation won't help in BV mode!
-                        runIf(!bvMode && C1.n == C2.n) {
-                            ModZm.fromEvmSignExtend(C1.n)?.run {
-                                (sym(A).isNonNeg() and sym(B).isNeg()) or
-                                    (sameSign(sym(A), sym(B)) and (sym(A) gt sym(B)))
-                            }
-                        }
-                    },
-                    TACExpr.BinRel.Gt::class.java, TACExpr.BinRel.Lt::class.java,
-                    regressionMessage = true
-                ),
-
-                /*
-                    Signed >= ~~> unsigned >= :
-                    x.sextBits(n) s>= y.sextBits(n) ~~> (x.isNonNeg(n) && y.isNeg(n)) || (sameSign(n, x, y) && x >= y)
-                 */
-                PatternHandler(
-                    name = "ge-signed-to-unsigned",
-                    pattern = {
-                        lSym(A).sextEVM(c(C1)) symmGe lSym(B).sextEVM(c(C2))
-                    },
-                    handle = {
-                        // This transformation won't help in BV mode!
-                        runIf(!bvMode && C1.n == C2.n) {
-                            ModZm.fromEvmSignExtend(C1.n)?.run {
-                                (sym(A).isNonNeg() and sym(B).isNeg()) or
-                                    (sameSign(sym(A), sym(B)) and (sym(A) ge sym(B)))
-                            }
-                        }
-                    },
-                    TACExpr.BinRel.Ge::class.java, TACExpr.BinRel.Le::class.java,
-                    regressionMessage = true
-                ),
-
-                sextWidenHandler(),
-            )
-        },
+        extraSimplifyPatterns = { listOf(sextWidenHandler()) },
     )
 
     /**

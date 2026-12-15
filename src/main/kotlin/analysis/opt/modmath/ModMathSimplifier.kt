@@ -281,7 +281,7 @@ class ModMathSimplifier(
                         c(C1).sextEVM(c(C2))
                     },
                     handle = {
-                        runIf(C1.n in 0.toBigInteger()..31.toBigInteger()) {
+                        runIf(C2.n in 0.toBigInteger()..31.toBigInteger()) {
                             ModZm.evmSignExtend(C2.n, C1.n).asTACExpr
                         }
                     },
@@ -719,7 +719,10 @@ class ModMathSimplifier(
                     TACExpr.BinRel.Eq::class.java,
                     regressionMessage = true
                 ),
-            ) + extraSimplifyPatterns() + listOf(
+            ) +
+            // Must stay after `and-sext-*` / `xor-sext-*`: the `-const-*` handlers also match
+            // `(x & y).sext(n) s< 0` and `(x ^ y).sext(n) s< 0`, which would prevent splitting the bitwise op.
+            signedComparisonHandlers() + extraSimplifyPatterns() + listOf(
                 /*
                     (x.sextBits(n) >>a (n-1)).mod(2^n) ~~> ite(x.sextBits(n) < 0, maxUnsigned(n), 0)
 

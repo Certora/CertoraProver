@@ -126,11 +126,13 @@ pub fn gt_signed_to_unsigned_i64() {
     let x: u64 = nondet();
     let y: u64 = nondet();
     clog!(x, y);
-    // NativeInt unsigned comparison on sign-extended values equals signed > on the originals.
     let x_sext = NativeInt::from(x).sext(64);
     let y_sext = NativeInt::from(y).sext(64);
-    let lhs = x_sext > y_sext;
-    let rhs = (x as i64) > (y as i64);
+    let lhs = x_sext.sgt(y_sext);
+    let sign_bit = NativeInt::from(1u64 << 63);
+    let x_neg = NativeInt::from(x) >= sign_bit;
+    let y_neg = NativeInt::from(y) >= sign_bit;
+    let rhs = (!x_neg && y_neg) || (x_neg == y_neg && x > y);
     cvlr_assert!(lhs == rhs);
 }
 
@@ -140,11 +142,13 @@ pub fn ge_signed_to_unsigned_i64() {
     let x: u64 = nondet();
     let y: u64 = nondet();
     clog!(x, y);
-    // NativeInt unsigned comparison on sign-extended values equals signed >= on the originals.
     let x_sext = NativeInt::from(x).sext(64);
     let y_sext = NativeInt::from(y).sext(64);
-    let lhs = x_sext >= y_sext;
-    let rhs = (x as i64) >= (y as i64);
+    let lhs = x_sext.sge(y_sext);
+    let sign_bit = NativeInt::from(1u64 << 63);
+    let x_neg = NativeInt::from(x) >= sign_bit;
+    let y_neg = NativeInt::from(y) >= sign_bit;
+    let rhs = (!x_neg && y_neg) || (x_neg == y_neg && x >= y);
     cvlr_assert!(lhs == rhs);
 }
 

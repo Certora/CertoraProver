@@ -17,6 +17,8 @@
 
 package analysis.opt.modmath
 
+import analysis.LTACSymbol
+import analysis.dataflow.StrictDefAnalysis
 import analysis.opt.PatternRewriter
 import analysis.opt.PatternRewriter.Key.*
 import analysis.patterns.PatternHelpers
@@ -74,6 +76,15 @@ private fun signedOrder(x: ToTACExpr, y: ToTACExpr, unsignedOrder: TACExpr) =
 context(PatternHandlerContext, ModZm)
 private fun ToTACExpr.narrowed() = mod(modulus.asTACExpr)
 
+/**
+    Whether [key] traces back to a constant.  The sign extension of a constant (or a copy of one) is left for
+    `const-sext` to fold, so that the comparison is then seen against a plain constant: the constant handlers here,
+    and the patterns that split the sign of a bitwise `and` or `xor` (which the solvers model only loosely), are
+    tried on the next pass.
+ */
+context(PatternHandlerContext)
+private fun isConst(key: PatternRewriter.Key<LTACSymbol>) = src(key) is StrictDefAnalysis.Source.Const
+
 private fun PatternRewriter.signedOrderHandlers(
     name: String,
     signedRelation: PatternHelpers.(PI, PI) -> PI,
@@ -89,7 +100,7 @@ private fun PatternRewriter.signedOrderHandlers(
                 signedRelation(lSym(A).sextEVM(c(C1)), lSym(B).sextEVM(c(C2)))
             },
             handle = {
-                runIf(!bvMode && C1.n == C2.n) {
+                runIf(!bvMode && C1.n == C2.n && !isConst(A) && !isConst(B)) {
                     ModZm.fromEvmSignExtend(C1.n)?.run {
                         val x = sym(A).narrowed()
                         val y = sym(B).narrowed()

@@ -25,7 +25,6 @@ import analysis.opt.*
 import analysis.opt.inliner.GlobalInliner
 import analysis.opt.intervals.*
 import analysis.opt.modmath.ModMathSimplifier
-import analysis.opt.modmath.signedComparisonHandlers
 import analysis.opt.overflow.OverflowPatternRewriter
 import analysis.split.*
 import config.Config
@@ -111,7 +110,6 @@ object WasmEntryPoint {
     private val modMathSimplifier get() = ModMathSimplifier(
         wordWidths = setOf(32, 64),
         cleanup = { it },
-        extraSimplifyPatterns = { signedComparisonHandlers() },
     )
 
     /**
