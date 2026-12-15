@@ -3925,6 +3925,25 @@ object Config {
         )
     ) {}
 
+    val ModMathSimplificationSteps = object : ConfigType.IntCmdLine(
+        default = 10,
+        option = Option(
+            "modSimplificationSteps",
+            true,
+            "The maximal number of times to run the mod math simplification rewriter [default : 10]"
+        )
+    ) {}
+
+    val WasmModMathSimplification = object : ConfigType.BooleanCmdLine(
+        true,
+        Option(
+            "wasmModMathSimplification",
+            true,
+            "Simplify the mod operations of Wasm's wrapping integer arithmetic before and after loop unrolling " +
+                "[default: true]"
+        )
+    ) {}
+
     val SorobanSDKSummaries = object : ConfigType.BooleanCmdLine(
         true,
         Option(

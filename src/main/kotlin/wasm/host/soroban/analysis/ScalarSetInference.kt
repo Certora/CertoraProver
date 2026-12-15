@@ -387,7 +387,28 @@ class ScalarSetTypeInference(
         }
     }
 
+    /**
+     * True if [e] is invariant under handle permutations at [where]: either a constant literal or a variable whose
+     * tag analysis set at [where] contains no object tags.
+     *
+     * Note: constants return `true` unconditionally without checking their low byte (even if it falls in the object
+     * tag range, which [consGenExpr] types as `Top`).  That is sound for ordering comparisons because a literal does
+     * not move under a handle permutation, but callers that need a literal's low byte not to be an object tag must
+     * check [TACExpr.Sym.Var] separately.
+     */
+    private fun mustNotBeObject(where: CmdPointer, e: TACExpr): Boolean = when (e) {
+        is TACExpr.Sym.Const -> true
+        is TACExpr.Sym.Var -> tags.tagSet(where, e.s)?.all { !it.isObjectTag } == true
+        else -> false
+    }
+
     private fun consGenExpr(ctx: TypeContext, where: CmdPointer, e: TACExpr): PartitionedType {
+        // Ordering comparisons of values that are never handles are invariant under handle permutations.
+        if (e is TACExpr.BinRel && e !is TACExpr.BinRel.Eq &&
+            mustNotBeObject(where, e.o1) && mustNotBeObject(where, e.o2)
+        ) {
+            return PartitionedType.top(e.tag)
+        }
         return when (e) {
             is TACExpr.Sym.Var -> ctx[e.s]
 
@@ -418,10 +439,8 @@ class ScalarSetTypeInference(
                 equalInState(where, t1, PartitionedType.top(e.o1.tag))
                 // We're sign extending s2. If o2 must not be an object, then it's "safe" (invariant under handle permutaitons)
                 // (e.g., it might be an I128Small, so we can just sign extend/shift around to extract the i128)
-                e.o2AsNullableTACSymbol()?.let { o2 ->
-                    if (tags.tagSet(where, o2)?.all { !it.isObjectTag } == true) {
-                        return PartitionedType.top(e.tag)
-                    }
+                if (e.o2 is TACExpr.Sym.Var && mustNotBeObject(where, e.o2)) {
+                    return PartitionedType.top(e.tag)
                 }
                 // Otherwise it's now Top
                 equalInState(where, t2, PartitionedType.top(e.o2.tag))
@@ -454,7 +473,7 @@ class ScalarSetTypeInference(
                 val t1 = consGenExpr(ctx, where, e.o1)
                 val t2 = consGenExpr(ctx, where, e.o2)
                 // If the shifted element must not be an object, we can ignore it
-                if (e.o1 !is TACExpr.Sym.Var || tags.tagSet(where, e.o1.s)?.all { !it.isObjectTag } != true) {
+                if (e.o1 !is TACExpr.Sym.Var || !mustNotBeObject(where, e.o1)) {
                     equalInState(where, t1, PartitionedType.top(e.o1.tag))
                 }
                 equalInState(where, t2, PartitionedType.top(e.o2.tag))

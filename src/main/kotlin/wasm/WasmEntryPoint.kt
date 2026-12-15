@@ -24,6 +24,8 @@ import analysis.maybeNarrow
 import analysis.opt.*
 import analysis.opt.inliner.GlobalInliner
 import analysis.opt.intervals.*
+import analysis.opt.modmath.ModMathSimplifier
+import analysis.opt.modmath.signedComparisonHandlers
 import analysis.opt.overflow.OverflowPatternRewriter
 import analysis.split.*
 import config.Config
@@ -40,6 +42,7 @@ import tac.DumpTime
 import tac.generation.*
 import utils.*
 import vc.data.*
+import vc.data.tacexprutil.ExprUnfolder.Companion.unfoldAll
 import verifier.*
 import wasm.analysis.ConstantArrayInitializationRewriter
 import wasm.analysis.ConstantArrayInitializationSummarizer
@@ -100,6 +103,16 @@ sealed class WasmPipelinePhase : MaterializePhase<WasmPipelinePhase>, HasKSerial
 abstract class WasmPostUnrollSummary(override val phase: WasmPipelinePhase): PostUnrollAssignmentSummary<WasmPipelinePhase>()
 
 object WasmEntryPoint {
+    private val modMathSimplification get() = Config.WasmModMathSimplification.get()
+    /**
+        Runs before the summaries are materialized, and their generated code may read variables (such as memory) that
+        they do not declare.  So it erases nothing; the unused-assignment pass after materialization does that.
+     */
+    private val modMathSimplifier get() = ModMathSimplifier(
+        wordWidths = setOf(32, 64),
+        cleanup = { it },
+        extraSimplifyPatterns = { signedComparisonHandlers() },
+    )
 
     /**
      * This function takes an input file in .wasm format and generates a [CoreTACProgram] from it.
@@ -293,7 +306,17 @@ object WasmEntryPoint {
                         )
                     )
                     .map(CoreToCoreTransformer(ReportTypes.NORMALIZE_MASK, MaskNormalizer::normalizeMasks))
-                    .map(CoreToCoreTransformer(ReportTypes.INTERVALS_OPTIMIZE, IntervalBasedExprSimplifier::analyze))
+                    .let { code ->
+                        if (modMathSimplification) {
+                            modMathSimplifier.preUnroll(
+                                code.map(CoreToCoreTransformer(ReportTypes.EXPR_UNFOLDING) { unfoldAll(it) { true } })
+                            )
+                        } else {
+                            code.map(
+                                CoreToCoreTransformer(ReportTypes.INTERVALS_OPTIMIZE, IntervalBasedExprSimplifier::analyze)
+                            )
+                        }
+                    }
                     .mapIfAllowed(
                         CoreToCoreTransformer(
                             ReportTypes.HOIST_LOOPS,
@@ -320,6 +343,7 @@ object WasmEntryPoint {
                             ConstantComputationInliner::rewriteConstantCalculations
                         )
                     )
+                    .letIf(modMathSimplification) { modMathSimplifier.postUnroll(it) }
                     .map(CoreToCoreTransformer(ReportTypes.MATERIALIZE_SUMMARIES_PRE_OPTIMIZAITON) {
                         PostUnrollAssignmentSummary.materialize(it, WasmPipelinePhase.PreOptimization)
                     })
