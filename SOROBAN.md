@@ -63,3 +63,10 @@ The largest difference was `delegated_transfer_balance`: its first
 assertion took 197 problems in the stock run and one in the fork. SingleOffer
 still spent most of its time on `reach_trade`, which includes variable
 division. Its higher CPU cost is a reason to measure both CPU and wall time.
+
+Across all seven locked contracts the Gradle build matched 109 named rule
+outcomes. The separate PausableToken mutation run matched Soro's
+`expected_mutant_rules()` oracle (51 successes and 21 failures, including
+all seven injected failures). It took 1,122 seconds under concurrent prover
+load. The corresponding stock mutation run was interrupted, so there is
+no paired speedup measurement for that workload.
