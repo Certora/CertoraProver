@@ -44,7 +44,7 @@ abstract class SolverInfo(val name: String) : Serializable {
         get() = "--version"
 
     private val defaultCommandVersionInfo: String? by lazy {
-        RuntimeEnvInfo.getSolverVersionIfAvailable(this, versionQuery).let { it?.first + it?.second }
+        RuntimeEnvInfo.getSolverVersionIfAvailable(this, versionQuery)?.let { it.first + it.second }
     }
 
     fun isAvailable() = defaultCommandVersionInfo != null
@@ -52,7 +52,8 @@ abstract class SolverInfo(val name: String) : Serializable {
     open fun getSolverVersionStringOrNull(): String? =
         RuntimeEnvInfo.getSolverVersionIfAvailable(this, versionQuery)?.first?.lines()?.get(0)
 
-    val isDefaultCommandAvailable: Boolean = defaultCommandVersionInfo != null
+    // Probe after subclass initialization: defaultCommand and versionQuery are virtual.
+    val isDefaultCommandAvailable: Boolean get() = isAvailable()
 
     /** Indicates whether this solver supports resets */
     open val supportsReset: Boolean = true

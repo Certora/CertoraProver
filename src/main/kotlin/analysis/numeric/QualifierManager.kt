@@ -48,31 +48,29 @@ abstract class QualifierManager<Q: SelfQualifier<Q>, I: WithQualifiers<Q, I>, S>
                 } else {
                     null
                 }
-                val noLHSQuals by lazy {
-                    i.qual.filter {
-                        !it.relates(lhs)
-                    }
-                }
-                val upd = mutableSetOf<Q>()
-                var relatesLHS = false
+                // Only allocate a replacement set for facts mentioning lhs.
+                // null means no relation; an empty set means one was removed.
+                var upd: MutableSet<Q>? = null
                 for(q in i.qual) {
                     if(!q.relates(lhs)) {
                         continue
                     }
-                    relatesLHS = true
+                    if (upd == null) {
+                        upd = mutableSetOf()
+                    }
                     upd.addAll(q.saturateWith(equiv))
                 }
-                if(newQual == null && upd.isEmpty()) {
-                    return@mapValues if (relatesLHS) {
-                        i.withQualifiers(noLHSQuals)
-                    } else {
+                if (newQual == null && upd.isNullOrEmpty()) {
+                    return@mapValues if (upd == null) {
                         i
+                    } else {
+                        i.withQualifiers(i.qual.filter { !it.relates(lhs) })
                     }
                 }
                 val quals =
                         (newQual ?: emptyList()) +
-                                if(upd.isNotEmpty()) {
-                                    noLHSQuals + upd
+                                if(!upd.isNullOrEmpty()) {
+                                    i.qual.filter { !it.relates(lhs) } + upd
                                 } else {
                                     i.qual
                                 }
