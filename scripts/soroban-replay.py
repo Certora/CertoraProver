@@ -37,7 +37,9 @@ def main():
     parser.add_argument("jar", type=Path)
     parser.add_argument("runs", type=Path, nargs="+", help="SORO_KEEP_CERTORA=1 run directories")
     parser.add_argument("--timeout", type=int, default=45, help="Soro solver timeout in seconds")
-    parser.add_argument("--stock", action="store_true", help="omit the fork's whole-query option")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--stock", action="store_true", help="omit the fork's whole-query option")
+    mode.add_argument("--small-witness", action="store_true", help="race a small-ledger counterexample search")
     args = parser.parse_args()
     env = os.environ.copy()
     for key in ("NO_PROXY", "no_proxy"):
@@ -50,6 +52,8 @@ def main():
             wasm = Path(tmp) / "check.wasm"
             wasm.write_bytes((run / "check.wasm").read_bytes())
             java = ["java"] if args.stock else ["java", "-Dcvt.soroban.wholeQuery=true"]
+            if args.small_witness:
+                java.append("-Dcvt.soroban.smallWitness=true")
             start = time.monotonic()
             proc = subprocess.run([
                 *java, "-jar", args.jar.resolve(), wasm, "-smt_useBV", "-multiAssertCheck",

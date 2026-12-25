@@ -19,6 +19,31 @@ This schedule can slow down queries that benefit from early splitting or
 another solver. Compare outcomes and timings on the intended workload.
 Changing solver order may change which valid counterexample is reported.
 
+## Mutation testing
+
+Add `-Dcvt.soroban.smallWitness=true` alongside `-Dcvt.soroban.wholeQuery=true`
+to search for counterexamples on a small ledger. On eligible single-Z3
+Soroban bit-vector root queries, a second process checks the same formula
+with extra constraints. It tries unit amounts, small balances and distinct
+participants. An address following the amount often identifies the account
+whose balance is being checked, so the search tries the first participant
+for that address.
+
+Only SAT from this process can win. An unsatisfiable restricted query is
+inconclusive; the unrestricted solver and normal splitting remain available.
+This option can increase CPU usage and delay proofs under contention.
+
+To obtain a mutation input from Soro, run
+`SORO_KEEP_CERTORA=1 python3 tests/verify_ci.py TokenMutations.test_token_balance_mutations`.
+Set `RUN` to the `soro-certora-prove-*` directory under the printed mutant
+evidence directory. From this checkout compare the same JAR with both schedules:
+
+```sh
+JAR=build/libs/emv-0.4-jar-with-dependencies.jar
+python3 scripts/soroban-replay.py "$JAR" "$RUN"
+python3 scripts/soroban-replay.py --small-witness "$JAR" "$RUN"
+```
+
 ## Compare with Soro's reference runs
 
 Use Soro's pinned toolchain and `SORO_KEEP_CERTORA=1` to retain the
@@ -70,3 +95,13 @@ outcomes. The separate PausableToken mutation run matched Soro's
 all seven injected failures). It took 1,122 seconds under concurrent prover
 load. The corresponding stock mutation run was interrupted, so there is
 no paired speedup measurement for that workload.
+
+In a separate comparison with the same rebuilt fork JAR and whole-query
+scheduling, the mutation input took 596.00 seconds (241 problems) with the
+small-ledger search disabled. With it enabled, two runs took 113.40 and
+133.92 seconds (104 and 124 problems). The first enabled run found the
+delegated-transfer violation in one problem, versus 103 without the extra
+search. All runs matched all 72 mutation outcomes. The unmodified PausableToken
+also matched all 72 outcomes with the option enabled in 162.42 seconds.
+These runs had varying background load; use the option selectively for
+mutation tests.
