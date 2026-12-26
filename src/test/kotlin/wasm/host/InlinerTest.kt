@@ -77,6 +77,42 @@ class InlinerTest: WasmTestFixture() {
             verifyWasm(wat(true), "main", assumeNoTraps = true)
         )
     }
+
+    @Test
+    fun indirectWithTableOffset() {
+        fun wat(increment: Int) = """
+            (module ${"\$indirect"}
+              ${certoraAssert.import}
+              (func ${"\$f0"} (param i32) (result i32)
+                local.get 0
+                i32.const 1
+                i32.add)
+              (func ${"\$f1"} (param i32) (result i32)
+                local.get 0
+                i32.const 2
+                i32.add)
+              (func ${"\$main"} (export "main") (param i32)
+                local.get 0
+                i32.const 1
+                call_indirect (param i32) (result i32)
+                local.get 0
+                i32.const $increment
+                i32.add
+                i32.eq
+                call $certoraAssert)
+              (table 3 funcref)
+              (elem (i32.const 1) ${"\$f0"} ${"\$f1"}))
+            """
+        // With the segment at offset 1, index 1 is its first function
+        Assertions.assertTrue(
+            verifyWasm(wat(1), "main", assumeNoTraps = true)
+        )
+        // Can't prove that it is the second one
+        Assertions.assertFalse(
+            verifyWasm(wat(2), "main", assumeNoTraps = true)
+        )
+    }
+
     @Test
     fun indirectRecursive() {
         fun wat(provable: Boolean) = """
