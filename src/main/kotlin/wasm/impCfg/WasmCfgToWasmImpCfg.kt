@@ -449,7 +449,7 @@ object WasmCfgToWasmImpCfg {
                     val cond = WasmIcfgBinaryExpr(
                         BinaryComparisonOp.I32EQ,
                         callIndirect.elemIndex,
-                        ArgConst32(I32Value(idx.toBigInteger()))
+                        ArgConst32(I32Value((callIndirect.elemTable.getOffset() + idx).toBigInteger()))
                     )
                     val condCheckVar = mkTmpRegister(WasmPrimitiveType.BOOL, nextTmp, "")
                     val condStmt = StraightLine.SetTmp(condCheckVar.first, cond, callIndirect.addr)
