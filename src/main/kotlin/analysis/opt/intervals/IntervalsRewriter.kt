@@ -18,6 +18,7 @@
 package analysis.opt.intervals
 
 import analysis.CmdPointer
+import analysis.controlflow.InfeasibleBranchPruning
 import analysis.maybeNarrow
 import analysis.opt.ConstantPropagatorAndSimplifier
 import analysis.opt.intervals.Intervals.Companion.unionOf
@@ -179,6 +180,9 @@ class IntervalsRewriter(
 
         if (intervals.g.vertices.isEmpty()) {
             stats.plusOne("ALL-GONE")
+            if (!code.coiOptimizations) {
+                return InfeasibleBranchPruning.assumeFalse(code)
+            }
             patcher.eraseAll()
             finalLog()
             return patcher.toCode()
@@ -209,6 +213,17 @@ class IntervalsRewriter(
                     stats.plusOne("havoc->assign")
                 }
             }
+
+        if (!code.coiOptimizations) {
+            // An assert may yet be put at a leaf, and the runs that a contradiction ended must not reach it.
+            intervals.g.vertices
+                .filter { intervals.g.successors[it].isNullOrEmpty() }
+                .filter { it in intervals.erasedFrom || graph.succ(it).isNotEmpty() }
+                .forEach { b ->
+                    val last = (intervals.erasedFrom[b] ?: graph.elab(b).commands.size) - 1
+                    patcher.addAfter(CmdPointer(b, last), TACCmd.Simple.AssumeCmd(TACSymbol.False, "contradiction"))
+                }
+        }
 
         finalLog()
 
