@@ -64,7 +64,8 @@ public class Controls {
                     Result r = l.transact(parent, mode, val(child), val(symbol(fn)));
                     long expected = caught ? 0 : fn.equals("trap") ? TRAP : 4294967299L;
                     p.prove("status", Boolean.toString(r.error() == expected && l.writes().size() == 4
-                        && l.writes().getLast().after().ttl() == 20));
+                        && l.writes().getLast().after().ttl() == 20
+                        && l.writes().getLast().invocation() == 1 && l.writes().getFirst().invocation() == 0));
                     p.prove("state", Boolean.toString(l.storage().size() == (caught ? 2 : 1)
                         && l.storage().get(key).equals(new Entry(val(267), 5))
                         && (!caught || new Entry(val(11), 20).equals(l.storage().get(new Key(parent, 1, List.of()))))));
