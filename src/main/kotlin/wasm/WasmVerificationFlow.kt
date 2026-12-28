@@ -39,7 +39,13 @@ import kotlinx.coroutines.flow.flow
 import kotlin.collections.orEmpty
 
 
-data class WasmEncodedRule(override val rule: EcosystemAgnosticRule, override val code: CoreTACProgram) : EncodedRule<EcosystemAgnosticRule>
+class WasmEncodedRule(
+    override val rule: EcosystemAgnosticRule,
+    override val code: CoreTACProgram,
+    codeForVacuity: Lazy<CoreTACProgram>
+) : EncodedRule<EcosystemAgnosticRule> {
+    override val codeForVacuity by codeForVacuity
+}
 typealias WasmEncodeResult = Result<WasmEncodedRule>
 
 class WasmVerificationFlow(
@@ -68,7 +74,7 @@ class WasmVerificationFlow(
         completedResult: RuleCheckResult.Leaf
     ): List<Result<EncodedRule<EcosystemAgnosticRule>>> {
         return if(!completedEncodedRule.rule.isGenerated){
-            TACSanityChecks(vacuityCheckLevel = SanityValues.ADVANCED).generateRules(completedEncodedRule.rule, completedEncodedRule.code, completedResult)
+            TACSanityChecks(vacuityCheckLevel = SanityValues.ADVANCED).generateRules(completedEncodedRule.rule, completedEncodedRule.codeForVacuity, completedResult)
         } else {
             listOf()
         }

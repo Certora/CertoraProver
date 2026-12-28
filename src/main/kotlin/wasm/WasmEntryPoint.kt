@@ -354,8 +354,11 @@ object WasmEntryPoint {
                     .map(CoreToCoreTransformer(ReportTypes.INLINE_STATIC_MEMORY, StaticMemoryInliner::transform))
                     .mapIf(isSatisfyRule, CoreToCoreTransformer(ReportTypes.REWRITE_ASSERTS, ::rewriteAsserts))
 
-                val maybeOptimized = runIf(optimize) {
-                    preprocessed
+                // the wrapper is updated in place
+                val unoptimized = preprocessed.ref
+
+                fun optimized(code: CoreTACProgram) = runIf(optimize) {
+                    CoreTACProgram.Linear(code)
                         // This sequence helps us eliminate branches from encoding rust enums into Val when the
                         // constructor is constant. This in turn can simplify the job for the soroban memory optimization
                         .map(CoreToCoreTransformer(ReportTypes.OPTIMIZE, GlobalInliner::inlineAll))
@@ -453,8 +456,12 @@ object WasmEntryPoint {
 
                 success(
                     WasmEncodedRule(
-                        code = maybeOptimized?.ref ?: preprocessed.ref,
-                        rule = rule
+                        code = optimized(unoptimized)?.ref ?: unoptimized,
+                        rule = rule,
+                        codeForVacuity = lazy {
+                            val whole = unoptimized.withCoiOptimizations(false)
+                            (optimized(whole)?.ref ?: whole).withCoiOptimizations(true)
+                        }
                     )
                 )
             } catch (e: CertoraException) {

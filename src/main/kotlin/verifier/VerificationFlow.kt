@@ -69,6 +69,12 @@ private val logger = Logger(LoggerTypes.VERIFICATION_FLOW)
 interface EncodedRule<R : SingleRule> {
     val rule: R
     val code: CoreTACProgram
+
+    /**
+     * What a vacuity check starts from. Unlike [code], it must not have lost anything for reaching no assert, since the
+     * check puts an assert where [code] has none.
+     */
+    val codeForVacuity: CoreTACProgram get() = code
 }
 /**
  * An exception that was thrown in [VerificationFlow.buildRules] when encoding the [rule]

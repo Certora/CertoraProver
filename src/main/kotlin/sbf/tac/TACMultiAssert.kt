@@ -66,7 +66,10 @@ object TACMultiAssert {
     private data class EncodedSubRule(
         override val rule: EcosystemAgnosticRule,
         override val code: CoreTACProgram,
-    ) : EncodedRule<EcosystemAgnosticRule>
+        private val splitFrom: EncodedRule<EcosystemAgnosticRule>,
+    ) : EncodedRule<EcosystemAgnosticRule> {
+        override val codeForVacuity: CoreTACProgram get() = splitFrom.codeForVacuity
+    }
 
     /**
      * Keeps the asserts of [code] that [isChecked], and turns each other assert that [isDecided] into an assume if no
@@ -122,7 +125,7 @@ object TACMultiAssert {
             ruleIdentifier = compiledRule.rule.ruleIdentifier.freshDerivedIdentifier(RuleEvent.ASSERTS_NODE_TITLE),
             ruleType = SpecType.Single.GeneratedFromBasicRule.MultiAssertSubRule.AssertsOnly(compiledRule.rule),
         )
-        return EncodedSubRule(singleAssert, compiledRule.code)
+        return EncodedSubRule(singleAssert, compiledRule.code, compiledRule)
     }
 
     /**
@@ -170,7 +173,7 @@ object TACMultiAssert {
         } else {
             assumeAssertsOfTheSplit(compiledRule.code)
         }.copy(name = identifier.toString())
-        return EncodedSubRule(rule, code)
+        return EncodedSubRule(rule, code, compiledRule)
     }
 
     private fun assumeAssertsOfTheSplit(code: CoreTACProgram) =
@@ -278,7 +281,7 @@ object TACMultiAssert {
                 "replaced assert",
                 isDecided = { it.isOfTheSplit },
             ) { it.meta[TACMeta.ASSERT_ID] == assertId }.copy(name = newIdentifier.toString())
-            EncodedSubRule(newRule, newBaseRuleTac)
+            EncodedSubRule(newRule, newBaseRuleTac, compiledRule)
         }
 
         // A filter asks for specific asserts of the rule, so the Prover's own asserts are not of interest.

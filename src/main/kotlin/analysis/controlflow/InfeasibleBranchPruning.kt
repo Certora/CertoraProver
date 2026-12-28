@@ -27,6 +27,7 @@ import log.LoggerTypes
 import tac.MetaKey
 import tac.NBId
 import utils.AmbiSerializable
+import utils.letIf
 import vc.data.*
 import verifier.PatchingProgramWrapper
 
@@ -56,6 +57,23 @@ object InfeasibleBranchPruning {
         val id: NBId
     ) : PruneRewrite()
 
+    /** [p], none of whose runs is feasible, as a lone `assume false`; it stays partial if [p] is. */
+    fun assumeFalse(p: CoreTACProgram): CoreTACProgram {
+        val entry = p.entryBlockId
+        return CoreTACProgram(
+            blockgraph = BlockGraph(entry to treapSetOf()),
+            code = mapOf(entry to listOf(
+                TACCmd.Simple.AssumeCmd(TACSymbol.False, "pruneBranches")
+            )),
+            name = p.name,
+            check = true,
+            entryBlock = entry,
+            procedures = setOf(),
+            symbolTable = TACSymbolTable.empty(),
+            ufAxioms = UfAxioms.empty()
+        ).letIf(!p.coiOptimizations) { it.withCoiOptimizations(false) }
+    }
+
     fun pruneBranches(p: CoreTACProgram, pruned: List<InfeasiblePathAnalysis.PruneNode>): CoreTACProgram {
         val g = p.analysisCache.graph
         /*
@@ -65,19 +83,7 @@ object InfeasibleBranchPruning {
         if(pruned.any {
             it is InfeasiblePathAnalysis.PrunedBlock && it.prunedBlock == p.entryBlockId
             }) {
-            val entry = p.entryBlockId
-            return CoreTACProgram(
-                blockgraph = BlockGraph(entry to treapSetOf()),
-                code = mapOf(entry to listOf(
-                    TACCmd.Simple.AssumeCmd(TACSymbol.False, "pruneBranches")
-                )),
-                name = p.name,
-                check = true,
-                entryBlock = entry,
-                procedures = setOf(),
-                symbolTable = TACSymbolTable.empty(),
-                ufAxioms = UfAxioms.empty()
-            )
+            return assumeFalse(p)
         }
         return pruned.parallelStream().map {
             when(it) {
