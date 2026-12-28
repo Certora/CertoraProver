@@ -83,6 +83,13 @@ public class Controls {
         reject(module, "invalid relative object", "invalid");
         reject(module, "unsupported Val body", "badVoid");
         reject(module, "invalid Val tag", "badTag");
+        reject(module, "noncanonical small symbol", "padded");
+        Paths.verify("canonical", p -> {
+            Ledger l = new Ledger(p);
+            l.deploy(parent, module);
+            Result r = l.transact(parent, "canonical");
+            p.prove("stored symbol", r.error() == 0 ? eq(r.value(), val(symbol("_"))) : "false");
+        });
         for (int missing : List.of(-1, 0, 1, 2)) {
             try {
                 int paths = Paths.verify("branch", p -> {

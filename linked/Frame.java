@@ -30,6 +30,9 @@ final class Frame {
             long mask = t <= 2 ? -1L : t <= 5 ? 0xffffffffL : t == 14 ? 0xc0000000000000ffL : 0;
             if (mask != 0 && path.branch(not(eq("(bvand " + value + " " + val(mask) + ")", val(t)))))
                 throw new IllegalArgumentException("unsupported Val body");
+            // ScVal serialization skips zero groups. Raw equality across a
+            // storage round trip is only sound for canonical small symbols.
+            if (t == 14) Ledger.decode(path.concrete(value));
             return value;
         }
         if (t != 75 && t != 77) throw new UnsupportedOperationException("object tag " + t);
