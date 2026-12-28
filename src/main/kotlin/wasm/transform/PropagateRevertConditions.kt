@@ -22,11 +22,8 @@ import analysis.CmdPointer
 import analysis.DefiningEquationAnalysis
 import analysis.PathCondition
 import analysis.maybeNarrow
-import datastructures.stdcollections.filterKeys
-import datastructures.stdcollections.mapValues
-import datastructures.stdcollections.mutableMapOf
-import datastructures.stdcollections.mutableSetOf
-import datastructures.stdcollections.singleOrNull
+import datastructures.stdcollections.*
+import tac.NBId
 import tac.generation.assume
 import utils.filterToSet
 import utils.foldFirst
@@ -45,6 +42,9 @@ import kotlin.collections.iterator
  *  when p(x) holds, we definitely revert. This pass then inserts `assume !p(x)` after all the
  *  definitions of x that are post-dominated by the branch.
  *
+ *  An assert that may run between such a definition and the revert is a reason to leave the definition alone: a run
+ *  that fails it is a counterexample, whether or not it goes on to revert.
+ *
  *  These specific formula shapes are handy because they're often the result of checking the discriminant
  *  of some Rust enum type.
  */
@@ -58,6 +58,35 @@ object PropagateRevertConditions {
 
         val dom = SimpleDominanceAnalysis(noRevertPred)
         val code = ctp.analysisCache.graph
+
+        fun hasAssert(b: NBId, from: Int = 0) =
+            code.elab(b).commands.any { it.ptr.pos >= from && it.cmd is TACCmd.Simple.AssertCmd }
+
+        val assertBlocks = code.blocks.map { it.id }.filterToSet { hasAssert(it) }
+
+        /** Whether a run that takes the branch from [branch] to [revert] may pass an assert after [def]. */
+        fun assertBeforeRevert(def: CmdPointer, branch: NBId, revert: NBId): Boolean {
+            if (assertBlocks.isEmpty()) {
+                return false
+            }
+            if (hasAssert(def.block, from = def.pos + 1)) {
+                return true
+            }
+            fun next(b: NBId) = if (b == branch) { setOf(revert) } else { code.succ(b) }
+            val seen = mutableSetOf<NBId>()
+            val work = ArrayDeque(next(def.block))
+            while (work.isNotEmpty()) {
+                val b = work.removeLast()
+                if (!seen.add(b)) {
+                    continue
+                }
+                if (b in assertBlocks) {
+                    return true
+                }
+                work.addAll(next(b))
+            }
+            return false
+        }
 
         // where |-> e means that if e holds @ where, then we will definitely revert
         val toAnnotate = mutableMapOf<CmdPointer, MutableSet<TACExpr>>()
@@ -92,7 +121,7 @@ object PropagateRevertConditions {
 
                 for (defSite in code.cache.def.defSitesOf(fv, b.commands.first().ptr)) {
                     // If this jump post-dominates, then we can push the assumption to the def
-                    if (dom.dominates(b.id, defSite.block))  {
+                    if (dom.dominates(b.id, defSite.block) && !assertBeforeRevert(defSite, b.id, succ)) {
                         toAnnotate.computeIfAbsent(defSite) {
                             mutableSetOf()
                         }.add(noRevertCondition)
