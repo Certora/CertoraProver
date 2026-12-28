@@ -12,11 +12,12 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
-        with:
-          distribution: temurin
-          java-version: '21.0.13.1+2'
       - run: |
+          curl -fsSL --retry 3 https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz -o java.tar.gz
+          echo 'bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  java.tar.gz' | sha256sum -c
+          mkdir jdk
+          tar xzf java.tar.gz -C jdk --strip-components=1
+          export PATH="$PWD/jdk/bin:$PATH"
           curl -fsSL --retry 3 https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz -o tools.tar.gz
           echo 'cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  tools.tar.gz' | sha256sum -c
           tar xzf tools.tar.gz --strip-components=1 'wasm-tools-1.264.0-x86_64-linux/wasm-tools'
