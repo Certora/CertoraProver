@@ -4,6 +4,8 @@ set -euo pipefail
 here=$(dirname "$0")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-bash "$here/build.sh" "$1" "$tmp/linked.jar"
-wasm-tools parse "$here/controls.wat" -o "$tmp/controls.wasm"
-java -cp "$1:$tmp/linked.jar" "$here/Controls.java" "$tmp/controls.wasm"
+if [[ $# == 1 ]]; then
+    bash "$here/build.sh" "$1" "$tmp/linked.jar"
+    set -- "$1" "$tmp/linked.jar"
+fi
+timeout -k 5 90 java -cp "$1:$2" linked.Controls

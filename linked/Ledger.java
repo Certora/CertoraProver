@@ -15,7 +15,9 @@ public final class Ledger {
         public Key { fields = List.copyOf(fields); }
     }
     public record Entry(String value, long ttl) {}
-    public record Call(long address, String method, List<String> args) {}
+    public record Call(long address, String method, List<String> args, String kind) {}
+    public record Auth(long contract, long principal, List<String> scope) {}
+    public record Write(Key key, Entry before, Entry after, int depth, String operation) {}
     public record Event(long address, List<String> topics, String data) {}
     public record Result(long error, String value) {}
     static final class Abort extends RuntimeException {
@@ -33,7 +35,9 @@ public final class Ledger {
     private final List<Event> events = new ArrayList<>();
     // Diagnostics deliberately survive a rollback, unlike observable state.
     private final List<Call> attempts = new ArrayList<>();
-    private final List<Key> writes = new ArrayList<>();
+    private final List<Write> writes = new ArrayList<>();
+    private final List<Auth> requests = new ArrayList<>();
+    private final List<Event> emissions = new ArrayList<>();
 
     public Ledger(Paths path) { this.path = path; }
     public void deploy(long address, Path file) {
@@ -44,7 +48,9 @@ public final class Ledger {
     public void seed(Key key, String value, long ttl) { storage.put(key, new Entry(value, ttl)); }
     public Map<Key,Entry> storage() { return Map.copyOf(storage); }
     public List<Call> attempts() { return List.copyOf(attempts); }
-    public List<Key> writes() { return List.copyOf(writes); }
+    public List<Write> writes() { return List.copyOf(writes); }
+    public List<Auth> requests() { return List.copyOf(requests); }
+    public List<Event> emissions() { return List.copyOf(emissions); }
     public List<Event> events() { return List.copyOf(events); }
 
     public static long symbol(String name) {
@@ -67,15 +73,15 @@ public final class Ledger {
 
     public Result transact(long address, String method, String... args) {
         path.start();
-        try { return new Result(0, invoke(address, method, List.of(args))); }
+        try { return new Result(0, invoke(address, method, List.of(args), "root")); }
         catch (Abort abort) { return new Result(abort.error, null); }
     }
 
-    private String invoke(long address, String method, List<String> args) {
+    private String invoke(long address, String method, List<String> args, String kind) {
         if (active.size() >= 32 || !active.add(address)) throw new UnsupportedOperationException("depth or reentry");
         var before = Map.copyOf(storage);
         int eventCount = events.size();
-        attempts.add(new Call(address, method, args));
+        attempts.add(new Call(address, method, args, kind));
         try {
             String result = new Frame(contracts.get(address), this, address).invoke(method, args);
             // A returned Error Val also fails the invocation. It must not
@@ -132,7 +138,7 @@ public final class Ledger {
                 throw new Abort(error);
             }
             case "d._", "d.0" -> {
-                try { return invoke(path.concrete(a), decode(path.concrete(args.get(1))), vector(args.get(2))); }
+                try { return invoke(path.concrete(a), decode(path.concrete(args.get(1))), vector(args.get(2)), name); }
                 catch (Abort failure) {
                     if (name.equals("d._")) throw failure;
                     if (failure.error == TRAP) throw new UnsupportedOperationException("catching VM traps");
@@ -143,14 +149,18 @@ public final class Ledger {
                 long offset = u32(a), length = u32(args.get(1));
                 if (length > 1024) throw new UnsupportedOperationException("vector bound");
                 var items = new ArrayList<String>();
-                for (int i = 0; i < length; i++) items.add(frame.load(offset + 8L*i));
+                for (int i = 0; i < length; i++) items.add(frame.absolute(frame.load(offset + 8L*i)));
                 long id = ((vectors.size() + 1L) << 32) | 75;
                 vectors.put(id, List.copyOf(items));
                 return val(id);
             }
-            case "x.1" -> events.add(new Event(frame.address, vector(a), args.get(1)));
+            case "x.1" -> {
+                Event event = new Event(frame.address, vector(a), args.get(1));
+                events.add(event);
+                emissions.add(event);
+            }
             case "a.0", "a._" -> {
-                if (arity == 2) vector(args.get(1));
+                requests.add(new Auth(frame.address, path.concrete(a), arity == 2 ? vector(args.get(1)) : null));
                 if (!authorized.contains(path.concrete(a))) throw new Abort(TRAP);
             }
             default -> {
@@ -163,10 +173,9 @@ public final class Ledger {
                         return old.value;
                     }
                     case "l._" -> {
-                        writes.add(k);
                         storage.put(k, new Entry(args.get(1), old == null ? 1 : old.ttl));
                     }
-                    case "l.2" -> { writes.add(k); storage.remove(k); }
+                    case "l.2" -> storage.remove(k);
                     case "l.7" -> {
                         long threshold = u32(args.get(2)), target = u32(args.get(3));
                         if (old == null || threshold > target || k.durability == 2) throw new Abort(TRAP);
@@ -174,6 +183,7 @@ public final class Ledger {
                     }
                     default -> throw new AssertionError(name);
                 }
+                writes.add(new Write(k, old, storage.get(k), active.size(), name));
             }
         }
         return val(VOID);

@@ -21,7 +21,7 @@ public final class Paths implements AutoCloseable {
         Violation(String message) { super(message); }
     }
 
-    public static void verify(String name, Rule rule) throws Exception {
+    public static int verify(String name, Rule rule) throws Exception {
         var work = new ArrayDeque<List<Boolean>>();
         work.push(List.of());
         int paths = 0, checks = 0;
@@ -35,6 +35,7 @@ public final class Paths implements AutoCloseable {
             }
         }
         System.out.printf("VERIFIED %s: %d feasible paths, %d assertions%n", name, paths, checks);
+        return paths;
     }
 
     private Paths(Deque<List<Boolean>> work) throws IOException {
@@ -134,14 +135,17 @@ public final class Paths implements AutoCloseable {
         input.println("(check-sat)");
         if (!read().equals("sat")) throw new IllegalStateException("unknown value");
         input.println("(get-value (" + x + "))");
-        String model = read();
-        String literal = model.substring(model.indexOf("#x"), model.indexOf(')'));
+        var model = java.util.regex.Pattern.compile("\\(\\(\\Q" + x + "\\E\\s+(#x[0-9a-f]{8}(?:[0-9a-f]{8})?)\\)\\)").matcher(read());
+        if (!model.matches()) throw new IllegalStateException("unexpected Z3 bitvector response");
+        String literal = model.group(1);
         if (feasible(not(eq(x, literal)))) throw new IllegalStateException("symbolic host key or pointer: " + x);
         return concrete(literal);
     }
 
     @Override public void close() {
         input.close();
-        solver.destroy();
+        solver.destroyForcibly();
+        try { solver.waitFor(); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
     }
 }

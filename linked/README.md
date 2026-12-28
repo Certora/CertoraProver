@@ -14,17 +14,21 @@ unchanged. Only rules that explicitly deploy the callees get linked semantics.
 
 ## Run
 
-Put Z3 4.13.4 and `wasm-tools` on `PATH`. From the repository root:
+Use Temurin 21.0.13.1+2, Z3 4.13.4 and wasm-tools 1.264.0. From the repository root:
 
 ```sh
 prover=/path/to/certora-prover-8.22.0-soro.3.jar
-bash linked/build.sh "$prover" soroban-linked-1.jar
-bash linked/controls.sh "$prover"
+bash linked/build.sh "$prover" soroban-linked-2.jar
+bash linked/controls.sh "$prover" soroban-linked-2.jar
 ```
 
 The controls execute a parent and child with the same storage key. They check
-propagated and caught errors, a returned Error Val, a VM trap, both sides of
-a symbolic branch, and rejection of an unsupported import. `Controls.java`
+propagated and caught errors including lifetime and event restoration, a returned
+Error Val, a VM trap, relative object references and unsupported imports. A
+nested branch must visit exactly three paths and refute a separate false claim
+on each. The JAR includes the controls so consumers run the published bytes.
+The build checks the base prover digest and records tools, revision and hashes
+in the adjacent `.provenance` file. `Controls.java`
 shows how to call the API. A rule is trusted Java code: use deterministic
 setup and SMT expressions, and make all assumptions before `transact`.
 Never take rule source or solver expressions from an untrusted contract.
@@ -40,6 +44,9 @@ Never take rule source or solver expressions from an untrusted contract.
   assumptions, a path without checks or exhaustion of a bound fails the run.
 * `Frame` starts each external invocation with fresh linear memory initialized
   from the deployed module's active data. Internal calls share that memory.
+  Each address or vector crossing into the guest gets a fresh even handle.
+  Arguments, results and bulk vector elements are translated through that
+  frame's table. Unknown, absolute and mistagged references fail verification.
   The supported fragment includes direct calls, integer locals, empty block
   types, branches, loops, aligned 64-bit memory accesses, comparisons and
   the arithmetic used in the Soro swap and token. The exact instruction
@@ -49,7 +56,8 @@ Never take rule source or solver expressions from an untrusted contract.
   event cursor. A contract error or modeled trap restores that snapshot.
   `call` propagates failure; `try_call` can catch a contract error and retain
   previous caller writes. An outer abort undoes earlier successful children.
-  Attempt and write logs are diagnostic and survive rollback, so a rule can
+  Call kind, authorization requests, event attempts and writes (including
+  old/new entries, depth and TTL operations) survive rollback as diagnostics. A rule can
   distinguish a late failure from rejection at entry.
 
 ## Limits
