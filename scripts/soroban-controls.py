@@ -76,6 +76,18 @@ wrong = f"(if (local.get $flag) (then (call $assert (i64.eq {hit} (i64.const 2))
 minimum = "(call $int (i64.const -9223372036854775808) (i64.const 0))"
 maximum = "(call $int (i64.const 9223372036854775807) (i64.const -1))"
 check(2, {
+    # An arm-local division is defined only on the nonzero path. Lifting
+    # its BV equation must leave the zero path available to refute the mutant.
+    "guarded_division": ("SUCCESS", """
+        (if (local.get $flag) (then
+          (call $assert (i32.eq (i32.div_u (local.get $flag) (local.get $flag)) (i32.const 1))))
+          (else (call $assert (i32.eqz (local.get $flag)))))"""),
+    "zero_path": ("FAIL", """
+        (local $x i32)
+        (if (local.get $flag) (then
+          (local.set $x (i32.div_u (i32.const 15) (local.get $flag))))
+          (else (local.set $x (i32.const 16))))
+        (call $assert (i32.le_u (local.get $x) (i32.const 15)))"""),
     "join": ("SUCCESS", "(call $assert (i32.lt_u (call $choose (local.get $flag)) (i32.const 6)))"),
     "wrong_arm": ("FAIL", "(call $assert (i32.eq (call $choose (local.get $flag)) (i32.const 3)))"),
     "second": ("SUCCESS", search),
