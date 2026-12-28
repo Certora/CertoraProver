@@ -1,5 +1,13 @@
 # Soroban verification
 
+## Linked WASM transactions
+
+Use the [linked verifier](linked/README.md) to check a fixed set of compiled
+contracts together. It resolves calls synchronously and rolls back storage,
+modeled lifetimes and events at each failed invocation. The standard
+single-module Sunbeam runner continues to use request traces and the optional
+transfer summary described below.
+
 ## Verification performance in 8.22.0-soro.3
 
 With `-Dcvt.soroban.scalarDefs=true` and `-smt_useBV`, LeinoWP exposes
