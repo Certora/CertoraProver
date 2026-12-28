@@ -18,8 +18,8 @@ Use Temurin 21.0.13.1+2, Z3 4.13.4 and wasm-tools 1.264.0. From the repository r
 
 ```sh
 prover=/path/to/certora-prover-8.22.0-soro.3.jar
-bash linked/build.sh "$prover" soroban-linked-4.jar
-bash linked/controls.sh "$prover" soroban-linked-4.jar
+bash linked/build.sh "$prover" soroban-linked-5.jar
+bash linked/controls.sh "$prover" soroban-linked-5.jar
 ```
 
 The controls execute a parent and child with the same storage key. They check
@@ -63,7 +63,9 @@ Never take rule source or solver expressions from an untrusted contract.
   `call` propagates failure; `try_call` can catch a contract error and retain
   previous caller writes. An outer abort undoes earlier successful children.
   Call kind, authorization requests, event attempts and writes (including
-  old/new entries, depth and TTL operations) survive rollback as diagnostics. A rule can
+  old/new entries, depth and TTL operations) survive rollback as diagnostics.
+  Each record identifies its invocation by zero-based index in `attempts()`,
+  even when the same principal calls the same method repeatedly. A rule can
   distinguish a late failure from rejection at entry.
 
 ## Limits

@@ -15,10 +15,10 @@ public final class Ledger {
         public Key { fields = List.copyOf(fields); }
     }
     public record Entry(String value, long ttl) {}
-    public record Call(long address, String method, List<String> args, String kind) {}
-    public record Auth(long contract, long principal, List<String> scope) {}
-    public record Write(Key key, Entry before, Entry after, int depth, String operation) {}
-    public record Event(long address, List<String> topics, String data) {}
+    public record Call(long address, String method, List<String> args, String kind, int invocation) {}
+    public record Auth(long contract, long principal, List<String> scope, int invocation) {}
+    public record Write(Key key, Entry before, Entry after, int depth, String operation, int invocation) {}
+    public record Event(long address, List<String> topics, String data, int invocation) {}
     public record Result(long error, String value) {}
     static final class Abort extends RuntimeException {
         final long error;
@@ -85,9 +85,10 @@ public final class Ledger {
         if (active.size() >= 32 || !active.add(address)) throw new UnsupportedOperationException("depth or reentry");
         var before = Map.copyOf(storage);
         int eventCount = events.size();
-        attempts.add(new Call(address, method, args, kind));
+        int invocation = attempts.size();
+        attempts.add(new Call(address, method, args, kind, invocation));
         try {
-            String result = new Frame(contracts.get(address), this, address).invoke(method, args);
+            String result = new Frame(contracts.get(address), this, address, invocation).invoke(method, args);
             // A returned Error Val also fails the invocation. It must not
             // commit the callee's writes before a parent catches that error.
             if (path.branch(eq("(bvand " + result + " " + val(255) + ")", val(3)))) {
@@ -160,12 +161,13 @@ public final class Ledger {
                 return val(id);
             }
             case "x.1" -> {
-                Event event = new Event(frame.address, vector(a), args.get(1));
+                Event event = new Event(frame.address, vector(a), args.get(1), frame.invocation);
                 events.add(event);
                 emissions.add(event);
             }
             case "a.0", "a._" -> {
-                requests.add(new Auth(frame.address, path.concrete(a), arity == 2 ? vector(args.get(1)) : null));
+                requests.add(new Auth(frame.address, path.concrete(a), arity == 2 ? vector(args.get(1)) : null,
+                        frame.invocation));
                 if (!authorized.contains(path.concrete(a))) throw new Abort(TRAP);
             }
             default -> {
@@ -188,7 +190,7 @@ public final class Ledger {
                     }
                     default -> throw new AssertionError(name);
                 }
-                writes.add(new Write(k, old, storage.get(k), active.size(), name));
+                writes.add(new Write(k, old, storage.get(k), active.size(), name, frame.invocation));
             }
         }
         return val(VOID);

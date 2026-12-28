@@ -14,6 +14,7 @@ final class Frame {
     private final Ledger ledger;
     private final Paths path;
     final long address;
+    final int invocation;
     private final ByteBuffer initial;
     private final Map<Integer,String> stores = new HashMap<>();
     // Protocol 30 assigns a new even handle on every crossing into a VM,
@@ -51,7 +52,8 @@ final class Frame {
     String absolute(String value) { return translate(value, false); }
     private String relative(String value) { return translate(value, true); }
 
-    Frame(WasmModule module, Ledger ledger, long address) {
+    Frame(WasmModule module, Ledger ledger, long address, int invocation) {
+        this.invocation = invocation;
         this.address = address;
         this.module = Objects.requireNonNull(module, "unlinked target");
         this.ledger = ledger;
