@@ -1,0 +1,32 @@
+name: Linked Soroban
+on:
+  pull_request:
+    paths: ['linked/**', '.github/workflows/linked.yml']
+permissions:
+  contents: read
+jobs:
+  controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21.0.13.1+2'
+      - run: |
+          curl -fsSL --retry 3 https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz -o tools.tar.gz
+          echo 'cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  tools.tar.gz' | sha256sum -c
+          tar xzf tools.tar.gz --strip-components=1 'wasm-tools-1.264.0-x86_64-linux/wasm-tools'
+          curl -fsSL --retry 3 https://github.com/Z3Prover/z3/releases/download/z3-4.13.4/z3-4.13.4-x64-glibc-2.35.zip -o z3.zip
+          echo '93f91f9c6f4a00a041c19fc7a74adc1f441c8244ce70d486e19abcd89c6a014b  z3.zip' | sha256sum -c
+          unzip -j z3.zip '*/bin/z3'
+          export PATH="$PWD:$PATH"
+          curl -fsSL --retry 3 https://github.com/tomerweller/CertoraProver/releases/download/8.22.0-soro.3/certora-prover-8.22.0-soro.3.jar -o prover.jar
+          bash linked/build.sh prover.jar linked.jar
+          bash linked/build.sh prover.jar rebuilt.jar
+          cmp linked.jar rebuilt.jar
+          cat linked.jar.provenance
+          bash linked/controls.sh prover.jar linked.jar

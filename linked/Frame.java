@@ -16,6 +16,29 @@ final class Frame {
     final long address;
     private final ByteBuffer initial;
     private final Map<Integer,String> stores = new HashMap<>();
+    // Protocol 30 assigns a new even handle on every crossing into a VM,
+    // including repeated references to the same host object.
+    private final List<Long> objects = new ArrayList<>();
+
+    private String translate(String value, boolean entering) {
+        String tag = path.bind(64, "(bvand " + value + " " + val(255) + ")");
+        long t = path.concrete(tag);
+        if (t < 64) return value;
+        if (t != 75 && t != 77) throw new UnsupportedOperationException("object tag " + t);
+        long raw = path.concrete(value);
+        if (entering) {
+            objects.add(raw);
+            return val(((objects.size() - 1L) << 33) | t);
+        }
+        long index = raw >>> 33;
+        if ((raw & 0x1ffffffffL) != t || index >= objects.size()
+                || (objects.get((int)index) & 255) != t)
+            throw new IllegalArgumentException("invalid relative object");
+        return val(objects.get((int)index));
+    }
+
+    String absolute(String value) { return translate(value, false); }
+    private String relative(String value) { return translate(value, true); }
 
     Frame(WasmModule module, Ledger ledger, long address) {
         this.address = address;
@@ -53,7 +76,7 @@ final class Frame {
             if (e.name().equals(name) && e.exportType() == ExternalType.FUNCTION) {
                 if (type(e.index()).params().stream().anyMatch(t -> t != ValueType.I64))
                     throw new UnsupportedOperationException("non-Val ABI");
-                return call(e.index(), args, 0);
+                return absolute(call(e.index(), args.stream().map(this::relative).toList(), 0));
             }
         }
         throw new IllegalArgumentException("missing linked export " + name);
@@ -93,7 +116,8 @@ final class Frame {
         if (index < 0) {
             var imp = module.importSection().getImport(id);
             if (signature.params().stream().anyMatch(t -> t != ValueType.I64)) throw new UnsupportedOperationException("host ABI");
-            return ledger.host(this, imp.module() + "." + imp.name(), args);
+            return relative(ledger.host(this, imp.module() + "." + imp.name(),
+                    args.stream().map(this::absolute).toList()));
         }
         var body = module.codeSection().functionBodies()[index];
         var code = body.instructions();
