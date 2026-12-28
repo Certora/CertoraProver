@@ -28,6 +28,12 @@ import java.math.BigInteger
 
 internal object ContextModuleImpl : ModuleImpl() {
     fun init() = mergeMany(
+        HostTrace.auth.init(),
+        HostTrace.events.init(),
+        HostTrace.calls.init(),
+        TokenJournal.init(),
+        HostTrace.upgrades.init(),
+        assign(HostTrace.expectedError) { Val.VOID },
         assignHavoc(TACKeyword.SOROBAN_LEDGER_VERSION.toVar()),
         assignHavoc(TACKeyword.SOROBAN_LEDGER_SEQUENCE.toVar()),
         assignHavoc(TACKeyword.SOROBAN_LEDGER_TIMESTAMP.toVar()),
@@ -38,9 +44,18 @@ internal object ContextModuleImpl : ModuleImpl() {
     override fun getFuncImpl(funcName: String, args: List<TACSymbol>, retVar: TACSymbol.Var?) =
         when(funcName) {
             "log_from_linear_memory" -> noVisibleEffect()
-            "contract_event" -> noVisibleEffect()
+            "contract_event" -> HostTrace.events.append(args[0], args[1])
 
-            "fail_with_error" -> Trap.trap("fail_with_error")
+            "fail_with_error" -> mergeMany(
+                Trap.assert("unexpected contract error", mode = TrapMode.ASSERT) {
+                    val expected = HostTrace.expectedError.asSym()
+                    (expected eq Val.VOID) or (expected eq args[0].asSym())
+                },
+                assign(HostTrace.expectedError) { Val.VOID },
+                // Host summaries can be followed by more instructions in
+                // the same block. Materialize an actual control-flow split.
+                Trap.assert("fail_with_error") { false.asTACExpr }
+            )
 
             "get_current_contract_address" -> Contract.getCurrentAddress(retVar!!)
 
@@ -70,22 +85,42 @@ internal object ContextModuleImpl : ModuleImpl() {
     fun getMaxLiveUntilLedger(dest: TACSymbol.Var) =
         assign(dest) { TACKeyword.SOROBAN_MAX_LIVE_UNTIL_LEDGER.toVar().asSym() }
 
-    /**
-        Compares two vals for equality.  This is a structural comparison, so we compare digests rather than comparing
-        the vals directly.  We do not support ordering semantics at this time; unequal vals result in a nondet result
-        of 1 or -1.
-     */
+    // Compare the represented number, including mixed immediate/object pairs.
+    // Rotate signed two's-complement values by half the range for unsigned lt.
+    private fun TACExprFact.integerComparison(type: IntType, a: TACExpr, b: TACExpr, fallback: TACExpr): TACExpr {
+        val modulus = BigInteger.ONE.shiftLeft(type.numBits).asTACExpr
+        val bias = if (type.signed) { BigInteger.ONE.shiftLeft(type.numBits - 1).asTACExpr } else { 0.asTACExpr }
+        fun matches(v: TACExpr) = Val.hasTag(v, type.smallTag) or Val.hasTag(v, type.tag)
+        fun key(v: TACExpr): TACExpr {
+            val raw = ite(Val.hasTag(v, type.smallTag), Val.decodeSmallInt(v, type.smallTag),
+                select(type.values.asSym(), v))
+            return (raw add bias) mod modulus
+        }
+        val x = key(a)
+        val y = key(b)
+        return ite(matches(a) and matches(b),
+            ite(x eq y, 0.asTACExpr, ite(x lt y, I64_MINUS_ONE, 1.asTACExpr)), fallback)
+    }
+
     private fun compareObjects(retVar: TACSymbol.Var, obj1: TACSymbol, obj2: TACSymbol) =
         Val.withDigest(obj1.asSym()) { obj1Digest ->
             Val.withDigest(obj2.asSym()) { obj2Digest ->
                 mergeMany(
                     assignHavoc(retVar),
                     assume {
-                        ((obj1Digest eq obj2Digest) implies (retVar.asSym() eq 0.asTACExpr)) and (
-                            (obj1Digest neq obj2Digest) implies (
-                                (retVar.asSym() eq 1.asTACExpr) or (retVar.asSym() eq I64_MINUS_ONE)
-                            )
-                        )
+                        (retVar.asSym() eq 1.asTACExpr) or (retVar.asSym() eq I64_MINUS_ONE)
+                    },
+                    assign(retVar) {
+                        fun symbol(v: TACSymbol) = Val.hasTag(v.asSym(), Val.Tag.SymbolSmall) or
+                            Val.hasTag(v.asSym(), Val.Tag.SymbolObject)
+                        val x = SymbolType.orderKey(obj1)
+                        val y = SymbolType.orderKey(obj2)
+                        val fallback = ite(symbol(obj1) and symbol(obj2),
+                            ite(x eq y, 0.asTACExpr, ite(x lt y, I64_MINUS_ONE, 1.asTACExpr)),
+                            ite(obj1Digest eq obj2Digest, 0.asTACExpr, retVar.asSym()))
+                        listOf(IntType.I64, IntType.U64, IntType.I128, IntType.U128).fold(fallback) { acc, type ->
+                            integerComparison(type, obj1.asSym(), obj2.asSym(), acc)
+                        }
                     }
                 )
             }

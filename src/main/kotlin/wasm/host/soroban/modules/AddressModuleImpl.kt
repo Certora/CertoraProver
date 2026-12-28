@@ -17,6 +17,8 @@
 
 package wasm.host.soroban.modules
 
+import analysis.CommandWithRequiredDecls.Companion.mergeMany
+
 import vc.data.*
 import wasm.host.soroban.*
 import wasm.host.soroban.types.*
@@ -24,12 +26,16 @@ import wasm.host.soroban.types.*
 internal object AddressModuleImpl : ModuleImpl() {
     override fun getFuncImpl(funcName: String, args: List<TACSymbol>, retVar: TACSymbol.Var?) =
         when(funcName) {
-            "require_auth" -> AddressType.requireAuth(args[0])
+            "require_auth", "require_auth_for_args" -> mergeMany(
+                AddressType.requireAuth(args[0]),
+                HostTrace.auth.append(args[0], args.getOrNull(1))
+            )
 
             // TODO: https://certora.atlassian.net/browse/CERT-6440
-            "require_auth_for_args" -> null
             "strkey_to_address" -> null
             "address_to_strkey" -> AddressType.toStrKey(retVar!!, args[0])
+            "get_address_from_muxed_address" -> AddressType.project(retVar!!, args[0], false)
+            "get_id_from_muxed_address" -> AddressType.project(retVar!!, args[0], true)
             "authorize_as_curr_contract" -> null
 
             else -> null

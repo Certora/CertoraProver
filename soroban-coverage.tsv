@@ -1,0 +1,203 @@
+import	function	coverage
+a.0	require_auth	request trace
+a.1	strkey_to_address	unconstrained
+a.2	address_to_strkey	partial model
+a.3	authorize_as_curr_contract	no-op
+a.4	get_address_from_muxed_address	partial model
+a.5	get_id_from_muxed_address	partial model
+a.6	get_address_executable	unsupported
+a.7	strkey_to_muxed_address	unsupported
+a.8	muxed_address_to_strkey	unsupported
+a.9	get_delegated_signers_for_current_auth_check	unsupported
+a._	require_auth_for_args	request trace
+a.a	delegate_account_auth	unsupported
+b.0	deserialize_from_bytes	partial model
+b.1	bytes_copy_to_linear_memory	partial model
+b.2	bytes_copy_from_linear_memory	partial model
+b.3	bytes_new_from_linear_memory	partial model
+b.4	bytes_new	partial model
+b.5	bytes_put	partial model
+b.6	bytes_get	partial model
+b.7	bytes_del	partial model
+b.8	bytes_len	partial model
+b.9	bytes_push	partial model
+b._	serialize_to_bytes	partial model
+b.a	bytes_pop	partial model
+b.b	bytes_front	partial model
+b.c	bytes_back	partial model
+b.d	bytes_insert	partial model
+b.e	bytes_append	partial model
+b.f	bytes_slice	partial model
+b.g	string_copy_to_linear_memory	partial model
+b.h	symbol_copy_to_linear_memory	partial model
+b.i	string_new_from_linear_memory	partial model
+b.j	symbol_new_from_linear_memory	partial model
+b.k	string_len	partial model
+b.l	symbol_len	partial model
+b.m	symbol_index_in_linear_memory	partial model
+b.n	string_to_bytes	unsupported
+b.o	bytes_to_string	unsupported
+c.0	verify_sig_ed25519	no-op
+c.1	compute_hash_keccak256	partial model
+c.2	recover_key_ecdsa_secp256k1	unconstrained
+c.3	verify_sig_ecdsa_secp256r1	no-op
+c.4	bls12_381_check_g1_is_in_subgroup	unsupported
+c.5	bls12_381_g1_add	unsupported
+c.6	bls12_381_g1_mul	unsupported
+c.7	bls12_381_g1_msm	unsupported
+c.8	bls12_381_map_fp_to_g1	unsupported
+c.9	bls12_381_hash_to_g1	unsupported
+c.A	verify_sig_ml_dsa_44	unsupported
+c.B	verify_sig_ml_dsa_65	unsupported
+c.C	verify_sig_ml_dsa_87	unsupported
+c._	compute_hash_sha256	unconstrained
+c.a	bls12_381_check_g2_is_in_subgroup	unsupported
+c.b	bls12_381_g2_add	unsupported
+c.c	bls12_381_g2_mul	unsupported
+c.d	bls12_381_g2_msm	unsupported
+c.e	bls12_381_map_fp2_to_g2	unsupported
+c.f	bls12_381_hash_to_g2	unsupported
+c.g	bls12_381_multi_pairing_check	unsupported
+c.h	bls12_381_fr_add	unsupported
+c.i	bls12_381_fr_sub	unsupported
+c.j	bls12_381_fr_mul	unsupported
+c.k	bls12_381_fr_pow	unsupported
+c.l	bls12_381_fr_inv	unsupported
+c.m	bn254_g1_add	unsupported
+c.n	bn254_g1_mul	unsupported
+c.o	bn254_multi_pairing_check	unsupported
+c.p	poseidon_permutation	unsupported
+c.q	poseidon2_permutation	unsupported
+c.r	bn254_g1_msm	unsupported
+c.s	bn254_fr_add	unsupported
+c.t	bn254_fr_sub	unsupported
+c.u	bn254_fr_mul	unsupported
+c.v	bn254_fr_pow	unsupported
+c.w	bn254_fr_inv	unsupported
+c.x	bls12_381_g1_is_on_curve	unsupported
+c.y	bls12_381_g2_is_on_curve	unsupported
+c.z	bn254_g1_is_on_curve	unsupported
+d.0	try_call	request trace; unconstrained return
+d._	call	request trace; unconstrained return
+i.0	obj_to_u64	precise on well-typed modeled inputs
+i.1	obj_from_i64	precise on well-typed modeled inputs
+i.2	obj_to_i64	precise on well-typed modeled inputs
+i.3	obj_from_u128_pieces	precise on well-typed modeled inputs
+i.4	obj_to_u128_lo64	precise on well-typed modeled inputs
+i.5	obj_to_u128_hi64	precise on well-typed modeled inputs
+i.6	obj_from_i128_pieces	precise on well-typed modeled inputs
+i.7	obj_to_i128_lo64	precise on well-typed modeled inputs
+i.8	obj_to_i128_hi64	precise on well-typed modeled inputs
+i.9	obj_from_u256_pieces	precise on well-typed modeled inputs
+i.A	i256_pow	unconstrained
+i.B	i256_shl	partial model
+i.C	i256_shr	partial model
+i.D	timepoint_obj_from_u64	partial model
+i.E	timepoint_obj_to_u64	partial model
+i.F	duration_obj_from_u64	partial model
+i.G	duration_obj_to_u64	partial model
+i.H	u256_checked_add	unsupported
+i.I	u256_checked_sub	unsupported
+i.J	u256_checked_mul	unsupported
+i.K	u256_checked_pow	unsupported
+i.L	i256_checked_add	unsupported
+i.M	i256_checked_sub	unsupported
+i.N	i256_checked_mul	unsupported
+i.O	i256_checked_pow	unsupported
+i._	obj_from_u64	precise on well-typed modeled inputs
+i.a	u256_val_from_be_bytes	partial model
+i.b	u256_val_to_be_bytes	partial model
+i.c	obj_to_u256_hi_hi	precise on well-typed modeled inputs
+i.d	obj_to_u256_hi_lo	precise on well-typed modeled inputs
+i.e	obj_to_u256_lo_hi	precise on well-typed modeled inputs
+i.f	obj_to_u256_lo_lo	precise on well-typed modeled inputs
+i.g	obj_from_i256_pieces	precise on well-typed modeled inputs
+i.h	i256_val_from_be_bytes	unconstrained
+i.i	i256_val_to_be_bytes	unconstrained
+i.j	obj_to_i256_hi_hi	precise on well-typed modeled inputs
+i.k	obj_to_i256_hi_lo	precise on well-typed modeled inputs
+i.l	obj_to_i256_lo_hi	precise on well-typed modeled inputs
+i.m	obj_to_i256_lo_lo	precise on well-typed modeled inputs
+i.n	u256_add	partial model
+i.o	u256_sub	partial model
+i.p	u256_mul	partial model
+i.q	u256_div	partial model
+i.r	u256_rem_euclid	partial model
+i.s	u256_pow	unconstrained
+i.t	u256_shl	partial model
+i.u	u256_shr	partial model
+i.v	i256_add	partial model
+i.w	i256_sub	partial model
+i.x	i256_mul	partial model
+i.y	i256_div	partial model
+i.z	i256_rem_euclid	partial model
+l.0	has_contract_data	partial model
+l.1	get_contract_data	partial model
+l.2	del_contract_data	partial model
+l.3	create_contract	unconstrained
+l.4	create_asset_contract	unconstrained
+l.5	upload_wasm	unconstrained
+l.6	update_current_contract_wasm	request trace
+l.7	extend_contract_data_ttl	no-op
+l.8	extend_current_contract_instance_and_code_ttl	no-op
+l.9	extend_contract_instance_and_code_ttl	no-op
+l._	put_contract_data	partial model
+l.a	get_contract_id	unconstrained
+l.b	get_asset_contract_id	unconstrained
+l.c	extend_contract_instance_ttl	no-op
+l.d	extend_contract_code_ttl	no-op
+l.e	create_contract_with_constructor	unsupported
+l.f	extend_contract_data_ttl_v2	unsupported
+l.g	extend_contract_instance_and_code_ttl_v2	unsupported
+l.h	create_executable_tag	unsupported
+l.i	create_external_ref_contract	unsupported
+l.j	update_current_contract_executable_ref	unsupported
+m.0	map_put	partial model
+m.1	map_get	partial model
+m.2	map_del	partial model
+m.3	map_len	precise on well-typed modeled inputs
+m.4	map_has	partial model
+m.5	map_key_by_pos	partial model
+m.6	map_val_by_pos	partial model
+m.7	map_keys	partial model
+m.8	map_values	partial model
+m.9	map_new_from_linear_memory	partial model
+m._	map_new	partial model
+m.a	map_unpack_to_linear_memory	partial model
+m.b	sparse_map_new_from_linear_memory	partial model
+m.c	sparse_map_unpack_to_linear_memory	partial model
+p.0	prng_bytes_new	partial model
+p.1	prng_u64_in_inclusive_range	partial model
+p.2	prng_vec_shuffle	partial model
+p._	prng_reseed	partial model
+t.0	protocol_gated_dummy	no-op
+t._	dummy0	no-op
+v.0	vec_put	partial model
+v.1	vec_get	precise on well-typed modeled inputs
+v.2	vec_del	partial model
+v.3	vec_len	precise on well-typed modeled inputs
+v.4	vec_push_front	partial model
+v.5	vec_pop_front	partial model
+v.6	vec_push_back	partial model
+v.7	vec_pop_back	partial model
+v.8	vec_front	partial model
+v.9	vec_back	partial model
+v._	vec_new	partial model
+v.a	vec_insert	partial model
+v.b	vec_append	partial model
+v.c	vec_slice	partial model
+v.d	vec_first_index_of	checked bound
+v.e	vec_last_index_of	unconstrained
+v.f	vec_binary_search	unconstrained
+v.g	vec_new_from_linear_memory	partial model
+v.h	vec_unpack_to_linear_memory	partial model
+x.0	obj_cmp	integer and symbol order; digest equality otherwise
+x.1	contract_event	request trace
+x.2	get_ledger_version	partial model
+x.3	get_ledger_sequence	partial model
+x.4	get_ledger_timestamp	partial model
+x.5	fail_with_error	precise on well-typed modeled inputs
+x.6	get_ledger_network_id	partial model
+x.7	get_current_contract_address	precise on well-typed modeled inputs
+x.8	get_max_live_until_ledger	partial model
+x._	log_from_linear_memory	no-op

@@ -108,6 +108,27 @@ object WasmCfgToWasmImpCfg {
                         transferControl(funcId, prog, elemTable, pc, instr, succs, enFact.args)
                 }
             }
+        // At a structured if-result join both arms jump to the continuation.
+        // Give each stack slot the same register on every incoming edge, so the
+        // dataflow join preserves the selected value even when used by Ret.
+        // Do not move copies before a conditional branch (critical edge).
+        val join = (bl.ctrl as? Control.Jump)?.pc
+        if (join != null && exFact is RefStack && exFact.args.isNotEmpty() &&
+            cfg.preds(join).size > 1 && cfg.preds(join).all { cfg.succs(it)?.singleOrNull() == join }) {
+            val copies = mutableListOf<StraightLine>()
+            // Parallel copy: a back edge can read the previous join registers.
+            val staged = exFact.args.mapIndexed { index, arg ->
+                val temp = Tmp(arg.type, pc, "edge_$index", 0)
+                copies.add(StraightLine.SetTmp(temp, WasmIcfgExpArgument(arg)))
+                ArgRegister(temp)
+            }
+            val slots = staged.mapIndexed { index, arg ->
+                val reg = Tmp(arg.type, join, "join_$index", 0)
+                copies.add(StraightLine.SetTmp(reg, WasmIcfgExpArgument(arg)))
+                ArgRegister(reg)
+            }
+            return Summary(enFact, WasmBlock(bl.straights + copies, bl.ctrl, funcId), RefStack(slots))
+        }
         return Summary(enFact, bl, exFact)
     }
 
@@ -238,7 +259,7 @@ object WasmCfgToWasmImpCfg {
         var freshVarForHavocify = 0
         fun allocFresh() = freshVarForHavocify++
         for ((pc, wb) in wtac.getNodes()) {
-            val newStraights = mutableSetOf<StraightLine>()
+            val newStraights = mutableListOf<StraightLine>()
             for (straight in wb.straights) {
                 if (straight.hasHavoc()) {
                     val getHavocCands = straight.getVarsForHavoc(::allocFresh)

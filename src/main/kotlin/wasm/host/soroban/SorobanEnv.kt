@@ -120,4 +120,5 @@ enum class SorobanType {
     VecObject,
     MapObject,
     AddressObject,
+    MuxedAddressObject,
 }
