@@ -78,6 +78,7 @@ public final class Ledger {
     }
 
     private String invoke(long address, String method, List<String> args, String kind) {
+        if (method.startsWith("__")) throw new IllegalArgumentException("reserved external method");
         if (active.size() >= 32 || !active.add(address)) throw new UnsupportedOperationException("depth or reentry");
         var before = Map.copyOf(storage);
         int eventCount = events.size();
@@ -148,6 +149,7 @@ public final class Ledger {
             case "v.g" -> {
                 long offset = u32(a), length = u32(args.get(1));
                 if (length > 1024) throw new UnsupportedOperationException("vector bound");
+                frame.checkHostRange(offset, length * 8);
                 var items = new ArrayList<String>();
                 for (int i = 0; i < length; i++) items.add(frame.absolute(frame.load(offset + 8L*i)));
                 long id = ((vectors.size() + 1L) << 32) | 75;

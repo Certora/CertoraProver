@@ -10,14 +10,47 @@ import static linked.Paths.*;
 public class Controls {
     public static void main(String[] args) throws Exception {
         Path module = Files.createTempFile("controls", ".wasm");
-        try (var bytes = Controls.class.getResourceAsStream("controls.wasm")) {
+        try (var bytes = Controls.class.getResourceAsStream("controls.wasm");
+             var hidden = Controls.class.getResourceAsStream("private.wasm")) {
             Files.write(module, bytes.readAllBytes());
             run(module);
+            Files.write(module, hidden.readAllBytes());
+            reject(module, "missing memory export", "empty");
         } finally { Files.deleteIfExists(module); }
     }
 
+    private static final long parent = 0x10000004dL, child = 0x20000004dL;
+
+    private static void reject(Path module, String reason, String method, String... args) throws Exception {
+        try {
+            Paths.verify(method, p -> {
+                Ledger l = new Ledger(p);
+                l.deploy(parent, module);
+                l.deploy(child, module);
+                l.transact(parent, method, args);
+                p.prove("unexpected return", "true");
+            });
+            throw new AssertionError("accepted " + method);
+        } catch (IllegalArgumentException e) {
+            if (!reason.equals(e.getMessage())) throw e;
+            System.out.println("REJECTED " + method + ": " + reason);
+        }
+    }
+
     private static void run(Path module) throws Exception {
-        long parent = 0x10000004dL, child = 0x20000004dL;
+        reject(module, "reserved external method", "__foo");
+        for (String mode : List.of("abort", "catch"))
+            reject(module, "reserved external method", mode, val(child), val(symbol("__foo")));
+        Paths.verify("memory", p -> {
+            Ledger l = new Ledger(p);
+            l.deploy(parent, module);
+            for (long pos : List.of(65528L, 65536L, 65544L)) {
+                for (long len : List.of(0L, 1L)) {
+                    Result r = l.transact(parent, "range", val((pos << 32) | 4), val((len << 32) | 4));
+                    p.prove("memory bounds", Boolean.toString(r.error() == (pos + 8 * len <= 65536 ? 0 : TRAP)));
+                }
+            }
+        });
         for (String mode : List.of("abort", "catch")) {
             for (String fn : List.of("child", "returned", "trap")) {
                 boolean caught = mode.equals("catch");
@@ -45,19 +78,11 @@ public class Controls {
             l.deploy(parent, module);
             l.deploy(child, module);
             Result r = l.transact(parent, "forward", val(child), val(symbol("handles")));
-            p.prove("round trip", eq(r.value(), val(parent)));
+            p.prove("round trip", r.error() == 0 ? eq(r.value(), val(parent)) : "false");
         });
-        try {
-            Paths.verify("invalid", p -> {
-                Ledger l = new Ledger(p);
-                l.deploy(parent, module);
-                l.transact(parent, "invalid");
-                p.prove("invalid accepted", "true");
-            });
-            throw new AssertionError("absolute handle accepted");
-        } catch (IllegalArgumentException e) {
-            if (!e.getMessage().equals("invalid relative object")) throw e;
-        }
+        reject(module, "invalid relative object", "invalid");
+        reject(module, "unsupported Val body", "badVoid");
+        reject(module, "invalid Val tag", "badTag");
         for (int missing : List.of(-1, 0, 1, 2)) {
             try {
                 int paths = Paths.verify("branch", p -> {
@@ -66,6 +91,7 @@ public class Controls {
                     String x = p.u32(), y = p.u32();
                     String u = "(bvor (bvshl %s " + val(32) + ") " + val(4) + ")";
                     Result r = l.transact(parent, "fork", u.formatted(x), u.formatted(y));
+                    if (r.error() != 0) throw new AssertionError("branch fixture aborted: " + r.error());
                     p.prove("branch result", eq(r.value(), "(ite " + eq(x,val(0)) + " (ite "
                         + eq(y,val(0)) + " " + val(0) + " " + val(1) + ") " + val(2) + ")"));
                     if (missing >= 0) p.prove("excluded " + missing, not(eq(r.value(), val(missing))));

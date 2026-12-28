@@ -23,7 +23,15 @@ final class Frame {
     private String translate(String value, boolean entering) {
         String tag = path.bind(64, "(bvand " + value + " " + val(255) + ")");
         long t = path.concrete(tag);
-        if (t < 64) return value;
+        if (t < 64) {
+            // Only contract errors are modeled. Reject malformed immediate
+            // Vals even when guest code constructs them after ABI validation.
+            if (t > 14) throw new IllegalArgumentException("invalid Val tag");
+            long mask = t <= 2 ? -1L : t <= 5 ? 0xffffffffL : t == 14 ? 0xc0000000000000ffL : 0;
+            if (mask != 0 && path.branch(not(eq("(bvand " + value + " " + val(mask) + ")", val(t)))))
+                throw new IllegalArgumentException("unsupported Val body");
+            return value;
+        }
         if (t != 75 && t != 77) throw new UnsupportedOperationException("object tag " + t);
         long raw = path.concrete(value);
         if (entering) {
@@ -68,6 +76,19 @@ final class Frame {
     String load(long pos) {
         int i = offset(pos);
         return stores.getOrDefault(i, val(initial.getLong(i)));
+    }
+
+    // Guest loads can use private memory. Host bulk operations require the
+    // named export and check the whole slice, including empty ranges.
+    void checkHostRange(long pos, long bytes) {
+        for (int i = 0; i < module.exportSection().exportCount(); i++) {
+            var e = module.exportSection().getExport(i);
+            if (e.name().equals("memory") && e.exportType() == ExternalType.MEMORY && e.index() == 0) {
+                if (pos > initial.capacity() - bytes) throw new Ledger.Abort(Ledger.TRAP);
+                return;
+            }
+        }
+        throw new IllegalArgumentException("missing memory export");
     }
 
     String invoke(String name, List<String> args) {
