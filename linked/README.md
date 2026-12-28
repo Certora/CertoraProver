@@ -18,8 +18,8 @@ Use Temurin 21.0.13.1+2, Z3 4.13.4 and wasm-tools 1.264.0. From the repository r
 
 ```sh
 prover=/path/to/certora-prover-8.22.0-soro.3.jar
-bash linked/build.sh "$prover" soroban-linked-3.jar
-bash linked/controls.sh "$prover" soroban-linked-3.jar
+bash linked/build.sh "$prover" soroban-linked-4.jar
+bash linked/controls.sh "$prover" soroban-linked-4.jar
 ```
 
 The controls execute a parent and child with the same storage key. They check
@@ -50,6 +50,9 @@ Never take rule source or solver expressions from an untrusted contract.
   Host vector reads require an export named `memory` and a valid byte range
   even for empty vectors. The verifier rejects reserved external names
   beginning with `__`, invalid immediate Vals and non-contract errors.
+  Small symbols must be concrete and canonical. Protocol 30 drops embedded
+  zero groups when serializing a symbol to `ScVal`; rejecting those encodings
+  prevents a raw-bit comparison from surviving a lossy storage round trip.
   The supported fragment includes direct calls, integer locals, empty block
   types, branches, loops, aligned 64-bit memory accesses, comparisons and
   the arithmetic used in the Soro swap and token. The exact instruction

@@ -63,10 +63,13 @@ public final class Ledger {
         }
         return (n << 8) | 14;
     }
-    private static String decode(long raw) {
+    static String decode(long raw) {
         if ((raw & 255) != 14) throw new UnsupportedOperationException("non-small symbol");
         String name = "";
-        for (long n = raw >>> 8; n != 0; n >>>= 6) name = SYMBOLS.charAt((int)(n & 63) - 1) + name;
+        for (long n = raw >>> 8; n != 0; n >>>= 6) {
+            if ((n & 63) == 0) throw new IllegalArgumentException("noncanonical small symbol");
+            name = SYMBOLS.charAt((int)(n & 63) - 1) + name;
+        }
         if (symbol(name) != raw) throw new IllegalArgumentException("malformed symbol");
         return name;
     }
