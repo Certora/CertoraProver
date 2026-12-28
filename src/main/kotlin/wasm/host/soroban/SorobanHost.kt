@@ -72,6 +72,12 @@ object SorobanHost : WasmHost {
     // Instrument before DSA so that the expected error is path-sensitive.
     // fail_with_error checks the value and clears it before its own revert.
     private fun checkErrorExits(code: CoreTACProgram) = code.patching { patch ->
+        // Only an inlined expect_error can arm the exit check. Most rules
+        // share the same import section but never set this register.
+        if (code.analysisCache.graph.commands.none {
+            val write = it.cmd as? TACCmd.Simple.AssigningCmd.AssignExpCmd
+            write?.lhs == HostTrace.expectedError && write.rhs != Val.VOID
+        }) { return@patching }
         for (block in code.analysisCache.graph.blocks) {
             for ((ptr, cmd) in block.commands) {
                 val deferred = (cmd as? TACCmd.Simple.SummaryCmd)?.summ as? WasmPostUnrollSummary

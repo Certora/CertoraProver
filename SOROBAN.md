@@ -1,6 +1,26 @@
 # Soroban verification
 
-## Host model in 8.22.0-soro.2
+## Verification performance in 8.22.0-soro.3
+
+With `-Dcvt.soroban.scalarDefs=true` and `-smt_useBV`, LeinoWP exposes
+single-definition Boolean and 256-bit scalar assignments as equations so
+Z3 can substitute them before solving branch conditions. The verifier
+checks final dynamic single assignment form (`DSAChecker.checkFinalDSA`).
+The write must dominate every use. On paths that skip the write, extend
+the model by evaluating the total SMT expression in program order.
+Division traps, assumptions, assertions and joins retain their path guards.
+The pass counts havoc writes and leaves maps and statement-tracking mode
+alone. It counts definitions in the current verification program, including
+when checking a split. The original assignment and variable remain available
+for counterexamples.
+
+Only `expect_error` can set the expected-error register to a non-void value.
+When no such write exists after inlining, skip the redundant exit checks.
+Run the controls below both normally and with
+`JAVA_TOOL_OPTIONS=-Dcvt.soroban.scalarDefs=true`. They include the zero
+path of a guarded division and expected-error, wrong-error and trap cases.
+
+## Host model introduced in 8.22.0-soro.2
 
 The [protocol 30 inventory](soroban-coverage.tsv) compares imports with
 `soroban-env-common` 30.0.1. Regenerate it with
