@@ -35,7 +35,9 @@ internal object MapModuleImpl : ModuleImpl() {
             "map_keys" -> MapType.getKeys(retVar!!, args[0])
             "map_values" -> MapType.getValues(retVar!!, args[0])
             "map_new_from_linear_memory" -> MapType.newFromMemory(retVar!!, args[0], args[1], args[2])
+            "sparse_map_new_from_linear_memory" -> MapType.newFromMemory(retVar!!, args[0], args[1], args[2], sparse = true)
             "map_unpack_to_linear_memory" -> MapType.unpackToMemory(args[0], args[1], args[2], args[3])
+            "sparse_map_unpack_to_linear_memory" -> MapType.unpackToMemory(args[0], args[1], args[2], args[3], sparse = true)
             else -> null
         }
 }

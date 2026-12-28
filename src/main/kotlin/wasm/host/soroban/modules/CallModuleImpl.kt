@@ -18,9 +18,18 @@
 package wasm.host.soroban.modules
 
 import vc.data.*
+import datastructures.stdcollections.*
+import analysis.CommandWithRequiredDecls.Companion.mergeMany
+import tac.generation.*
 import wasm.host.soroban.*
 
 internal object CallModuleImpl : ModuleImpl() {
-    // TODO: https://certora.atlassian.net/browse/CERT-6437
-    override fun getFuncImpl(funcName: String, args: List<TACSymbol>, retVar: TACSymbol.Var?) = null
+    override fun getFuncImpl(funcName: String, args: List<TACSymbol>, retVar: TACSymbol.Var?) =
+        when (funcName) {
+            "call", "try_call" -> mergeMany(
+                HostTrace.calls.append(args + if (funcName == "call") { TACSymbol.Zero } else { TACSymbol.One }),
+                assignHavoc(retVar!!)
+            )
+            else -> null
+        }
 }

@@ -45,6 +45,17 @@ object VecType : ArrayType() {
     override val sizes = TACKeyword.SOROBAN_VEC_SIZES.toVar()
     override val mappings = TACKeyword.SOROBAN_VEC_MAPPINGS.toVar()
 
+    override fun empty(newHandle: TACSymbol.Var) =
+        new(newHandle, { listOf() }) { 0.asTACExpr }
+
+    override fun pushBack(newHandle: TACSymbol.Var, oldHandle: TACSymbol, value: TACSymbol) =
+        mergeMany(
+            super.pushBack(newHandle, oldHandle, value),
+            Val.setObjectDigest(tag, newHandle.asSym()) {
+                listOf(Val.content(oldHandle.asSym()), digest(value.asSym()))
+            }
+        )
+
     @KSerializable
     private data class NewVecFromMemoryDigest(
         val handle: TACSymbol.Var,
@@ -57,11 +68,11 @@ object VecType : ArrayType() {
             analysisCache: TACCommandGraphAnalysisCache
         ): CommandWithRequiredDecls<TACCmd.Simple> = simplifiedInputs.let { (p, l) ->
             l.evalAsConst()?.safeAsInt()?.let { lengthLiteral ->
-                Val.setObjectDigest(tag, handle.asSym()) {
-                    (0 until lengthLiteral).map {
-                        Val.digest(
-                            select(TACKeyword.MEMORY.toVar().asSym(), p add (it.asTACExpr mul Val.sizeInBytes.asTACExpr))
-                        )
+                assume {
+                    val empty = Val.createObjectDigest(listOf(), tag)
+                    Val.content(handle.asSym()) eq (0 until lengthLiteral).fold(empty) { prefix, i ->
+                        val item = select(TACKeyword.MEMORY.toVar().asSym(), p add (i.asTACExpr mul Val.sizeInBytes.asTACExpr))
+                        Val.createObjectDigest(listOf(prefix, digest(item)), tag)
                     }
                 }
             } ?: CommandWithRequiredDecls()
@@ -145,10 +156,8 @@ object VecType : ArrayType() {
     }
 
     /*
-    * NOTE: Underapproximated impl of `vec_first_index_of` based on `LoopUnrollConstant`.
-    * The approach is similar to our EVM handling
-    * when passing an array of structs (or other complex types) to an external function.
-    * If we ever do reason about loop invariants, this will require a revisit.
+    * A missing suffix is a proof obligation, never a contract revert.
+    * Once the prefix contains a match no suffix can change the first index.
     *
     * The host return type is Val, so a hit has to be a U32Val here. The Val encoder
     * passes this result through and will not tag a raw index.
@@ -174,9 +183,10 @@ object VecType : ArrayType() {
                 mergeMany(
                     Trap.assert(
                         "vec_first_index_of exceeds loop_iter",
+                        mode = TrapMode.ASSERT,
                         meta = MetaMap(TACMeta.GENERATED_ASSERT_KIND to GeneratedAssertKind.LOOP_UNWINDING)
                     ) {
-                        size.asSym() le k.asTACExpr
+                        found or (size.asSym() le k.asTACExpr)
                     },
                     assign(dest) { res }
                 )

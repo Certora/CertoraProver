@@ -66,6 +66,7 @@ class MemoryPartitionAnalysis private constructor(graph: TACCommandGraph): IMemo
 
     private fun AssigningSummary.writeLocations(st: SimpleQualifiedIntState): IntValue? {
         return when {
+            this is wasm.host.soroban.SorobanHost.CheckedExpansion -> inner.writeLocations(st)
             TACKeyword.MEMORY.toVar() !in mustWriteVars && TACKeyword.MEMORY.toVar() !in mayWriteVars ->
                 null
 

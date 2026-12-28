@@ -99,7 +99,9 @@ sealed class WasmPipelinePhase : MaterializePhase<WasmPipelinePhase>, HasKSerial
 }
 
 @KSerializable
-abstract class WasmPostUnrollSummary(override val phase: WasmPipelinePhase): PostUnrollAssignmentSummary<WasmPipelinePhase>()
+abstract class WasmPostUnrollSummary(override val phase: WasmPipelinePhase): PostUnrollAssignmentSummary<WasmPipelinePhase>() {
+    internal fun expand(inputs: List<TACExpr>, cache: TACCommandGraphAnalysisCache) = gen(inputs, cache)
+}
 
 object WasmEntryPoint {
     private val modMathSimplification get() = Config.WasmModMathSimplification.get()

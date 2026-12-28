@@ -45,6 +45,31 @@ object SymbolType : BufferType() {
     private const val SYMBOL_MAX_LEN = 32
     private const val CODE_BITS = 6
 
+    // ASCII lexicographic order as one unsigned big-endian word. NUL is
+    // outside the symbol alphabet, so zero padding puts a prefix first.
+    fun orderKey(sym: TACSymbol): TACExpr = TACExprFactUntyped {
+        val value = sym.asSym()
+        val size = select(sizes.asSym(), value)
+        val objectKey = (0 until SYMBOL_MAX_LEN).fold(0.asTACExpr as TACExpr) { acc, i ->
+            val byte = ite(i.asTACExpr lt size, getValue(sym, i.asTACExpr), 0.asTACExpr)
+            (acc mul 256.asTACExpr) add byte
+        }
+        // SymbolSmall packs up to nine 6-bit characters, right aligned.
+        // Left-align the decoded bytes after stripping leading zero codes.
+        val packed = value shiftRLog Val.TAG_BITS.asTACExpr
+        val shift = (1..SYMBOL_SMALL_MAX_LEN).fold(0.asTACExpr as TACExpr) { acc, len ->
+            ite(packed ge (1L shl (CODE_BITS * (len - 1))).asTACExpr, (256 - len * 8).asTACExpr, acc)
+        }
+        val smallKey = (0 until SYMBOL_SMALL_MAX_LEN).fold(0.asTACExpr as TACExpr) { acc, i ->
+            val code = (value shiftRLog (Val.TAG_BITS + CODE_BITS * i).asTACExpr) mod 64.asTACExpr
+            val ascii = ite(code eq 1.asTACExpr, 95.asTACExpr,
+                ite(code lt 12.asTACExpr, code add 46.asTACExpr,
+                    ite(code lt 38.asTACExpr, code add 53.asTACExpr, code add 59.asTACExpr)))
+            acc add (ite(code eq 0.asTACExpr, 0.asTACExpr, ascii) shiftL (8 * i).asTACExpr)
+        }
+        ite(Val.hasTag(value, Val.Tag.SymbolSmall), smallKey shiftL shift, objectKey)
+    }
+
     // strPtr points to a structure { &str, u32 }
     //
     // e.g. this is how memory might look starting from adddress 0xBAADF00D
@@ -113,7 +138,7 @@ object SymbolType : BufferType() {
 
     // Essentially this:
     // https://github.com/stellar/rs-soroban-env/blob/164757123268943d9c16059c0124ef113a74f2aa/soroban-env-common/src/symbol.rs#L240
-    private fun bytesAsSymbolSmall(bytes: List<UByte>): TACSymbol? {
+    internal fun bytesAsSymbolSmall(bytes: List<UByte>): TACSymbol? {
         if (bytes.size > SYMBOL_SMALL_MAX_LEN) {
             return null
         }
