@@ -8,6 +8,16 @@ modeled lifetimes and events at each failed invocation. The standard
 single-module Sunbeam runner continues to use request traces and the optional
 transfer summary described below.
 
+## Branch results in 8.22.0-soro.4
+
+The prover keeps the selected value when a `br_if` reaches a `block`, `if`
+or function result. On the taken path, `br`, `br_if` and `br_table` discard
+intermediate operands above the target scope and carry its result. On
+fallthrough `br_if` consumes only the condition. A branch to a loop restarts
+it with no arguments, even when normal completion produces a result.
+Block signatures must be empty or a single inline numeric result. The
+standalone controls below check each outcome and refute excluded paths.
+
 ## Verification performance in 8.22.0-soro.3
 
 With `-Dcvt.soroban.scalarDefs=true` and `-smt_useBV`, LeinoWP exposes

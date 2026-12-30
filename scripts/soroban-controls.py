@@ -43,7 +43,7 @@ for name in ("auth_count", "auth_principal", "auth_scope", "event_count", "event
     IMPORTS += f'(import "env" "CERTORA_SOROBAN_{name}" (func ${name} {params} (result i64)))\n'
 
 
-def check(bound, cases):
+def check(bound, cases, helpers=""):
     expected = {k: verdict for k, (verdict, _) in cases.items()}
     functions = ''.join(f'(func (export "{name}") (param $flag i32) {body})\n'
                         for name, (_, body) in cases.items())
@@ -54,7 +54,9 @@ def check(bound, cases):
             (data (i32.const 64) "\\20\\00\\00\\00\\01\\00\\00\\00\\2b\\00\\00\\00\\01\\00\\00\\00")
             (func $choose (param i32) (result i32)
                 (if (result i32) (local.get 0) (then (i32.const 3)) (else (i32.const 5))))
+            {helpers}
             {functions})""")
+        subprocess.run(["wasm-tools", "validate", wat], cwd=tmp, check=True)
         subprocess.run(["wasm-tools", "parse", wat, "-o", "check.wasm"], cwd=tmp, check=True)
         env = {k: v for k, v in os.environ.items() if k.lower() != "no_proxy"}
         proc = subprocess.run(["java", "-jar", JAR, Path(tmp) / "check.wasm", "-smt_useBV",
@@ -68,6 +70,81 @@ def check(bound, cases):
             print(proc.stdout.decode(errors="replace")[-3500:])
             raise SystemExit(f"expected {expected}, exit {proc.returncode}")
 
+
+# Keep operands below the label, discard temporaries above it only on the
+# taken edge, and retain the candidate result on br_if fallthrough.
+joins = {
+    "block32": ("i32", 15, 13, """
+        i32.const 10
+        block (result i32)
+          i32.const 2 i32.const 3 local.get 0 br_if 0 i32.add
+        end i32.add"""),
+    "if64": ("i64", 5, 4294967299, """
+        i32.const 1 if (result i64)
+          i64.const 4294967299 local.get 0 br_if 0 drop i64.const 5
+        else unreachable end"""),
+    "outer": ("i64", 12, 7, """
+        block (result i64)
+          i64.const 99
+          block (result i32)
+            i64.const 7 local.get 0 br_if 1 drop i32.const 1
+          end drop drop i64.const 12
+        end"""),
+    "function": ("i32", 1, 7, """
+        i32.const 7 local.get 0 br_if 0 drop local.get 0 i32.eqz"""),
+    # Both br_if fallthrough and the empty else go straight to a join.
+    "adjacent": ("i32", 11, 14, """
+        i32.const 6
+        block (result i32) i32.const 5 local.get 0 br_if 0 end
+        local.get 0 if i32.const 3 local.set 0 end
+        i32.add local.get 0 i32.add"""),
+    "loop_result": ("i32", 0, 1, """
+        (local $seen i32)
+        loop (result i32)
+          local.get $seen local.get 0 i32.eqz i32.or i32.eqz
+          if i64.const 99 i32.const 1 local.set $seen br 1 end
+          local.get $seen
+        end"""),
+    "table": ("i32", 9, 4, """
+        block (result i32)
+          i32.const 5
+          block (result i32)
+            i32.const 4 local.get 0 br_table 0 1
+          end i32.add
+        end"""),
+}
+helpers = ""
+cases = {}
+for name, (ty, zero, nonzero, body) in joins.items():
+    helpers += f"(func ${name} (param i32) (result {ty}) {body})\n"
+    call = f"(call ${name} (local.get $flag))"
+    cases[name] = ("SUCCESS", f"""(local $v {ty}) (local.set $v {call})
+        (if (local.get $flag)
+          (then (call $assert ({ty}.eq (local.get $v) ({ty}.const {nonzero}))))
+          (else (call $assert ({ty}.eq (local.get $v) ({ty}.const {zero})))))""")
+    for value in (zero, nonzero):
+        cases[f"{name}_exclude_{value}"] = ("FAIL", f"(call $assert ({ty}.ne {call} ({ty}.const {value})))")
+# Reduced from the Rust SDK account contract's small-symbol decoder. Each
+# failed range check drops its own tentative value before trying the next.
+helpers += """(func $offset (param i32) (result i32)
+    block (result i32)
+      i32.const 46 local.get 0 i32.const 1 i32.sub i32.const 11 i32.lt_u br_if 0
+      drop
+      i32.const 53 local.get 0 i32.const 12 i32.sub i32.const 26 i32.lt_u br_if 0
+      drop
+      i32.const 59
+    end)"""
+cases["range"] = ("SUCCESS", """(local $v i32)
+    (local.set $v (call $offset (local.get $flag)))
+    (call $assert (i32.eq (local.get $v)
+      (if (result i32) (i32.or (i32.eqz (local.get $flag)) (i32.gt_u (local.get $flag) (i32.const 37)))
+        (then (i32.const 59))
+        (else (if (result i32) (i32.le_u (local.get $flag) (i32.const 11))
+          (then (i32.const 46)) (else (i32.const 53)))))))""")
+for value in (46, 53, 59):
+    cases[f"range_exclude_{value}"] = ("FAIL",
+        f"(call $assert (i32.ne (call $offset (local.get $flag)) (i32.const {value})))")
+check(2, cases, helpers)
 
 vector = "(call $push (call $push (call $new) (i64.const 4)) (i64.const 4294967300))"
 hit = f"(call $find {vector} (i64.const 4294967300))"

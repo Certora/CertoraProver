@@ -178,7 +178,7 @@ data class WasmName(private val id: String) : WasmModuleField, AmbiSerializable 
 /**  We are using WasmLabelAnnotation to block and loop annotations
  * that look like `label = @1`.
  * */
-data class WasmLabelAnnotation(val annotation: Int) : WasmModuleField {
+data class WasmLabelAnnotation(val annotation: Int, val arity: Int) : WasmModuleField {
     override fun toString() = "$LABEL $EQUAL $AT$annotation"
 }
 
