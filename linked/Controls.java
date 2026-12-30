@@ -91,14 +91,24 @@ public class Controls {
             Result r = l.transact(parent, "canonical");
             p.prove("stored symbol", r.error() == 0 ? eq(r.value(), val(symbol("_"))) : "false");
         });
+        for (String method : List.of("fork", "typed", "unwind", "again", "table", "exit"))
+            checkBranches(module, method);
+        rejectUnsupported(module, "unsupported", "unmodeled.unknown");
+        for (String method : List.of("float", "params", "multi"))
+            rejectUnsupported(module, method, "unsupported block type");
+        rejectUnsupported(module, "bit", "non-Val ABI", val(4));
+        rejectUnsupported(module, "host", "non-Val ABI");
+    }
+
+    private static void checkBranches(Path module, String method) throws Exception {
         for (int missing : List.of(-1, 0, 1, 2)) {
             try {
-                int paths = Paths.verify("branch", p -> {
+                int paths = Paths.verify(method, p -> {
                     Ledger l = new Ledger(p);
                     l.deploy(parent, module);
                     String x = p.u32(), y = p.u32();
                     String u = "(bvor (bvshl %s " + val(32) + ") " + val(4) + ")";
-                    Result r = l.transact(parent, "fork", u.formatted(x), u.formatted(y));
+                    Result r = l.transact(parent, method, u.formatted(x), u.formatted(y));
                     if (r.error() != 0) throw new AssertionError("branch fixture aborted: " + r.error());
                     p.prove("branch result", eq(r.value(), "(ite " + eq(x,val(0)) + " (ite "
                         + eq(y,val(0)) + " " + val(0) + " " + val(1) + ") " + val(2) + ")"));
@@ -109,17 +119,20 @@ public class Controls {
                 if (!v.getMessage().startsWith("excluded " + missing + " ")) throw v;
             }
         }
+    }
+
+    private static void rejectUnsupported(Path module, String method, String reason, String... args) throws Exception {
         try {
-            Paths.verify("unknown", p -> {
+            Paths.verify(method, p -> {
                 Ledger l = new Ledger(p);
                 l.deploy(parent, module);
-                l.transact(parent, "unsupported");
+                l.transact(parent, method, args);
                 p.prove("should not run", "true");
             });
-            throw new AssertionError("unknown import accepted");
+            throw new AssertionError("accepted " + method);
         } catch (UnsupportedOperationException expected) {
-            if (!expected.getMessage().contains("unmodeled.unknown")) throw expected;
-            System.out.println("REJECTED unsupported import");
+            if (!expected.getMessage().contains(reason)) throw expected;
+            System.out.println("REJECTED " + method + ": " + reason);
         }
     }
 }

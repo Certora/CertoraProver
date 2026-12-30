@@ -7,7 +7,7 @@ small symbol and argument vector, and runs the exported function immediately.
 The result goes back on the caller's operand stack. There is no token-specific
 transfer logic. A missing deployment or export stops verification.
 
-The verifier is a separate Java 21 companion to `8.22.0-soro.3`. It uses the
+The verifier is a separate Java 21 companion to `8.22.0-soro.4`. It uses the
 prover JAR's Chicory parser and Z3 directly. This keeps the ordinary
 single-module TAC pipeline, its unconstrained external returns and its locks
 unchanged. Only rules that explicitly deploy the callees get linked semantics.
@@ -17,16 +17,17 @@ unchanged. Only rules that explicitly deploy the callees get linked semantics.
 Use Temurin 21.0.13.1+2, Z3 4.13.4 and wasm-tools 1.264.0. From the repository root:
 
 ```sh
-prover=/path/to/certora-prover-8.22.0-soro.3.jar
-bash linked/build.sh "$prover" soroban-linked-5.jar
-bash linked/controls.sh "$prover" soroban-linked-5.jar
+prover=/path/to/certora-prover-8.22.0-soro.4.jar
+bash linked/build.sh "$prover" soroban-linked-6.jar
+bash linked/controls.sh "$prover" soroban-linked-6.jar
 ```
 
 The controls execute a parent and child with the same storage key. They check
 propagated and caught errors including lifetime and event restoration, a returned
-Error Val, a VM trap, relative object references and unsupported imports. A
-nested branch must visit exactly three paths and refute a separate false claim
-on each. The JAR includes the controls so consumers run the published bytes.
+Error Val, a VM trap, relative object references and unsupported imports.
+Six branching functions compute the same result with different control flow.
+Each must visit exactly three paths and refute a separate false claim on each.
+The JAR includes the controls so consumers run the published bytes.
 The build checks the base prover digest and records tools, revision and hashes
 in the adjacent `.provenance` file. `Controls.java`
 shows how to call the API. A rule is trusted Java code: use deterministic
@@ -53,10 +54,14 @@ Never take rule source or solver expressions from an untrusted contract.
   Small symbols must be concrete and canonical. Protocol 30 drops embedded
   zero groups when serializing a symbol to `ScVal`; rejecting those encodings
   prevents a raw-bit comparison from surviving a lossy storage round trip.
-  The supported fragment includes direct calls, integer locals, empty block
-  types, branches, loops, aligned 64-bit memory accesses, comparisons and
-  the arithmetic used in the Soro swap and token. The exact instruction
-  dispatch is in `Frame.java`. Unsupported reached operations stop the proof.
+  Internal functions return one `i32` or `i64`. An `if`, `block` or `loop`
+  can return either integer type or no value. Taken `br`, `br_if` and
+  `br_table` branches discard intermediate operands and carry the result
+  to the target. A branch back to a loop supplies no arguments. A `br_if`
+  that falls through consumes only its condition. Block parameters and
+  multiple results are unsupported. The exact instruction dispatch, including
+  direct calls, aligned 64-bit memory accesses and integer arithmetic, is in
+  `Frame.java`. Unsupported reached operations stop the proof.
 * `Ledger` keys storage by contract, durability and a flat vector of small
   symbols or addresses. Each invocation snapshots all namespaces and the
   event cursor. A contract error or modeled trap restores that snapshot.

@@ -25,7 +25,7 @@ jobs:
           echo '93f91f9c6f4a00a041c19fc7a74adc1f441c8244ce70d486e19abcd89c6a014b  z3.zip' | sha256sum -c
           unzip -j z3.zip '*/bin/z3'
           export PATH="$PWD:$PATH"
-          curl -fsSL --retry 3 https://github.com/tomerweller/CertoraProver/releases/download/8.22.0-soro.3/certora-prover-8.22.0-soro.3.jar -o prover.jar
+          curl -fsSL --retry 3 https://github.com/tomerweller/CertoraProver/releases/download/8.22.0-soro.4/certora-prover-8.22.0-soro.4.jar -o prover.jar
           bash linked/build.sh prover.jar linked.jar
           bash linked/build.sh prover.jar rebuilt.jar
           cmp linked.jar rebuilt.jar
