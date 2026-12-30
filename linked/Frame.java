@@ -100,8 +100,7 @@ final class Frame {
         for (int i = 0; i < module.exportSection().exportCount(); i++) {
             Export e = module.exportSection().getExport(i);
             if (e.name().equals(name) && e.exportType() == ExternalType.FUNCTION) {
-                if (type(e.index()).params().stream().anyMatch(t -> t != ValueType.I64))
-                    throw new UnsupportedOperationException("non-Val ABI");
+                checkAbi(type(e.index()));
                 return absolute(call(e.index(), args.stream().map(this::relative).toList(), 0));
             }
         }
@@ -113,21 +112,41 @@ final class Frame {
         int idx = id < n ? ((FunctionImport)module.importSection().getImport(id)).typeIndex()
                          : module.functionSection().getFunctionType(id - n);
         FunctionType t = module.typeSection().getType(idx);
-        if (!t.returns().equals(List.of(ValueType.I64)) || t.params().stream().anyMatch(v -> !v.isInteger()))
+        if (t.returns().size() != 1 || !t.returns().getFirst().isInteger()
+                || t.params().stream().anyMatch(v -> !v.isInteger()))
             throw new UnsupportedOperationException("unsupported signature " + t);
         return t;
     }
 
-    private record Block(int start, int end, int alternative, int height, boolean loop) {}
+    private static void checkAbi(FunctionType t) {
+        if (t.returns().getFirst() != ValueType.I64 || t.params().stream().anyMatch(v -> v != ValueType.I64))
+            throw new UnsupportedOperationException("non-Val ABI");
+    }
+
+    private record Block(int start, int end, int alternative, int height, boolean loop, int results) {
+        int branch(Deque<String> stack) {
+            // A loop branch targets its header (no parameters). A forward
+            // branch carries the result across any discarded temporaries.
+            String result = !loop && results == 1 ? stack.pop() : null;
+            while (stack.size() > height) stack.pop();
+            if (stack.size() != height) throw new IllegalStateException("branch stack");
+            if (result != null) stack.push(result);
+            return loop ? start : end - 1;
+        }
+    }
     private static Block block(List<AnnotatedInstruction> code, int start, int height) {
         var op = code.get(start);
-        if (op.operand(0) != 0x40) throw new UnsupportedOperationException("nonempty block type " + op);
+        int results = switch ((int)op.operand(0)) {
+            case 0x40 -> 0;
+            case 0x7f, 0x7e -> 1; // i32, i64
+            default -> throw new UnsupportedOperationException("unsupported block type " + op);
+        };
         int depth = 0, alternative = -1;
         for (int i = start + 1; i < code.size(); i++) {
             switch (code.get(i).opcode()) {
                 case BLOCK, LOOP, IF -> depth++;
                 case ELSE -> { if (depth == 0) alternative = i; }
-                case END -> { if (depth-- == 0) return new Block(start, i, alternative, height, op.opcode() == LOOP); }
+                case END -> { if (depth-- == 0) return new Block(start, i, alternative, height, op.opcode() == LOOP, results); }
                 default -> { }
             }
         }
@@ -141,7 +160,7 @@ final class Frame {
         int index = id - module.importSection().importCount();
         if (index < 0) {
             var imp = module.importSection().getImport(id);
-            if (signature.params().stream().anyMatch(t -> t != ValueType.I64)) throw new UnsupportedOperationException("host ABI");
+            checkAbi(signature);
             return relative(ledger.host(this, imp.module() + "." + imp.name(),
                     args.stream().map(this::absolute).toList()));
         }
@@ -168,15 +187,20 @@ final class Frame {
                 case ELSE -> pc = blocks.element().end - 1;
                 case END -> {
                     if (blocks.isEmpty()) return stack.pop();
-                    if (blocks.pop().height != stack.size()) throw new IllegalStateException("block stack");
+                    var b = blocks.pop();
+                    if (stack.size() != b.height + b.results) throw new IllegalStateException("block stack");
                 }
-                case BR, BR_IF -> {
+                case BR, BR_IF, BR_TABLE -> {
                     if (op.opcode() == BR_IF && !path.branch(not(eq(stack.pop(), word(0))))) break;
+                    if (op.opcode() == BR_TABLE) {
+                        String indexValue = stack.pop();
+                        int i = 0;
+                        while (i < op.operandCount() - 1 && !path.branch(eq(indexValue, word(i)))) i++;
+                        n = (int)op.operand(i);
+                    }
                     if (n == blocks.size()) return stack.pop();
                     for (int i = 0; i < n; i++) blocks.pop();
-                    var b = blocks.element();
-                    while (stack.size() > b.height) stack.pop();
-                    pc = b.loop ? b.start : b.end - 1;
+                    pc = blocks.element().branch(stack);
                 }
                 case CALL -> {
                     var argv = new ArrayList<String>();
