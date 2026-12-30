@@ -408,6 +408,7 @@ class WasmLoader(wasmFile: File) {
 
     private fun convertFunctionTypeToWasmType(typeIdx: TypeIndex): WasmType {
         val funcType = module.typeSection().getType(typeIdx.idx);
+        require(funcType.returns().size <= 1) { "Multiple WASM results are unsupported: $funcType" }
         return WasmType(typeIdx.toWasmName(),
             funcType.params().mapNotNull { convertValueType(it) },
             funcType.returns().firstOrNull()?.let { convertValueType(it) })
@@ -686,6 +687,15 @@ class WasmLoader(wasmFile: File) {
         }
     }
 
+    private fun label(ins: AnnotatedInstruction): WasmLabelAnnotation {
+        val results = when (ins.operand(0).toInt()) {
+            0x40 -> 0
+            ValueType.I32.id(), ValueType.I64.id(), ValueType.F32.id(), ValueType.F64.id() -> 1
+            else -> error("Unsupported WASM block type: $ins")
+        }
+        return WasmLabelAnnotation(ins.depth(), results)
+    }
+
     private fun convertInstructions(
         pointer: Int, instructions: List<AnnotatedInstruction>
     ): Pair<Int, List<WasmInstruction>> {
@@ -695,14 +705,14 @@ class WasmLoader(wasmFile: File) {
             OpCode.RETURN -> Control.Return(WASMAddress(ins.address()))
             OpCode.BLOCK -> {
                 val blockInstructions = convertInstructions(pointer + 1, instructions)
-                val block = Control.Block(blockInstructions.second, WasmLabelAnnotation(ins.depth()), WASMAddress(ins.address()))
+                val block = Control.Block(blockInstructions.second, label(ins), WASMAddress(ins.address()))
                 val res = convertInstructions(blockInstructions.first, instructions)
                 return res.first to (listOf(block) + res.second)
             }
 
             OpCode.LOOP -> {
                 val blockInstructions = convertInstructions(pointer + 1, instructions)
-                val loop = Control.Loop(blockInstructions.second, WasmLabelAnnotation(ins.depth()), WASMAddress(ins.address()))
+                val loop = Control.Loop(blockInstructions.second, label(ins), WASMAddress(ins.address()))
                 val res = convertInstructions(blockInstructions.first, instructions)
                 return res.first to (listOf(loop) + res.second)
             }
@@ -711,7 +721,7 @@ class WasmLoader(wasmFile: File) {
                 val ifInstructions = convertInstructions(ins.labelTrue(), instructions)
                 val elseInstructions = convertInstructions(ins.labelFalse(), instructions)
                 val ifAndElse =
-                    Control.IfElse(ifInstructions.second, elseInstructions.second, WasmLabelAnnotation(ins.depth()), WASMAddress(ins.address()))
+                    Control.IfElse(ifInstructions.second, elseInstructions.second, label(ins), WASMAddress(ins.address()))
                 //All instructions in the if and else branches have been transformed, keep converting at the maximum of both pointers.
                 val nextPointer = maxOf(ifInstructions.first, elseInstructions.first)
                 val res = convertInstructions(nextPointer, instructions)
@@ -720,7 +730,7 @@ class WasmLoader(wasmFile: File) {
 
             OpCode.ELSE -> return (pointer + 1 to listOf())
             OpCode.END -> return (pointer + 1 to listOf())
-            OpCode.NOP -> TODO()
+            OpCode.NOP -> Control.Nop(WASMAddress(ins.address()))
             OpCode.BR -> Control.Br(
                 ins.operands().first().toInt(), WASMAddress(ins.address())
             );

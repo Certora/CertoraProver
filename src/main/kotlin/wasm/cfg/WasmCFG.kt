@@ -29,7 +29,7 @@ import wasm.tokens.WasmTokens.ENTRYPOINT
  * */
 typealias PC = Int
 
-typealias LabelStack = List<PC>
+private data class Label(val start: PC, val target: PC, val arity: Int)
 
 /**
  * A WasmCFG has a
@@ -128,94 +128,61 @@ class WasmCFG(
     * This updates the graph with the newly added instruction and returns the
     * PC of the added instruction.
     * */
-    private fun addWasmInstruction(labels: LabelStack, instr: WasmInstruction, succ: PC): PC {
+    private fun addWasmInstruction(labels: List<Label>, instr: WasmInstruction, succ: PC): PC {
+        fun branch(depth: Int, address: WASMAddress?): PC {
+            val label = labels[depth]
+            return addNode(WasmCFGInstruction.Unwind(label.start, label.arity, address), listOf(label.target))
+        }
+        fun scope(body: List<WasmInstruction>, address: WASMAddress?, label: (PC) -> Label): PC {
+            val opener = WasmInstruction.Control.Nop(address)
+            val start = addNode(opener, listOf())
+            val first = addWasmInstructions(listOf(label(start)) + labels, body, succ)
+            updateNode(start, opener, listOf(first))
+            return start
+        }
         return when (instr) {
-            is WasmInstruction.NondetStub -> {
-                addNode(instr, listOf(succ))
-            }
-            is WasmInstruction.Numeric -> {
-                addNode(instr, listOf(succ))
-            }
-            is WasmInstruction.Variable -> {
-                addNode(instr, listOf(succ))
-            }
-            is WasmInstruction.Memory -> {
-                addNode(instr, listOf(succ))
-            }
-            is WasmInstruction.Parametric -> {
-                addNode(instr, listOf(succ))
-            }
-            is WasmInstruction.Control.Nop  -> {
-                addNode(instr, listOf(succ))
-            }
-            is WasmInstruction.Control.Call -> {
-                addNode(instr, listOf(succ))
-            }
-            is WasmInstruction.Control.CallIndirect -> {
-                addNode(instr, listOf(succ))
-            }
-            is WasmInstruction.Control.Return -> {
-                addNode(instr , listOf())
-            }
-            is WasmInstruction.Control.Unreachable -> {
-                addNode(instr , listOf())
-            }
-            is WasmInstruction.Control.BrIf -> {
-                addNode(instr, listOf(labels[instr.label], succ))
-            }
-            is WasmInstruction.Control.Br -> {
-                addNode(WasmInstruction.Control.Nop(instr.address), listOf(labels[instr.label]))
-            }
-            is WasmInstruction.Control.BrTable -> {
-                addNode(instr, instr.labels.map { labels[it] })
-            }
-            is WasmInstruction.Control.Block -> {
-                addWasmInstructions(listOf(succ) + labels, instr.instrs, succ)
-            }
-            /* Loop is a bit tricky because we need to know what the PC is for
-                the program point to which a br or brif should go back (unlike block, for loop it's the top of the
-                loop). We add a wasm.ir.Nop at the top of the loop and give it a dummy PC of -1.
-                */
-            is WasmInstruction.Control.Loop -> {
-                val loopPc = addNode(WasmInstruction.Control.Nop(instr.address), listOf(-1))
-                val topSucc = addWasmInstructions(listOf(loopPc) + labels, instr.instrs, succ)
-                updateNode(loopPc, WasmInstruction.Control.Nop(instr.address), listOf(topSucc))
-                loopPc
-            }
-
+            is WasmInstruction.Control.Return -> addNode(instr, listOf())
+            is WasmInstruction.Control.Unreachable -> addNode(instr, listOf())
+            is WasmInstruction.Control.Br -> branch(instr.label, instr.address)
+            is WasmInstruction.Control.BrIf -> addNode(instr, listOf(branch(instr.label, instr.address), succ))
+            is WasmInstruction.Control.BrTable -> addNode(instr, instr.labels.map { branch(it, instr.address) })
+            is WasmInstruction.Control.Block -> scope(instr.instrs, instr.address) { Label(it, succ, instr.label.arity) }
+            // A loop branch supplies the header's parameters, even when the loop returns a value.
+            is WasmInstruction.Control.Loop -> scope(instr.instrs, instr.address) { Label(it, it, 0) }
             is WasmInstruction.Control.IfElse -> {
-                val falsePc = instr.elseInstrs?.let { addWasmInstructions(listOf(succ) + labels, it, succ) } ?: succ
-                val truePc = addWasmInstructions(listOf(succ) + labels, instr.ifInstrs, succ)
-                addNode(instr, listOf(truePc, falsePc))
+                val start = addNode(instr, listOf())
+                val nested = listOf(Label(start, succ, instr.label.arity)) + labels
+                val falsePc = instr.elseInstrs?.let { addWasmInstructions(nested, it, succ) } ?: succ
+                val truePc = addWasmInstructions(nested, instr.ifInstrs, succ)
+                updateNode(start, instr, listOf(truePc, falsePc))
+                start
+            }
+            is WasmCFGInstruction -> addNode(instr, listOf(succ))
+        }
+    }
+
+    // A fallthrough (including an empty if arm) can also lead directly to
+    // a join. Give copies on that edge a home after the condition is tested.
+    private fun splitCriticalEdges() {
+        val incoming = graph.values.flatMap { it.second }.groupingBy { it }.eachCount()
+        for (pc in getPCs()) {
+            val (instr, succs) = graph.getValue(pc)
+            if (succs.size > 1) {
+                updateNode(pc, instr, succs.map {
+                    if (incoming.getValue(it) > 1) {
+                        addNode(WasmInstruction.Control.Nop(), listOf(it))
+                    } else {
+                        it
+                    }
+                })
             }
         }
     }
 
-    /**
-     * Add a list of instructions ([instrs]) to a graph. This also takes a [succ] which
-     * represents where control should flow after this list of instructions are added.
-     * [labels] represents the list of PCs that control can flow to.
-     * So, in this method, we are adding the instructions to a wasm cfg starting at the last instruction of the function.
-     * In fact, we always add a `return` statement at the end of a function and assign it the
-     * PC 1 (see in `wasmAstToWasmCfg`) and work backwards to add the rest of the instructions
-     * until we reach the top of the function.
-     *
-     * The nice thing about this design is that we always know the successor of every instruction (we just added it!).
-     * The reason we need to track the labels is that we need to be able to resolve the PC for where control should go
-     * for instructions like `br` or `loop`. The control for `br` for example always goes to the end of the innermost block.
-     * So as you can see in the [addInstruction] case for `br N`, the [succ] in the [addNode] call is the `N`th element in labels.
-     * `addInstruction` for `block` is where the top of the stack is determined:
-     * specifically, labels[0] is the top of the stack.
-     *
-     * */
-    fun addWasmInstructions(labels: LabelStack, instrs: List<WasmInstruction>, succ: PC): PC {
+    /** Build backwards from [succ]. [labels] describes the enclosing scopes, innermost first. */
+    private fun addWasmInstructions(labels: List<Label>, instrs: List<WasmInstruction>, succ: PC): PC {
         var pc = succ
-        /* Reversing this is important. We start with the last instruction in the function.
-         So the PC counting starts at 0 but at the bottom of the function!
-         This means that the "entry" instruction is the one that has the largest PC.
-         */
-        val reversedInstrList = instrs.reversed()
-        for (instr in reversedInstrList) {
+        for (instr in instrs.asReversed()) {
             pc = addWasmInstruction(labels, instr, pc)
         }
         return pc
@@ -250,7 +217,8 @@ class WasmCFG(
                 */
                 val retPc = cfg.addNode(WasmInstruction.Control.Return(), listOf())
                 // Then we add all the rest of the instructions from the bottom to the top.
-                val instrBeforeEntry: PC = cfg.addWasmInstructions(listOf(), func.body, retPc)
+                val outer = Label(ENTRYPOINT, retPc, if (func.typeuse.result == null) { 0 } else { 1 })
+                val instrBeforeEntry: PC = cfg.addWasmInstructions(listOf(outer), func.body, retPc)
                 // Add explicit zero assignment to locals
                 val zeroLocals = func.locals.flatMapIndexed() { i, t ->
                     val local = func.typeuse.params.size + i
@@ -262,7 +230,9 @@ class WasmCFG(
                 val instrBeforeZeroLocals = cfg.addWasmInstructions(listOf(), zeroLocals, instrBeforeEntry)
                 // ReachVarEquation.kt wants the start block to have ID 0, so adding a NOP with PC 0.
                 cfg.graph[ENTRYPOINT] = Pair(WasmInstruction.Control.Nop(), listOf(instrBeforeZeroLocals))
-                funcToWasmCfg[func.name] = cfg.pruneUnreachables(ENTRYPOINT).first
+                val reachable = cfg.pruneUnreachables(ENTRYPOINT).first
+                reachable.splitCriticalEdges()
+                funcToWasmCfg[func.name] = reachable
             }
             return funcToWasmCfg
         }

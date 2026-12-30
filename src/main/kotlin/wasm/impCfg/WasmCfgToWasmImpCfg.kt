@@ -93,6 +93,14 @@ object WasmCfgToWasmImpCfg {
                 Pair(dummyBlock, Bottom)
             } else {
                 when (instr) {
+                    is WasmCFGInstruction.Unwind -> {
+                        // The label's opener dominates every branch to it. Its exit
+                        // height excludes the if condition. Stack order is top first.
+                        val height = checkNotNull(wasmProgram.getInfo(instr.start).exitFact.size)
+                        check(enFact.size >= height + instr.arity) { "Missing branch arguments at $pc" }
+                        val refs = enFact.args.take(instr.arity) + enFact.args.takeLast(height)
+                        BlockMaker.mkBlockFromJump(singleSuccessor(succs), funcId, instr.address) to RefStack(refs)
+                    }
                     is WasmInstruction.NondetStub ->
                         transferUnimplemented(funcId, instr, singleSuccessor(succs), enFact.args)
                     is WasmInstruction.Numeric ->
@@ -108,13 +116,10 @@ object WasmCfgToWasmImpCfg {
                         transferControl(funcId, prog, elemTable, pc, instr, succs, enFact.args)
                 }
             }
-        // At a structured if-result join both arms jump to the continuation.
-        // Give each stack slot the same register on every incoming edge, so the
-        // dataflow join preserves the selected value even when used by Ret.
-        // Do not move copies before a conditional branch (critical edge).
+        // The CFG splits critical edges, so each incoming edge at a join
+        // ends in a jump. Give every stack slot the same register on all paths.
         val join = (bl.ctrl as? Control.Jump)?.pc
-        if (join != null && exFact is RefStack && exFact.args.isNotEmpty() &&
-            cfg.preds(join).size > 1 && cfg.preds(join).all { cfg.succs(it)?.singleOrNull() == join }) {
+        if (join != null && exFact is RefStack && exFact.args.isNotEmpty() && cfg.preds(join).size > 1) {
             val copies = mutableListOf<StraightLine>()
             // Parallel copy: a back edge can read the previous join registers.
             val staged = exFact.args.mapIndexed { index, arg ->
@@ -123,7 +128,9 @@ object WasmCfgToWasmImpCfg {
                 ArgRegister(temp)
             }
             val slots = staged.mapIndexed { index, arg ->
-                val reg = Tmp(arg.type, join, "join_$index", 0)
+                // A comparison produces a WASM i32, just like an integer literal.
+                val type = if (arg.type == WasmPrimitiveType.BOOL) { WasmPrimitiveType.I32 } else { arg.type }
+                val reg = Tmp(type, join, "join_$index", 0)
                 copies.add(StraightLine.SetTmp(reg, WasmIcfgExpArgument(arg)))
                 ArgRegister(reg)
             }
