@@ -31,10 +31,21 @@ object AddressType : ObjectType() {
     override fun hashCode() = hashObject(this)
 
     override val tag = Val.Tag.AddressObject
+    private val seen = TACKeyword.SOROBAN_AUTH_SEEN.toVar()
+
+    fun resetRequests() = defineMap(seen) { false.asTACExpr }
+
+    fun requested(dest: TACSymbol.Var, handle: TACSymbol) =
+        Val.withDigest(handle.asSym()) { digest ->
+            assign(dest) { select(seen.asSym(), digest) }
+        }
 
     override fun init() = mergeMany(
         super.init(),
         assignHavoc(TACKeyword.SOROBAN_ADDRESS_AUTH.toVar()),
+        resetRequests(),
+        assignHavoc(TACKeyword.SOROBAN_MUX_ADDRESS.toVar()),
+        assignHavoc(TACKeyword.SOROBAN_MUX_ID.toVar()),
         assignHavoc(TACKeyword.SOROBAN_ADDRESS_TO_STRKEY.toVar()),
     )
 
@@ -55,8 +66,22 @@ object AddressType : ObjectType() {
 
     fun requireAuth(handle: TACSymbol) =
         Val.withDigest(handle.asSym()) { digest ->
-            Trap.assert("not authorized") {
-                select(TACKeyword.SOROBAN_ADDRESS_AUTH.toVar().asSym(), digest)
+            mergeMany(
+                Trap.assert("not authorized") {
+                    select(TACKeyword.SOROBAN_ADDRESS_AUTH.toVar().asSym(), digest)
+                },
+                assign(seen) { Store(seen.asSym(), digest, v = true.asTACExpr) }
+            )
+        }
+
+    fun project(dest: TACSymbol.Var, handle: TACSymbol, id: Boolean) =
+        Val.withDigest(handle.asSym()) { digest ->
+            assign(dest) {
+                if (id) {
+                    select(TACKeyword.SOROBAN_MUX_ID.toVar().asSym(), digest) mod java.math.BigInteger.TWO.pow(64).asTACExpr
+                } else {
+                    select(TACKeyword.SOROBAN_MUX_ADDRESS.toVar().asSym(), digest)
+                }
             }
         }
 

@@ -22,6 +22,7 @@ import analysis.opt.LastAssertsAsAssumes
 import analysis.opt.StorageHashSimplifier
 import analysis.opt.intervals.IntervalsRewriter
 import annotations.PollutesGlobalState
+import cli.Ecosystem
 import config.Config
 import config.Config.EnableResplitting
 import config.Config.UnderApproxStartDepth
@@ -57,6 +58,7 @@ import smtlibutils.statistics.PreExecutionStatistics
 import solver.ConfigStatistics
 import solver.SMTCounterexampleModel
 import solver.SolverChoice
+import solver.SolverConfig
 import solver.SolverResult
 import spec.cvlast.CVLCmd
 import spec.cvlast.CVLExpDeclaredSymbolsCollector
@@ -727,9 +729,13 @@ class TACVerifier private constructor(
             /**
              * This encodes the timeout logic for splits. Highly heuristic, and could probably use some more thought.
              */
+            val splitSettings = ((subProblem as? SplitTree.NodeWithInfo<*>)?.info as? LocalSettings) ?: localSettings
+            val tryWhole = subProblem.depth <= 2 && subProblem.splittable && autoConfig == null &&
+                preferWholeSorobanQuery(subProblemTAC, splitSettings)
             val timeout = with(subProblem) {
                 when {
                     !splittable -> Config.getSolverTimeout()
+                    tryWhole -> minOf(45.seconds, Config.getSolverTimeout(), splitSettings.solverTimeout)
                     isRoot -> Config.LowSplitTimeout.get().seconds
                     address is Block -> {
                         val removed = sideScore.blocks
@@ -766,7 +772,8 @@ class TACVerifier private constructor(
                 vcGenStopWatch = MilliTimeElapserStopWatch(timeStatsRecorder, vcGenTimeTag),
                 solverStopWatch,
                 autoConfig,
-                ((subProblem as? SplitTree.NodeWithInfo<*>)?.info as? LocalSettings) ?: localSettings
+                splitSettings,
+                tryWhole
             )
             val finalResult = verifierResult.finalResult
             subProblem.setRunInfo(finalResult, verifierResult.elapsedTimeSeconds.seconds, timeout)
@@ -982,6 +989,22 @@ class TACVerifier private constructor(
     }
 
 
+    // Many concurrent Soroban rules already saturate the CPU. Give a single
+    // exact BV solver time to finish before paying for a tree of solver races.
+    // Variable divisors can create huge bit-blasts; split those as usual.
+    private fun preferWholeSorobanQuery(code: CoreTACProgram, settings: LocalSettings): Boolean =
+        java.lang.Boolean.getBoolean("cvt.soroban.wholeQuery") &&
+            Config.ActiveEcosystem.get() == Ecosystem.SOROBAN && Config.Smt.UseBV.get() &&
+            settings.solverProgramChoiceDefault && Config.BVsolvers.isDefault() &&
+            Config.LowSplitTimeout.isDefault() && Config.MediumSplitTimeout.isDefault() &&
+            Config.TinySplitTimeout.isDefault() && SolverConfig.z3.def.solverInfo.isAvailable() &&
+            code.analysisCache.graph.commands.none { cmd ->
+                cmd.cmd.subExprs().any { e ->
+                    e is TACExpr.BinOp && (e is TACExpr.BinOp.Div || e is TACExpr.BinOp.Mod ||
+                        e is TACExpr.BinOp.SDiv || e is TACExpr.BinOp.SMod) && e.o2 !is TACExpr.Sym.Const
+                }
+            }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun verifySingleSmtVc(
         subProblem: LazySubProgram,
@@ -990,7 +1013,8 @@ class TACVerifier private constructor(
         vcGenStopWatch: MilliTimeElapserStopWatch,
         solverStopWatch: MilliTimeElapserStopWatch,
         autoConfig: TACVerifierConfig.TACVerifierSettings?,
-        localSettings: LocalSettings
+        localSettings: LocalSettings,
+        tryWhole: Boolean
     ): Pair<VerifierResult, SmtFormulaCheckerResult> {
 
         val lExpressionFactory = LExpressionFactory()
@@ -1031,7 +1055,11 @@ class TACVerifier private constructor(
                 vcGenStopWatch,
                 solverStopWatch,
                 { prefix -> ArtifactManagerFactory().getFilePathForSmtQuery(prefix, subdir = null) },
-                vcCheckerConfig,
+                if (tryWhole) {
+                    vcCheckerConfig.copy(bvSolvers = SolverChoice(listOf(SolverConfig.z3.def)))
+                } else {
+                    vcCheckerConfig
+                },
                 diffStats = difficultyStatsCollector
             )
 

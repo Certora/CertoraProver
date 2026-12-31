@@ -212,6 +212,9 @@ enum class StoreMemoryOp(val token: String, override val type: WasmPrimitiveType
  * successor the instruction can have.
  * */
 sealed interface WasmCFGInstruction : WasmInstruction {
+    /** A taken branch restores the stack height just inside its target scope, then supplies its label arguments. */
+    data class Unwind(val start: Int, val arity: Int, val address: WASMAddress?) : WasmCFGInstruction
+
     fun toWasmCfgString(): String {
         return WASMCFG + this.toString()
     }

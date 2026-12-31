@@ -23,6 +23,22 @@ import org.junit.jupiter.api.Test
 
 internal class SolverConfigTest {
     @Test
+    fun missingDefaultCommandIsUnavailable() {
+        val missing = object : SolverInfo("missing-test-solver") {
+            override val defaultCommand = "/dev/null/not-a-solver"
+            override fun getOptionForTimelimit(timelimit: kotlin.time.Duration) = emptyList<String>()
+            override fun commandForStdInMode(clOptions: List<String>, customBinary: String?) = listOf(defaultCommand)
+            override fun supportsLogicFeatures(features: SolverConfig.LogicFeatures) = true
+        }
+        try {
+            assertFalse(missing.isDefaultCommandAvailable)
+            assertFalse(missing.isAvailable())
+        } finally {
+            SolverInfo.allSolverInfos.remove(missing.name)
+        }
+    }
+
+    @Test
     fun testBasicUsage() {
         // Tests that the basic interfaces work as expected
         assertThrows(ConfigurationException::class.java) { parseOne("cvc5", SolverConfig.Converter()) }

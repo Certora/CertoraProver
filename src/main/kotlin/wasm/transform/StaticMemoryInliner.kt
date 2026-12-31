@@ -34,8 +34,10 @@ import wasm.impCfg.WASM_MEMORY_OP_WIDTH
  */
 object StaticMemoryInliner {
     fun transform(code: CoreTACProgram): CoreTACProgram {
-        val mca = MustBeConstantAnalysis(code.analysisCache.graph)
-        val sma = code.analysisCache[StaticMemoryAnalysis]
+        // Avoid building the memory partition and interval analyses for rules
+        // without constant-address loads.
+        val mca by lazy { MustBeConstantAnalysis(code.analysisCache.graph) }
+        val sma by lazy { code.analysisCache[StaticMemoryAnalysis] }
 
         return code.parallelLtacStream().mapNotNull { (ptr, cmd) ->
             if (cmd !is TACCmd.Simple.AssigningCmd.ByteLoad) {

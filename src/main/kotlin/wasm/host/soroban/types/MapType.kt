@@ -103,12 +103,16 @@ object MapType : MappingType() {
             f(DigestedKey(key, digest.s))
         }
 
+    // Map iteration order must not leak into equality. Sum pair digests modulo
+    // 2^256, removing the previous contribution on overwrite or deletion.
+    // No injectivity assumption is made about sums of multiple pair digests.
+    private fun entryDigest(key: DigestedKey, value: TACExpr) =
+        Val.createObjectDigest(listOf(key.digest.asSym(), Val.digest(value)), tag)
+
     /**
         Defines a new map whose values are those of an old map, except for the value at [key], which is [value].
      */
     fun put(newHandle: TACSymbol.Var, oldHandle: TACSymbol, key: TACSymbol, value: TACSymbol) =
-        // DO NOT call setObjectDigest on the returned handle _without_ considering how it is being used
-        // in newFromMemory
         withKeyDigest(key) @Suppress("name_shadowing") { key ->
             withSize(oldHandle) { oldSize ->
                 withPresence(oldHandle, key) { oldPresence ->
@@ -126,6 +130,13 @@ object MapType : MappingType() {
                                 oldPresence.asSym(),
                                 oldSize.asSym(),
                                 oldSize.asSym() add 1.asTACExpr
+                            )
+                        },
+                        assume {
+                            val old = entryDigest(key, getValue(oldHandle, key.digest.asSym()))
+                            Val.content(newHandle.asSym()) eq (
+                                (Val.content(oldHandle.asSym()) sub ite(oldPresence.asSym(), old, 0.asTACExpr))
+                                    add entryDigest(key, value.asSym())
                             )
                         },
                         defineMapping(newHandle) { queryKey ->
@@ -158,8 +169,6 @@ object MapType : MappingType() {
         Defines a new map whose values are those of an old map, but with [key] removed.
      */
     fun delete(newHandle: TACSymbol.Var, oldHandle: TACSymbol, key: TACSymbol) =
-        // DO NOT call setObjectDigest without considering how it is being used in
-        // newFromMemory
         withKeyDigest(key) @Suppress("name_shadowing") { key ->
             mergeMany(
                 withPresence(oldHandle, key) { presence ->
@@ -167,6 +176,10 @@ object MapType : MappingType() {
                 },
                 withSize(oldHandle) { oldSize ->
                     new(newHandle) { oldSize.asSym() sub 1.asTACExpr }
+                },
+                assume {
+                    Val.content(newHandle.asSym()) eq (Val.content(oldHandle.asSym()) sub
+                        entryDigest(key, getValue(oldHandle, key.digest.asSym())))
                 },
                 defineMapping(newHandle) { queryKeyDigest -> selectFromPreviousMappings(oldHandle.asSym(), queryKeyDigest) },
                 addKey(newHandle, oldHandle, key, false)
@@ -308,8 +321,8 @@ object MapType : MappingType() {
         us to find the (hopefully constant) value of [length] before generating the actual implementation, so that we
         can emit an unrolled sequence to unpack the map.
      */
-    fun newFromMemory(newHandle: TACSymbol.Var, keysPos: TACSymbol, valsPos: TACSymbol, length: TACSymbol) =
-        NewMapFromMemorySummary(newHandle, keysPos, valsPos, length).toCmd()
+    fun newFromMemory(newHandle: TACSymbol.Var, keysPos: TACSymbol, valsPos: TACSymbol, length: TACSymbol, sparse: Boolean = false) =
+        NewMapFromMemorySummary(newHandle, keysPos, valsPos, length, sparse).toCmd()
 
     @KSerializable
     data class NewMapFromMemorySummary(
@@ -317,6 +330,7 @@ object MapType : MappingType() {
         val keysPos: TACSymbol,
         val valsPos: TACSymbol,
         val length: TACSymbol,
+        val sparse: Boolean,
     ): WasmPostUnrollSummary(phase = WasmPipelinePhase.PreOptimization) {
         override val inputs get() = listOf(keysPos, valsPos, length, TACKeyword.MEMORY.toVar())
         override val mustWriteVars get() = listOf(newHandle, mappings, sizes, keys, keyDigests)
@@ -325,7 +339,8 @@ object MapType : MappingType() {
             newHandle = f(newHandle),
             keysPos = f(keysPos),
             valsPos = f(valsPos),
-            length = f(length)
+            length = f(length),
+            sparse = sparse
         )
 
         protected override fun gen(
@@ -338,23 +353,24 @@ object MapType : MappingType() {
             val constLength = length.getAsConst()?.toIntOrNull()
             if (constLength == null) {
                 // No constant length;  Just return a havoc'd map.
-                new(newHandle) { length }
+                if (sparse) {
+                    allocHandle(newHandle)
+                } else {
+                    new(newHandle) { length }
+                }
             } else {
                 val keys = (0 ..< constLength).map { TACSymbol.Var("key", Tag.Bit256).toUnique("!") }
                 val values = (0 ..< constLength).map { TACSymbol.Var("value", Tag.Bit256).toUnique("!") }
                 val kvs = keys.zip(values)
                 // Compute the offsets of each key/value pair
                 val offsets = (0..<constLength).map { it * Val.sizeInBytes }
-                // Build a new map from the key/value pairs
-                val initialHandle = TACSymbol.Var("newMap", Tag.Bit256).toUnique("!")
-                val (builtMap, mapBuilder) = offsets.zip(kvs).fold(
-                    initialHandle to listOf(empty(initialHandle))
-                ) { (oldHandle, prev), (offset, kv) ->
+                // The host requires sorted unique field names. Construct the
+                // final mapping directly, without allocating intermediate maps
+                // or looking up overwritten fields for every record.
+                val reads = offsets.zip(kvs).map { (offset, kv) ->
                     val (key, value) = kv
-                    val newHandle = TACKeyword.TMP(Tag.Bit256)
                     val keyLoc = TACExprFactUntyped { keysPos add offset.asTACExpr }
-                    newHandle to (
-                        prev + mergeMany(
+                    mergeMany(
                             SymbolType.newFromStrPtr(key, keyLoc, staticData),
                             Val.assertValid(key, "map", "map_new_from_linear_memory"),
                             assign(value) {
@@ -363,24 +379,38 @@ object MapType : MappingType() {
                                     valsPos add offset.asTACExpr
                                 )
                             },
-                            put(newHandle, oldHandle, key, value)
-                        )
                     )
                 }
-
-                val setDigest = Val.setObjectDigest(
-                    tag,
-                    builtMap.asSym(),
-                    )  {
-                    kvs.flatMap { (key, value) ->
-                        listOf(Val.digest(key.asSym()), Val.digest(value.asSym()))
-                    }
-                }
-
+                fun TACExprFact.include(v: TACSymbol) = if (sparse) { v.asSym() neq Val.VOID } else { true.asTACExpr }
                 mergeMany(
-                    mergeMany(mapBuilder),
-                    setDigest,
-                    assign(newHandle) { builtMap.asSym() }
+                    mergeMany(reads),
+                    new(newHandle) {
+                        values.fold(0.asTACExpr as TACExpr) { n, v ->
+                            n add ite(include(v), 1.asTACExpr, 0.asTACExpr)
+                        }
+                    },
+                    assume {
+                        val empty = Val.createObjectDigest(listOf(), tag)
+                        Val.content(newHandle.asSym()) eq kvs.fold(empty) { sum, (k, v) ->
+                            val entry = Val.createObjectDigest(listOf(Val.digest(k.asSym()), Val.digest(v.asSym())), tag)
+                            sum add ite(include(v), entry, 0.asTACExpr)
+                        }
+                    },
+                    defineMapping(newHandle, MapType.keys) { q ->
+                        kvs.fold(false.asTACExpr as TACExpr) { acc, (k, v) ->
+                            acc or ((q eq k.asSym()) and include(v))
+                        }
+                    },
+                    defineMapping(newHandle, keyDigests) { q ->
+                        kvs.fold(false.asTACExpr as TACExpr) { acc, (k, v) ->
+                            acc or ((q eq Val.digest(k.asSym())) and include(v))
+                        }
+                    },
+                    defineMapping(newHandle) { q ->
+                        kvs.fold(Val.VOID as TACExpr) { acc, (k, v) ->
+                            ite(q eq Val.digest(k.asSym()), v.asSym(), acc)
+                        }
+                    }
                 )
             }
         }
@@ -394,15 +424,16 @@ object MapType : MappingType() {
         us to find the (hopefully constant) value of [length] before generating the actual implementation, so that we
         can emit an unrolled sequence to unpack the map values.
      */
-    fun unpackToMemory(handle: TACSymbol, keysPos: TACSymbol, valsPos: TACSymbol, length: TACSymbol) =
-        UnpackMapToMemorySummary(handle, keysPos, valsPos, length).toCmd()
+    fun unpackToMemory(handle: TACSymbol, keysPos: TACSymbol, valsPos: TACSymbol, length: TACSymbol, sparse: Boolean = false) =
+        UnpackMapToMemorySummary(handle, keysPos, valsPos, length, sparse).toCmd()
 
     @KSerializable
     data class UnpackMapToMemorySummary(
         val handle: TACSymbol,
         val keysPos: TACSymbol,
         val valsPos: TACSymbol,
-        val length: TACSymbol
+        val length: TACSymbol,
+        val sparse: Boolean
     ) : WasmPostUnrollSummary(phase = WasmPipelinePhase.PreOptimization) {
         override val inputs get() = listOf(handle, keysPos, valsPos, length, TACKeyword.MEMORY.toVar())
         override val mustWriteVars get() = listOf(TACKeyword.MEMORY.toVar())
@@ -412,6 +443,7 @@ object MapType : MappingType() {
             keysPos = f(keysPos),
             valsPos = f(valsPos),
             length = f(length),
+            sparse = sparse,
         )
 
         protected override fun gen(
@@ -451,20 +483,20 @@ object MapType : MappingType() {
                             SymbolType.newFromStrPtr(key, loc, staticData)
                         }
                     ),
-                    // Check that all keys are valid and present in the map
-                    mergeMany(
-                        keyVars.map { key ->
-                            withKeyDigest(key) { digest ->
-                                withPresence(handle, digest) { presence ->
-                                    Trap.assert("Key not found in map") { presence.asSym() }
-                                }
-                            }
-                        }
-                    ),
-                    // Read all values from the map
+                    // Sparse records substitute Void for absent fields.
                     mergeMany(
                         keyVars.zip(valVars).map { (key, value) ->
-                            moveValue(value, handle, Val.digest(key.asSym()))
+                            if (!sparse) {
+                                get(value, handle, key)
+                            } else {
+                                withKeyDigest(key) { digest ->
+                                    withPresence(handle, digest) { presence ->
+                                        assign(value) {
+                                            ite(presence.asSym(), getValue(handle, digest.digest.asSym()), Val.VOID)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     ),
                     // Write the values to memory

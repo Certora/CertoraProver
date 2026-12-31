@@ -278,7 +278,9 @@ private class AbstractInterpreter(val me: IMustEqualsAnalysis): AbstractAbstract
             s: ValTagDomain,
             mapper: (TACSymbol.Var, ValTagValueDomain) -> ValTagValueDomain
         ): ValTagDomain {
-            return s.mapValues { mapper(it.key, it.value)}
+            // Most assignments leave almost all tag facts unchanged. Reuse those
+            // treap branches and avoid allocating a Map.Entry for every fact.
+            return s.updateValues(mapper)
         }
 
         override fun assignVar(

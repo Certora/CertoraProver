@@ -138,9 +138,10 @@ object Val {
 
         /// Tag for a [Val] that refers to a host-side contract address.
         AddressObject(0x4D),
+        MuxedAddressObject(0x4E),
 
         /// Code delimiting the upper boundary of "object" types.
-        ObjectCodeUpperBound(0x4E),
+        ObjectCodeUpperBound(0x4F),
 
         /// Code reserved to indicate mis-tagged [`Val`]s.
         Bad(0x7F),
@@ -461,7 +462,11 @@ object Val {
     /**
         Constructs an object digest from the object's content summary, and its tag.  See [digest] for more.
      */
-    private fun createObjectDigest(contentSummary: List<TACExpr>, tag: Val.Tag) = expr {
+    internal fun content(handle: TACExpr) = expr {
+        select(TACKeyword.SOROBAN_OBJECT_DIGEST.toVar().asSym(), handle)
+    }
+
+    internal fun createObjectDigest(contentSummary: List<TACExpr>, tag: Val.Tag) = expr {
         SimpleHash((contentSummary.size + 1).asTACExpr, listOf(tag.value.asTACExpr) + contentSummary, HashFamily.SorobanObjectDigest)
     }
 }

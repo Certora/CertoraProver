@@ -342,7 +342,8 @@ class LExpVcChecker(
         setupToConfigs: List<Pair<LExpToSmtSetupInfo, List<SolverConfig>>>,
         winsRace: (SatResult) -> Boolean = { result -> result !is SatResult.UNKNOWN },
         interpretation: Interpretation = Interpretation.Standard,
-        keepWinnerAliveIfSat: Boolean = config.postprocessingConfig.doCEXPostProcessing
+        keepWinnerAliveIfSat: Boolean = config.postprocessingConfig.doCEXPostProcessing,
+        trySmallWitness: Boolean = false
     ): SmtFormulaCheckerResultWithChecker {
         check(setupToConfigs.isNotEmpty()) {
             "failed to find a solver configuration that fits the LExpVcChecker configuration"
@@ -361,7 +362,12 @@ class LExpVcChecker(
                 "Current choice is \"${config.configSolverChoice}\". " +
                 "Solver setups and configs: \"$setupToConfigs\""
         }
-        return raceSolvers(raceDescription, executables, keepWinnerAliveIfSat)
+        val witness = if (trySmallWitness && interpretation == Interpretation.Standard && executables.size == 1) {
+            SorobanWitness.candidate(vc, executables.single())
+        } else {
+            null
+        }
+        return raceSolvers(raceDescription, if (witness == null) executables else executables + witness, keepWinnerAliveIfSat)
     }
 
 
@@ -373,7 +379,8 @@ class LExpVcChecker(
         setup: LExpToSmtSetupInfo,
         winsRace: (SatResult) -> Boolean = { result -> result !is SatResult.UNKNOWN },
         interpretation: Interpretation = Interpretation.Standard,
-        keepWinnerAliveIfSat: Boolean = config.postprocessingConfig.doCEXPostProcessing
+        keepWinnerAliveIfSat: Boolean = config.postprocessingConfig.doCEXPostProcessing,
+        trySmallWitness: Boolean = false
     ) = raceSetupsAndConfigs(
         raceDescription,
         listOf(
@@ -389,7 +396,8 @@ class LExpVcChecker(
         ),
         winsRace,
         interpretation,
-        keepWinnerAliveIfSat
+        keepWinnerAliveIfSat,
+        trySmallWitness
     )
 
     suspend fun quickSolve(): SmtFormulaCheckerResultWithChecker {
@@ -605,7 +613,8 @@ class LExpVcChecker(
                 generateSetup(axiomGeneratorGeneratorConfigBv, SetupInfoType.UFBVorAUFBV,
                     // TODO: check if the VcFeature.OverflowChecks detection is correct; then we could
                     //    pick "DontCare" here; using ViaDefineFun as a safe fallback in case detection failed
-                    overflowChecks = BvOverflowChecks.ViaDefineFun)
+                    overflowChecks = BvOverflowChecks.ViaDefineFun),
+                trySmallWitness = java.lang.Boolean.getBoolean("cvt.soroban.smallWitness")
             )
         }
     }

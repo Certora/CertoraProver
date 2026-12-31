@@ -20,6 +20,7 @@ package vc.gen
 import analysis.CmdPointer
 import analysis.LTACCmd
 import analysis.TACBlock
+import cli.Ecosystem
 import config.Config
 import config.Config.InlineReachVarDefs
 import datastructures.stdcollections.*
@@ -65,6 +66,22 @@ class LeinoWP(
 ) {
 
     private val tyScope: TACSymbolTable = core.symbolTable
+    // In final DSA a scalar with a single definition is read only below
+    // that definition. On a path skipping it, its value is immaterial, so
+    // extend the model by evaluating its total BV expression anyway. This
+    // exposes definitions to solve-eqs before Z3 bit-blasts the block guards.
+    // Count havoc as a write too. Keep joins, assumes and assertions guarded.
+    private val scalarDefs by lazy {
+        if (java.lang.Boolean.getBoolean("cvt.soroban.scalarDefs") &&
+            Config.ActiveEcosystem.get() == Ecosystem.SOROBAN && Config.Smt.UseBV.get() &&
+            !topLevelStatementDefinitions) {
+            core.analysisCache.graph.commands.mapNotNull { it.cmd.getModifiedVar() }
+                .filter { it.tag == Tag.Bit256 || it.tag == Tag.Bool }
+                .groupingBy { it }.eachCount().filterValues { it == 1 }.keys
+        } else {
+            emptySet()
+        }
+    }
     private val blocksWithReachVarsInUse = findReachVarsInUse()
 
     /**
@@ -380,7 +397,9 @@ class LeinoWP(
             is TACCmd.Simple.AssumeNotCmd,
             is TACCmd.Simple.AssigningCmd.AssignExpCmd -> {
                 val cmdAsLExp = cmdAsLExp(cmd)
-                if (topLevelStatementDefinitions) {
+                if (cmd.cmd is TACCmd.Simple.AssigningCmd.AssignExpCmd && cmd.cmd.lhs in scalarDefs) {
+                    curr.update(curr.blockBody, cmdAsLExp)
+                } else if (topLevelStatementDefinitions) {
                     val defId = cmdPtrToId(cmd.ptr)
                     val def = lxf { eq(defId, cmdAsLExp).addMeta(META_TOPLVL_CMD, cmd.ptr) }
                     curr.update(implies(defId, curr.blockBody), def)

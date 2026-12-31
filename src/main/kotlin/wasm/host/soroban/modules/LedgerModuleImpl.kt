@@ -27,6 +27,7 @@ internal object LedgerModuleImpl : ModuleImpl() {
             "has_contract_data" -> Contract.hasContractData(retVar!!, args[0], args[1])
             "get_contract_data" -> Contract.getContractData(retVar!!, args[0], args[1])
             "del_contract_data" -> Contract.deleteContractData(args[0], args[1])
+            "update_current_contract_wasm" -> HostTrace.upgrades.append(args)
             // TODO CERT-6459 CERT-6457
             else -> null
         }

@@ -93,6 +93,14 @@ object WasmCfgToWasmImpCfg {
                 Pair(dummyBlock, Bottom)
             } else {
                 when (instr) {
+                    is WasmCFGInstruction.Unwind -> {
+                        // The label's opener dominates every branch to it. Its exit
+                        // height excludes the if condition. Stack order is top first.
+                        val height = checkNotNull(wasmProgram.getInfo(instr.start).exitFact.size)
+                        check(enFact.size >= height + instr.arity) { "Missing branch arguments at $pc" }
+                        val refs = enFact.args.take(instr.arity) + enFact.args.takeLast(height)
+                        BlockMaker.mkBlockFromJump(singleSuccessor(succs), funcId, instr.address) to RefStack(refs)
+                    }
                     is WasmInstruction.NondetStub ->
                         transferUnimplemented(funcId, instr, singleSuccessor(succs), enFact.args)
                     is WasmInstruction.Numeric ->
@@ -108,6 +116,26 @@ object WasmCfgToWasmImpCfg {
                         transferControl(funcId, prog, elemTable, pc, instr, succs, enFact.args)
                 }
             }
+        // The CFG splits critical edges, so each incoming edge at a join
+        // ends in a jump. Give every stack slot the same register on all paths.
+        val join = (bl.ctrl as? Control.Jump)?.pc
+        if (join != null && exFact is RefStack && exFact.args.isNotEmpty() && cfg.preds(join).size > 1) {
+            val copies = mutableListOf<StraightLine>()
+            // Parallel copy: a back edge can read the previous join registers.
+            val staged = exFact.args.mapIndexed { index, arg ->
+                val temp = Tmp(arg.type, pc, "edge_$index", 0)
+                copies.add(StraightLine.SetTmp(temp, WasmIcfgExpArgument(arg)))
+                ArgRegister(temp)
+            }
+            val slots = staged.mapIndexed { index, arg ->
+                // A comparison produces a WASM i32, just like an integer literal.
+                val type = if (arg.type == WasmPrimitiveType.BOOL) { WasmPrimitiveType.I32 } else { arg.type }
+                val reg = Tmp(type, join, "join_$index", 0)
+                copies.add(StraightLine.SetTmp(reg, WasmIcfgExpArgument(arg)))
+                ArgRegister(reg)
+            }
+            return Summary(enFact, WasmBlock(bl.straights + copies, bl.ctrl, funcId), RefStack(slots))
+        }
         return Summary(enFact, bl, exFact)
     }
 
@@ -238,7 +266,7 @@ object WasmCfgToWasmImpCfg {
         var freshVarForHavocify = 0
         fun allocFresh() = freshVarForHavocify++
         for ((pc, wb) in wtac.getNodes()) {
-            val newStraights = mutableSetOf<StraightLine>()
+            val newStraights = mutableListOf<StraightLine>()
             for (straight in wb.straights) {
                 if (straight.hasHavoc()) {
                     val getHavocCands = straight.getVarsForHavoc(::allocFresh)

@@ -155,6 +155,27 @@ enum class TACKeyword(private val varName: String, val type: Tag, val metaMap: M
 
     /** digest(address)->is_auth(address) */
     SOROBAN_ADDRESS_AUTH("tacSoroAddressAuth", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bool), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_AUTH_SEEN("tacSoroAuthSeen", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bool), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_MUX_ADDRESS("tacSoroMuxAddress", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_MUX_ID("tacSoroMuxId", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_AUTH_COUNT("tacSoroAuthCount", Tag.Bit256, MetaMap(TACMeta.NO_CALLINDEX).plus(TACMeta.SOROBAN_ENV)),
+    SOROBAN_EXPECT_ERROR("tacSoroExpectError", Tag.Bit256, MetaMap(TACMeta.NO_CALLINDEX).plus(TACMeta.SOROBAN_ENV)),
+    SOROBAN_CALL_COUNT("tacSoroCallCount", Tag.Bit256, MetaMap(TACMeta.NO_CALLINDEX).plus(TACMeta.SOROBAN_ENV)),
+    SOROBAN_CALL_TRY("tacSoroTry", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_TOKEN_BASE("tacSoroTokenBase", Tag.GhostMap(listOf(Tag.Bit256, Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_TOKEN_WORK("tacSoroTokenWork", Tag.GhostMap(listOf(Tag.Bit256, Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_TOKEN_NEXT("tacSoroTokenNext", Tag.Bit256, MetaMap(TACMeta.NO_CALLINDEX).plus(TACMeta.SOROBAN_ENV)),
+    SOROBAN_TOKEN_FAILED("tacSoroTokenFailed", Tag.Bool, MetaMap(TACMeta.NO_CALLINDEX).plus(TACMeta.SOROBAN_ENV)),
+    SOROBAN_CALL_TARGET("tacSoroTarget", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_CALL_FUNCTION("tacSoroFunction", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_CALL_ARGS("tacSoroArgs", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_UPGRADE_COUNT("tacSoroUpgradeCount", Tag.Bit256, MetaMap(TACMeta.NO_CALLINDEX).plus(TACMeta.SOROBAN_ENV)),
+    SOROBAN_UPGRADE_HASH("tacSoroUpgradeHash", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_EVENT_COUNT("tacSoroEventCount", Tag.Bit256, MetaMap(TACMeta.NO_CALLINDEX).plus(TACMeta.SOROBAN_ENV)),
+    SOROBAN_AUTH_PRINCIPAL("tacSoroPrincipal", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_AUTH_SCOPE("tacSoroScope", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_EVENT_TOPICS("tacSoroTopics", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
+    SOROBAN_EVENT_DATA("tacSoroData", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),
 
     /** digest(address)->address_to_strkey(address) */
     SOROBAN_ADDRESS_TO_STRKEY("tacSoroAddressToStrkey", Tag.GhostMap(listOf(Tag.Bit256), Tag.Bit256), MetaMap(TACMeta.SOROBAN_ENV)),

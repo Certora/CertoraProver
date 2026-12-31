@@ -18,6 +18,8 @@
 package wasm.host.soroban
 
 import allocator.Allocator
+import com.certora.collect.*
+import wasm.WasmPostUnrollSummary
 import analysis.*
 import analysis.CommandWithRequiredDecls.Companion.mergeMany
 import analysis.CommandWithRequiredDecls.Companion.withDecls
@@ -64,6 +66,66 @@ object SorobanHost : WasmHost {
     override fun applyPreUnrollTransforms(tac: CoreTACProgram.Linear, wasm: WasmProgram) =
         tac
         .map(CoreToCoreTransformer(ReportTypes.MATERIALIZE_CONTROL_FLOW, ITESummary::materialize))
+        .mapIf(wasm.importedFuncs.values.any { it.what == "CERTORA_SOROBAN_expect_error" },
+            CoreToCoreTransformer(ReportTypes.MATERIALIZE_CONTROL_FLOW, ::checkErrorExits))
+
+    // Instrument before DSA so that the expected error is path-sensitive.
+    // fail_with_error checks the value and clears it before its own revert.
+    private fun checkErrorExits(code: CoreTACProgram) = code.patching { patch ->
+        // Only an inlined expect_error can arm the exit check. Most rules
+        // share the same import section but never set this register.
+        if (code.analysisCache.graph.commands.none {
+            val write = it.cmd as? TACCmd.Simple.AssigningCmd.AssignExpCmd
+            write?.lhs == HostTrace.expectedError && write.rhs != Val.VOID
+        }) { return@patching }
+        for (block in code.analysisCache.graph.blocks) {
+            for ((ptr, cmd) in block.commands) {
+                val deferred = (cmd as? TACCmd.Simple.SummaryCmd)?.summ as? WasmPostUnrollSummary
+                if (deferred != null) {
+                    patch.replaceCommand(ptr, CheckedExpansion(deferred, HostTrace.expectedError).toCmd(cmd.meta))
+                    continue
+                }
+                val condition = when (cmd) {
+                    is TACCmd.Simple.RevertCmd, is TACCmd.Simple.ReturnCmd,
+                    is TACCmd.Simple.ReturnSymCmd -> TACSymbol.False
+                    is TACCmd.Simple.SummaryCmd -> (cmd.summ as? ConditionalTrapRevert)?.cond ?: continue
+                    else -> continue
+                }
+                patch.addBefore(ptr, Trap.assert("expected contract error, got another exit", mode = TrapMode.ASSERT) {
+                    condition.asSym() or (HostTrace.expectedError.asSym() eq Val.VOID)
+                })
+            }
+        }
+    }
+
+    // Some host traps (for example, a missing field during record unpack)
+    // do not exist until after DSA. Carry the expected code as an explicit
+    // input so expansion reads the version at the original host call.
+    @KSerializable
+    internal data class CheckedExpansion(
+        val inner: WasmPostUnrollSummary,
+        val expected: TACSymbol
+    ) : WasmPostUnrollSummary(inner.phase) {
+        override val inputs get() = inner.inputs + expected
+        override val mustWriteVars get() = inner.mustWriteVars
+        override fun transformSymbols(f: Transformer) =
+            CheckedExpansion(inner.transformSymbols(f.f) as WasmPostUnrollSummary, f(expected))
+
+        override fun gen(simplifiedInputs: List<TACExpr>, analysisCache: TACCommandGraphAnalysisCache): CommandWithRequiredDecls<TACCmd.Simple> {
+            val expansion = inner.expand(simplifiedInputs.dropLast(1), analysisCache)
+            return mergeMany(expansion.cmds.map { cmd ->
+                val original = CommandWithRequiredDecls(cmd)
+                val condition = when (cmd) {
+                    is TACCmd.Simple.RevertCmd -> TACSymbol.False
+                    is TACCmd.Simple.SummaryCmd -> (cmd.summ as? ConditionalTrapRevert)?.cond ?: return@map original
+                    else -> return@map original
+                }
+                mergeMany(Trap.assert("expected contract error, got host trap", mode = TrapMode.ASSERT) {
+                    condition.asSym() or (expected.asSym() eq Val.VOID)
+                }, original)
+            }).merge(expansion.varDecls)
+        }
+    }
 
     override fun applyOptimizations(tac: CoreTACProgram.Linear, wasm: WasmProgram) =
         tac
@@ -243,6 +305,7 @@ object SorobanHost : WasmHost {
             SorobanType.VecObject -> passthroughVal(Val.Tag.VecObject)
             SorobanType.MapObject -> passthroughVal(Val.Tag.MapObject)
             SorobanType.AddressObject -> passthroughVal(Val.Tag.AddressObject)
+            SorobanType.MuxedAddressObject -> passthroughVal(Val.Tag.MuxedAddressObject)
         }
     }
 
@@ -313,6 +376,7 @@ object SorobanHost : WasmHost {
             SorobanType.VecObject -> arg to hasTag(Val.Tag.VecObject)
             SorobanType.MapObject -> arg to hasTag(Val.Tag.MapObject)
             SorobanType.AddressObject -> arg to hasTag(Val.Tag.AddressObject)
+            SorobanType.MuxedAddressObject -> arg to hasTag(Val.Tag.MuxedAddressObject)
         }
     }
 }
